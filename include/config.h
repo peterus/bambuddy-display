@@ -74,6 +74,9 @@ constexpr uint16_t kQuietStartMinute = 22 * 60;  // 22:00
 constexpr uint16_t kQuietEndMinute = 7 * 60;     // 07:00
 /// [setting] Alerts beep at all (off: they only light the display).
 constexpr bool kBeepEnabled = true;
+/// [setting] Speaker volume (percent, 10..100 in steps of 10; boards with
+/// an I2S speaker only, alias speaker0).
+constexpr uint8_t kSpeakerVolumePercent = 60;
 
 // --- Time zone -------------------------------------------------------------
 

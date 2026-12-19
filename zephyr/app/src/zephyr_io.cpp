@@ -50,6 +50,12 @@ const struct device* const kBuzzer = DEVICE_DT_GET(DT_ALIAS(buzzer0));
 const struct device* const kBuzzer = nullptr;
 #endif
 
+#if DT_NODE_HAS_STATUS_OKAY(DT_ALIAS(speaker0)) && defined(CONFIG_BUZZER)
+const struct device* const kSpeaker = DEVICE_DT_GET(DT_ALIAS(speaker0));
+#else
+const struct device* const kSpeaker = nullptr;
+#endif
+
 #if DT_NODE_HAS_STATUS_OKAY(DT_ALIAS(fuel_gauge0)) && defined(CONFIG_FUEL_GAUGE)
 const struct device* const kFuelGauge = DEVICE_DT_GET(DT_ALIAS(fuel_gauge0));
 #else
@@ -121,10 +127,13 @@ TouchSample ZephyrTouch::read() {
 // --- Buzzer ------------------------------------------------------------------
 
 void ZephyrBuzzer::begin() {
-  ready_ = isReady(kBuzzer);
-#if DT_NODE_HAS_STATUS_OKAY(DT_ALIAS(buzzer0)) && defined(CONFIG_BUZZER)
-  if (!ready_) LOG_WRN("buzzer not ready");
-#endif
+  dev_ = out_ == Output::Speaker ? kSpeaker : kBuzzer;
+  ready_ = isReady(dev_);
+  // A device in the devicetree that failed to start; none at all is no
+  // warning (the board has no such output).
+  if (dev_ != nullptr && !ready_) {
+    LOG_WRN("%s not ready", out_ == Output::Speaker ? "speaker" : "buzzer");
+  }
 }
 
 void ZephyrBuzzer::set(uint16_t freqHz) {
@@ -133,12 +142,23 @@ void ZephyrBuzzer::set(uint16_t freqHz) {
   freq_ = freqHz;
   // A GPIO (active) buzzer plays its own pitch for any frequency.
   if (freqHz == 0) {
-    buzzer_stop(kBuzzer);
+    buzzer_stop(dev_);
   } else {
-    buzzer_tone(kBuzzer, freqHz, BUZZER_DURATION_FOREVER);
+    buzzer_tone(dev_, freqHz, BUZZER_DURATION_FOREVER);
   }
 #else
   ARG_UNUSED(freqHz);
+#endif
+}
+
+void ZephyrBuzzer::setVolume(uint8_t percent) {
+#ifdef CONFIG_BUZZER
+  // 0 would silence the output: the settings never offer it.
+  if (!ready_ || percent == 0 || percent == volume_) return;
+  volume_ = percent;
+  buzzer_set_volume(dev_, percent > 100 ? 100 : percent);
+#else
+  ARG_UNUSED(percent);
 #endif
 }
 

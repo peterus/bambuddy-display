@@ -176,10 +176,12 @@ class FakeBuzzer : public IBuzzer {
   std::vector<BeepPattern> played;
   bool isBusy = false;
   unsigned stops = 0;
+  std::vector<uint8_t> volumes;  ///< every setVolume() call
   void play(BeepPattern p) override { played.push_back(p); }
   void update() override {}
   bool busy() override { return isBusy; }
   void stop() override { ++stops; }
+  void setVolume(uint8_t percent) override { volumes.push_back(percent); }
 };
 
 /// Defaults to a discharging Battery Chassis (battery mode); see onCable()

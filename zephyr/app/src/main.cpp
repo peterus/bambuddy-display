@@ -75,6 +75,7 @@ zp::ZephyrPower g_power;
 zp::ZephyrClock g_clock;
 zp::ZephyrStateStore g_store;
 zp::ZephyrBuzzer g_buzzer;
+zp::ZephyrBuzzer g_speaker(zp::ZephyrBuzzer::Output::Speaker);
 zp::ZephyrBattery g_battery;
 zp::ZephyrNorFlash g_flash(kSettingsArea);
 zp::ZephyrNorFlash g_powerLogFlash(kPowerLogArea);
@@ -111,6 +112,7 @@ ui::GuiCaps guiCaps(const ITouch& touch, zp::ZephyrPanel& panel) {
   c.motion = false;
   // Direct mode cannot rotate the picture (docs/zephyr.md).
   c.flip = !panel.directCapable();
+  c.speaker = g_speaker.ready();
   return c;
 }
 
@@ -128,6 +130,7 @@ AppExtras appExtras() {
   AppExtras x;
   x.flash = &g_flash;
   x.powerLog = &g_powerLog;
+  if (g_speaker.ready()) x.speaker = &g_speaker;
   return x;
 }
 
@@ -137,6 +140,7 @@ int main() {
   g_power.begin();  // reset cause, watchdog — first
   g_clock.begin();
   g_buzzer.begin();
+  g_speaker.begin();
   // Constructed here, not as globals: the panel queries its driver, and
   // static constructors may run before the devices are initialised.
   static zp::ZephyrPanel display;

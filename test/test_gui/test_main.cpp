@@ -54,6 +54,7 @@ constexpr Size kSizes[] = {{800, 480, UiDensity::Normal, ""},
 GuiCaps capsFor(const Size& sz) {
   GuiCaps c = GuiRig::defaultCaps();
   c.density = sz.density;
+  c.speaker = true;  // the CrowPanel boards
   return c;
 }
 
@@ -329,6 +330,11 @@ std::vector<Shot> shots() {
   });
   add("21_settings_alerts", [] { return base(); },
       [](GuiRig& r, Data&) { r.gui->openSubPage(Gui::SubPage::Alerts); });
+  add("21b_settings_alerts_speaker", [] {
+    Data s = base();
+    s.settings.toneOutput = ToneOutput::Speaker;
+    return s;
+  }, [](GuiRig& r, Data&) { r.gui->openSubPage(Gui::SubPage::Alerts); });
   add("22_settings_quiet_picker", [] { return base(); }, [](GuiRig& r, Data&) {
     r.gui->openSubPage(Gui::SubPage::Quiet);
     r.gui->openTimePicker(SettingId::QuietStart);
@@ -902,6 +908,60 @@ void test_flip_row_follows_caps() {
   r.gui->openSubPage(Gui::SubPage::Display);
   TEST_ASSERT_NULL(r.find("Display drehen"));
   TEST_ASSERT_NOT_NULL(r.find("Startseite"));
+}
+
+void test_speaker_rows_follow_caps_and_output() {
+  Data s = base();
+  {
+    GuiRig r(800, 480);  // no speaker
+    r.gui->update(s.bind());
+    r.gui->openSubPage(Gui::SubPage::Alerts);
+    TEST_ASSERT_NOT_NULL(r.find("Wiederholen"));
+    TEST_ASSERT_NULL(r.find("Ton"));
+    TEST_ASSERT_NULL(r.find("Lautstärke"));
+    TEST_ASSERT_NULL(r.find("Testton"));
+  }
+  GuiCaps caps = GuiRig::defaultCaps();
+  caps.speaker = true;
+  GuiRig r(800, 480, caps);
+  r.gui->update(s.bind());
+  r.gui->openSubPage(Gui::SubPage::Alerts);
+  r.render();
+  // On the buzzer: no volume.
+  TEST_ASSERT_NULL(r.find("Lautstärke"));
+  lv_obj_t* dd = r.controlOf("Ton", &lv_dropdown_class);
+  TEST_ASSERT_NOT_NULL(dd);
+  TEST_ASSERT_EQUAL_UINT32(0, lv_dropdown_get_selected(dd));
+  lv_dropdown_set_selected(dd, 1);
+  lv_obj_send_event(dd, LV_EVENT_VALUE_CHANGED, nullptr);
+  TEST_ASSERT_EQUAL(Action::EditSetting, r.gui->takeAction());
+  TEST_ASSERT_EQUAL(SettingId::ToneOutputId, r.gui->settingEdit().id);
+  TEST_ASSERT_EQUAL_INT32(static_cast<int32_t>(ToneOutput::Speaker), r.gui->settingEdit().value);
+  // The app applies it: the volume row appears.
+  s.settings.toneOutput = ToneOutput::Speaker;
+  s.settings.volume = 40;
+  r.gui->update(s.bind());
+  r.render();
+  lv_obj_t* sl = r.controlOf("Lautstärke", &lv_slider_class);
+  TEST_ASSERT_NOT_NULL(sl);
+  TEST_ASSERT_EQUAL_INT32(4, lv_slider_get_value(sl));
+  TEST_ASSERT_FALSE(lv_obj_has_state(sl, LV_STATE_DISABLED));
+  lv_slider_set_value(sl, 7, LV_ANIM_OFF);
+  lv_obj_send_event(sl, LV_EVENT_RELEASED, nullptr);
+  TEST_ASSERT_EQUAL(Action::EditSetting, r.gui->takeAction());
+  TEST_ASSERT_EQUAL(SettingId::Volume, r.gui->settingEdit().id);
+  TEST_ASSERT_EQUAL_INT32(70, r.gui->settingEdit().value);
+  lv_obj_t* test = r.find("Testton");
+  TEST_ASSERT_NOT_NULL(test);
+  lv_obj_scroll_to_view_recursive(test, LV_ANIM_OFF);
+  r.render();
+  r.tapText("Testton");
+  TEST_ASSERT_EQUAL(Action::TestTone, r.gui->takeAction());
+  // Back on the buzzer: the volume row goes again.
+  s.settings.toneOutput = ToneOutput::Buzzer;
+  r.gui->update(s.bind());
+  TEST_ASSERT_NULL(r.find("Lautstärke"));
+  TEST_ASSERT_NOT_NULL(r.find("Testton"));
 }
 
 void test_metrics_per_density() {
@@ -1506,6 +1566,7 @@ int main(int, char**) {
   RUN_TEST(test_tap_closing_camera_shows_current_pages);
   RUN_TEST(test_display_page_follows_calibration);
   RUN_TEST(test_flip_row_follows_caps);
+  RUN_TEST(test_speaker_rows_follow_caps_and_output);
   RUN_TEST(test_metrics_per_density);
   RUN_TEST(test_compact_fits_more);
   RUN_TEST(test_density_row);

@@ -153,6 +153,10 @@ class IBuzzer {
   virtual void update() = 0;
   virtual bool busy() = 0;
   virtual void stop() = 0;
+  /// Output level in percent (1..100; 0 would silence it). Only outputs
+  /// with an adjustable level (the speaker) implement it; the default
+  /// ignores it.
+  virtual void setVolume(uint8_t /*percent*/) {}
 };
 
 // --- Battery ---------------------------------------------------------------

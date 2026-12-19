@@ -79,9 +79,15 @@
 // Auto brightness (core/brightness.h): while the display is on, the light
 // sensor (AppExtras::light) is read every kLightSampleMs and the filtered
 // level handed to IView::setBrightness(); otherwise the manual level.
+//
+// Tones (app/tone_router.h): every beep goes to the output chosen in the
+// settings (buzzer, or AppExtras::speaker at the set volume). The test tone
+// (ViewAction::TestTone) plays once on it even in quiet hours or with tones
+// off (the user asked for it), but not over an alert that is beeping.
 
 #include <stdint.h>
 
+#include "app/tone_router.h"
 #include "app/view.h"
 #include "config.h"
 #include "core/alerts.h"
@@ -138,7 +144,7 @@ struct PersistentState {
   char otaAnnounced[kOtaVersionLen] = {};  ///< newer firmware found by it ("" = none)
 };
 
-constexpr uint16_t kPersistentStateVersion = 9;
+constexpr uint16_t kPersistentStateVersion = 10;
 
 /// Learned values as copied to flash (survive a power loss).
 struct LearnedValues {
@@ -180,12 +186,14 @@ struct AppDeps {
 };
 
 /// Optional hardware / services (nullptr = not present): settings flash,
-/// light sensor, firmware update, power log.
+/// light sensor, firmware update, power log, speaker (alarm tones there
+/// when the settings choose it, app/tone_router.h).
 struct AppExtras {
   INorFlash* flash = nullptr;
   IAmbientLight* light = nullptr;
   IOtaService* ota = nullptr;
   PowerLog* powerLog = nullptr;
+  IBuzzer* speaker = nullptr;
 };
 
 struct AppConfig {
@@ -308,6 +316,7 @@ class App {
   uint32_t awakeMs();
 
   AppDeps d_;
+  ToneRouter tone_;  ///< d_.buzzer or x_.speaker, by the settings
   AppConfig base_;  ///< the constructor's config = the default settings
   AppConfig cfg_;
   AppExtras x_;

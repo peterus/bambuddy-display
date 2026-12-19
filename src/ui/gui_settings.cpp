@@ -35,6 +35,7 @@ constexpr int32_t kMainsValues[] = {15, 30, 60, 120, 300};
 constexpr int32_t kStartValues[] = {0, 1, 2, 3, 4};
 constexpr int32_t kMotionValues[] = {1, 2, 3};
 constexpr int32_t kDensityValues[] = {1, 2, 3};
+constexpr int32_t kToneValues[] = {0, 1};
 
 const Choice kChoices[] = {
     {SettingId::PollInterval, "alle 5 min\nalle 10 min\nalle 15 min\nalle 30 min\nalle 60 min",
@@ -49,6 +50,7 @@ const Choice kChoices[] = {
      kStartValues, 5},
     {SettingId::MotionSensitivityId, "niedrig\nmittel\nhoch", kMotionValues, 3},
     {SettingId::UiDensityId, "Kompakt\nNormal\nGroß", kDensityValues, 3},
+    {SettingId::ToneOutputId, "Summer\nLautsprecher", kToneValues, 2},
 };
 
 const char* densityName(UiDensity d) {
@@ -99,11 +101,12 @@ void onDropdown(lv_event_t* e) {
   g->editSetting(id, v);
 }
 
-void onBrightness(lv_event_t* e) {
+/// Percent sliders (Helligkeit, Lautstärke): 1..10 for 10..100 %.
+void onSlider(lv_event_t* e) {
   Gui* g = Gui::instance();
   if (g == nullptr) return;
   const int32_t v = lv_slider_get_value(static_cast<lv_obj_t*>(lv_event_get_target(e)));
-  g->editSetting(SettingId::Brightness, v * 10);
+  g->editSetting(static_cast<SettingId>(udInt(e)), v * 10);
 }
 
 void onTimeRow(lv_event_t* e) {
@@ -146,6 +149,10 @@ void onCalibrate(lv_event_t* /*e*/) {
 
 void onOta(lv_event_t* e) {
   if (Gui::instance() != nullptr) Gui::instance()->push(static_cast<Action>(udInt(e)));
+}
+
+void onTestTone(lv_event_t* /*e*/) {
+  if (Gui::instance() != nullptr) Gui::instance()->push(Action::TestTone);
 }
 
 void onAckAll(lv_event_t* /*e*/) {
@@ -357,6 +364,7 @@ void Gui::buildSubPageContent() {
   lv_obj_t* parent = subContent_;
   const Settings& s = settings();
   subCalibrated_ = s.touchCalibrated;
+  subTone_ = s.toneOutput;
   char buf[96];
 
   auto bind = [this](lv_obj_t* obj, SettingId id) {
@@ -393,6 +401,19 @@ void Gui::buildSubPageContent() {
     lv_obj_add_event_cb(dd, onDropdown, LV_EVENT_VALUE_CHANGED, toUd(static_cast<intptr_t>(id)));
     bind(dd, id);
   };
+  auto sliderRow = [&](lv_obj_t* g, const char* ic, const char* title, SettingId id) {
+    lv_obj_t* slot = nullptr;
+    settingRow(g, m_, ic, title, nullptr, &slot);
+    lv_obj_t* sl = lv_slider_create(slot);
+    lv_slider_set_range(sl, 1, 10);
+    lv_slider_set_value(sl, settingValue(s, id) / 10, LV_ANIM_OFF);
+    lv_obj_set_width(sl, m_.dim(300));
+    lv_obj_set_style_pad_all(sl, m_.dim(6), LV_PART_KNOB);
+    // A drag to the right is the slider's, not the page's "back" swipe.
+    lv_obj_remove_flag(sl, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_add_event_cb(sl, onSlider, LV_EVENT_RELEASED, toUd(static_cast<intptr_t>(id)));
+    bind(sl, id);
+  };
   auto timeRow = [&](lv_obj_t* g, const char* title, SettingId id) {
     char t[8];
     minuteText(static_cast<uint16_t>(settingValue(s, id)), t, sizeof t);
@@ -411,17 +432,7 @@ void Gui::buildSubPageContent() {
   switch (subPage_) {
     case SubPage::Display: {
       lv_obj_t* g = group(parent, m_);
-      lv_obj_t* slot = nullptr;
-      settingRow(g, m_, icon::kSun, "Helligkeit", nullptr, &slot);
-      lv_obj_t* sl = lv_slider_create(slot);
-      lv_slider_set_range(sl, 1, 10);
-      lv_slider_set_value(sl, s.brightness / 10, LV_ANIM_OFF);
-      lv_obj_set_width(sl, m_.dim(300));
-      lv_obj_set_style_pad_all(sl, m_.dim(6), LV_PART_KNOB);
-      // A drag to the right is the slider's, not the page's "back" swipe.
-      lv_obj_remove_flag(sl, LV_OBJ_FLAG_GESTURE_BUBBLE);
-      lv_obj_add_event_cb(sl, onBrightness, LV_EVENT_RELEASED, nullptr);
-      bind(sl, SettingId::Brightness);
+      sliderRow(g, icon::kSun, "Helligkeit", SettingId::Brightness);
       if (caps_.lightSensor) {
         divider(g);
         switchRow(g, nullptr, "Automatisch", "nach Umgebungslicht", SettingId::AutoBrightness);
@@ -450,6 +461,16 @@ void Gui::buildSubPageContent() {
       switchRow(g, nullptr, "Wiederholen", "bis zur Bestätigung", SettingId::BeepRepeat);
       divider(g);
       switchRow(g, nullptr, "Sanfte Töne", "ein kurzer Ton für alles", SettingId::BeepStyleId);
+      if (caps_.speaker) {
+        g = group(parent, m_);
+        dropdownRow(g, icon::kSound, "Ton", SettingId::ToneOutputId);
+        if (s.toneOutput == ToneOutput::Speaker) {
+          divider(g);
+          sliderRow(g, nullptr, "Lautstärke", SettingId::Volume);
+        }
+        lv_obj_t* b = button(parent, m_, icon::kPlay, "Testton", onTestTone, nullptr);
+        lv_obj_set_width(b, lv_pct(100));
+      }
       caption(parent, m_, "MELDEN BEI");
       g = group(parent, m_);
       switchRow(g, icon::kHourglass, "Gleich fertig", nullptr, SettingId::AlertPreFinish);
@@ -665,7 +686,7 @@ void Gui::syncSettingWidgets() {
       if (c != nullptr) lv_dropdown_set_selected(o, static_cast<uint32_t>(choiceIndex(*c, v)));
     } else if (lv_obj_check_type(o, &lv_slider_class)) {
       if (!lv_obj_has_state(o, LV_STATE_PRESSED)) lv_slider_set_value(o, v / 10, LV_ANIM_OFF);
-      if (caps_.lightSensor && s.autoBrightness) {
+      if (id == SettingId::Brightness && caps_.lightSensor && s.autoBrightness) {
         lv_obj_add_state(o, LV_STATE_DISABLED);
       } else {
         lv_obj_remove_state(o, LV_STATE_DISABLED);

@@ -43,6 +43,7 @@ enum class Action : uint8_t {
   OtaInstall,
   Acknowledge,     ///< all alerts
   SaveCalibration, ///< see calibration()
+  TestTone,        ///< "Testton" on the chosen output
 };
 
 /// Hardware the settings pages offer controls for.
@@ -51,6 +52,7 @@ struct GuiCaps {
   bool touchCalibration = false;  ///< "Touch kalibrieren" (resistive panel)
   bool motion = false;            ///< motion wake (accelerometer)
   bool flip = true;               ///< "Display drehen" (the panel can rotate by 180°)
+  bool speaker = false;           ///< "Ton" (buzzer or speaker), "Lautstärke", "Testton"
   /// The panel's own density (the setting's "Auto" of "Anzeigegröße").
   UiDensity density = kBoardDensity;
 };
@@ -224,6 +226,7 @@ class Gui {
   uint8_t stale_ = 0;           ///< bit per Tab: built from older data
   bool subStale_ = false;       ///< the open sub page has older data
   bool subCalibrated_ = false;  ///< touchCalibrated when the sub page was built
+  ToneOutput subTone_ = ToneOutput::Buzzer;  ///< toneOutput when the sub page was built
   bool dirty_ = false;          ///< a refresh waits for the finger to lift
   bool asyncPending_ = false;   ///< requestRefresh() queued
   bool pointerDown_ = false;

@@ -7,6 +7,8 @@ namespace pocket {
 
 static_assert(offsetof(Settings, uiDensity) == kSettingsV2Bytes,
               "version 2 records must stay a prefix of Settings");
+static_assert(offsetof(Settings, toneOutput) == kSettingsV3Bytes,
+              "version 3 records must stay a prefix of Settings");
 
 namespace {
 
@@ -121,6 +123,8 @@ SettingKind settingKind(SettingId id) {
     case SettingId::MainsRefresh:
     case SettingId::MotionSensitivityId:
     case SettingId::UiDensityId:
+    case SettingId::ToneOutputId:
+    case SettingId::Volume:
       return SettingKind::Choice;
     default:
       break;
@@ -149,6 +153,7 @@ bool sanitize(Settings& s) {
       d.preFinishLeadMin);
   fix(!inList(s.mainsRefreshSec, kMainsRefreshOptionsSec), s.mainsRefreshSec, d.mainsRefreshSec);
   fix(!inList(s.brightness, kBrightnessOptions), s.brightness, d.brightness);
+  fix(!inList(s.volume, kVolumeOptions), s.volume, d.volume);
   fix((s.disabledAlerts & ~kAlertMask) != 0, s.disabledAlerts, d.disabledAlerts);
   changed = fixBool(s.quietEnabled, d.quietEnabled) || changed;
   changed = fixBool(s.beepEnabled, d.beepEnabled) || changed;
@@ -159,6 +164,7 @@ bool sanitize(Settings& s) {
   changed = fixEnum(s.beepStyle, BeepStyle::Count, d.beepStyle) || changed;
   changed = fixEnum(s.startPage, StartPage::Count, d.startPage) || changed;
   changed = fixEnum(s.uiDensity, UiDensity::Count, d.uiDensity) || changed;
+  changed = fixEnum(s.toneOutput, ToneOutput::Count, d.toneOutput) || changed;
   changed = fixBool(s.motionWake, d.motionWake) || changed;
   const uint8_t sens = static_cast<uint8_t>(s.motionSensitivity);
   fix(sens < static_cast<uint8_t>(MotionSensitivity::Low) ||
@@ -212,6 +218,8 @@ int32_t settingValue(const Settings& s, SettingId id) {
     case SettingId::MotionWakeId: return s.motionWake ? 1 : 0;
     case SettingId::MotionSensitivityId: return static_cast<int32_t>(s.motionSensitivity);
     case SettingId::UiDensityId: return static_cast<int32_t>(s.uiDensity);
+    case SettingId::ToneOutputId: return static_cast<int32_t>(s.toneOutput);
+    case SettingId::Volume: return s.volume;
     case SettingId::Count: break;
   }
   return 0;
@@ -248,6 +256,8 @@ bool setSetting(Settings& s, SettingId id, int32_t value) {
     case SettingId::MotionSensitivityId:
       return setFromList(s.motionSensitivity, kMotionSensitivityOptions, value);
     case SettingId::UiDensityId: return setEnum(s.uiDensity, UiDensity::Count, value);
+    case SettingId::ToneOutputId: return setEnum(s.toneOutput, ToneOutput::Count, value);
+    case SettingId::Volume: return setFromList(s.volume, kVolumeOptions, value);
     case SettingId::Count: break;
   }
   return false;

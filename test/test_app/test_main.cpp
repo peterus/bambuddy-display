@@ -1298,6 +1298,119 @@ void edit(Rig& r, SettingId id, int32_t value) {
 
 }  // namespace
 
+// --- Tone output -----------------------------------------------------------------
+
+namespace {
+
+/// A Rig whose board has a speaker (AppExtras::speaker).
+struct SpeakerRig : Rig {
+  FakeBuzzer speaker;
+  SpeakerRig() { extras.speaker = &speaker; }
+};
+
+void chooseSpeaker(Rig& r, uint8_t volume) {
+  edit(r, SettingId::ToneOutputId, static_cast<int32_t>(ToneOutput::Speaker));
+  edit(r, SettingId::Volume, volume);
+}
+
+void testTone(Rig& r) {
+  r.view.nextAction = ViewAction::TestTone;
+  r.touch.tap();
+  r.clock.advanceMs(100);
+  r.app->loop();
+}
+
+}  // namespace
+
+void test_alert_plays_on_chosen_output() {
+  SpeakerRig r;
+  r.boot(WakeCause::Button);
+  // Buzzer by default; the speaker gets the default volume at once.
+  TEST_ASSERT_EQUAL_UINT8(config::kSpeakerVolumePercent, r.speaker.volumes.back());
+  chooseSpeaker(r, 30);
+  TEST_ASSERT_EQUAL(ToneOutput::Speaker, r.app->settings().toneOutput);
+  TEST_ASSERT_EQUAL_UINT8(30, r.speaker.volumes.back());
+  r.client.setStatus(makeStatus(1, PrintState::Failed));
+  r.boot(WakeCause::Timer);  // the setting survives in backup RAM
+  TEST_ASSERT_EQUAL(AppMode::Alerting, r.app->mode());
+  TEST_ASSERT_EQUAL(1u, r.speaker.played.size());
+  TEST_ASSERT_EQUAL(BeepPattern::Problem, r.speaker.played[0]);
+  TEST_ASSERT_TRUE(r.buzzer.played.empty());
+  TEST_ASSERT_EQUAL_UINT8(30, r.speaker.volumes.back());
+}
+
+void test_tone_router_switch_stops_old_output() {
+  FakeBuzzer buzzer;
+  FakeBuzzer speaker;
+  ToneRouter t(buzzer, &speaker);
+  t.select(ToneOutput::Speaker, 70);
+  TEST_ASSERT_EQUAL_UINT8(70, speaker.volumes.back());
+  TEST_ASSERT_EQUAL(1u, buzzer.stops);  // switched away from it
+  t.play(BeepPattern::Done);
+  speaker.isBusy = true;
+  TEST_ASSERT_TRUE(t.busy());
+  t.select(ToneOutput::Buzzer, 70);
+  TEST_ASSERT_EQUAL(1u, speaker.stops);  // the pattern does not play on
+  TEST_ASSERT_FALSE(t.busy());
+  t.play(BeepPattern::Short);
+  TEST_ASSERT_EQUAL(1u, buzzer.played.size());
+  TEST_ASSERT_EQUAL(1u, speaker.played.size());
+  t.select(ToneOutput::Buzzer, 70);  // unchanged: nothing stopped
+  TEST_ASSERT_EQUAL(1u, buzzer.stops);
+  t.stop();
+  TEST_ASSERT_EQUAL(2u, buzzer.stops);
+  TEST_ASSERT_EQUAL(2u, speaker.stops);
+  // Without a speaker everything is the buzzer's.
+  ToneRouter only(buzzer, nullptr);
+  only.select(ToneOutput::Speaker, 70);
+  only.play(BeepPattern::Problem);
+  TEST_ASSERT_EQUAL(2u, buzzer.played.size());
+  TEST_ASSERT_TRUE(buzzer.volumes.empty());
+}
+
+void test_speaker_setting_without_speaker_uses_buzzer() {
+  Rig r;
+  r.boot(WakeCause::Button);
+  edit(r, SettingId::ToneOutputId, static_cast<int32_t>(ToneOutput::Speaker));
+  r.client.setStatus(makeStatus(1, PrintState::Failed));
+  r.boot(WakeCause::Timer);
+  TEST_ASSERT_EQUAL(AppMode::Alerting, r.app->mode());
+  TEST_ASSERT_EQUAL(1u, r.buzzer.played.size());
+  TEST_ASSERT_TRUE(r.buzzer.volumes.empty());  // the buzzer has no volume
+}
+
+void test_test_tone_plays_once_even_in_quiet_hours() {
+  SpeakerRig r;
+  r.ntp.epoch = kNight;
+  r.boot(WakeCause::Button);
+  chooseSpeaker(r, 80);
+  testTone(r);
+  TEST_ASSERT_EQUAL(1u, r.speaker.played.size());
+  TEST_ASSERT_TRUE(r.buzzer.played.empty());
+  r.run(30000);
+  TEST_ASSERT_EQUAL(1u, r.speaker.played.size());  // once, no repeat
+  // On the buzzer when that is chosen, also with tones off.
+  edit(r, SettingId::ToneOutputId, static_cast<int32_t>(ToneOutput::Buzzer));
+  edit(r, SettingId::Beep, 0);
+  testTone(r);
+  TEST_ASSERT_EQUAL(1u, r.buzzer.played.size());
+  TEST_ASSERT_EQUAL(1u, r.speaker.played.size());
+}
+
+void test_quiet_hours_mute_speaker_alerts() {
+  SpeakerRig r;
+  r.boot(WakeCause::Button);
+  chooseSpeaker(r, 50);
+  r.ntp.epoch = kNight;
+  r.clock.epoch = kNight;
+  r.client.setStatus(makeStatus(1, PrintState::Failed));
+  r.boot(WakeCause::Timer);
+  TEST_ASSERT_EQUAL(AppMode::Alerting, r.app->mode());
+  r.run(30000);
+  TEST_ASSERT_TRUE(r.speaker.played.empty());
+  TEST_ASSERT_TRUE(r.buzzer.played.empty());
+}
+
 // --- Wake by motion ------------------------------------------------------------
 
 namespace {
@@ -1543,6 +1656,23 @@ void test_settings_v2_record_of_wrong_size_loads_defaults() {
   App& app = r.boot(WakeCause::PowerOn);
   TEST_ASSERT_NOT_EQUAL(LoadResult::Ok, app.settingsLoadResult());
   TEST_ASSERT_EQUAL_UINT16(config::kPollIntervalSec / 60, app.settings().pollIntervalMin);
+}
+
+void test_settings_v3_record_migrates() {
+  FlashRig r;
+  FlashLog log(r.nor, 0, kFlashLogSectors, kFlashSlotBytes);
+  // A record of the firmware before toneOutput / volume: the prefix of
+  // Settings.
+  Settings old;
+  old.pollIntervalMin = 30;
+  old.uiDensity = UiDensity::Large;
+  TEST_ASSERT_TRUE(log.save(kSettingsV3, &old, kSettingsV3Bytes));
+  App& app = r.boot(WakeCause::PowerOn);
+  TEST_ASSERT_EQUAL(LoadResult::Ok, app.settingsLoadResult());
+  TEST_ASSERT_EQUAL_UINT16(30, app.settings().pollIntervalMin);
+  TEST_ASSERT_EQUAL(UiDensity::Large, app.settings().uiDensity);
+  TEST_ASSERT_EQUAL(ToneOutput::Buzzer, app.settings().toneOutput);
+  TEST_ASSERT_EQUAL_UINT8(config::kSpeakerVolumePercent, app.settings().volume);
 }
 
 void test_factory_reset_restores_defaults_at_once() {
@@ -2388,6 +2518,11 @@ int main() {
   RUN_TEST(test_touch_silences_and_acknowledge_action_acknowledges);
   RUN_TEST(test_touch_reaches_view_press_and_release);
   RUN_TEST(test_quiet_hours_light_display_but_do_not_beep);
+  RUN_TEST(test_alert_plays_on_chosen_output);
+  RUN_TEST(test_tone_router_switch_stops_old_output);
+  RUN_TEST(test_speaker_setting_without_speaker_uses_buzzer);
+  RUN_TEST(test_test_tone_plays_once_even_in_quiet_hours);
+  RUN_TEST(test_quiet_hours_mute_speaker_alerts);
   RUN_TEST(test_unknown_clock_still_beeps);
   RUN_TEST(test_prefinish_short_beep_once);
   RUN_TEST(test_finish_alert_done_pattern);
@@ -2464,6 +2599,7 @@ int main() {
   RUN_TEST(test_settings_version_bump_loads_defaults);
   RUN_TEST(test_settings_v2_record_migrates);
   RUN_TEST(test_settings_v2_record_of_wrong_size_loads_defaults);
+  RUN_TEST(test_settings_v3_record_migrates);
   RUN_TEST(test_factory_reset_restores_defaults_at_once);
   RUN_TEST(test_disabled_alert_kind_is_silent);
   RUN_TEST(test_beep_switched_off_still_shows_alert);

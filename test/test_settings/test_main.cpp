@@ -228,6 +228,62 @@ void test_settings_v2_prefix_layout() {
   TEST_ASSERT_EQUAL(LoadResult::BadVersion, log.loadValue(kSettingsVersion, back));
 }
 
+void test_tone_output_and_volume_settings() {
+  Settings s;
+  TEST_ASSERT_EQUAL(ToneOutput::Buzzer, s.toneOutput);
+  TEST_ASSERT_EQUAL_UINT8(config::kSpeakerVolumePercent, s.volume);
+  TEST_ASSERT_FALSE(sanitize(s));
+  TEST_ASSERT_EQUAL(SettingKind::Choice, settingKind(SettingId::ToneOutputId));
+  TEST_ASSERT_EQUAL(SettingKind::Choice, settingKind(SettingId::Volume));
+  TEST_ASSERT_TRUE(
+      setSetting(s, SettingId::ToneOutputId, static_cast<int32_t>(ToneOutput::Speaker)));
+  TEST_ASSERT_EQUAL(ToneOutput::Speaker, s.toneOutput);
+  TEST_ASSERT_EQUAL_INT32(1, settingValue(s, SettingId::ToneOutputId));
+  TEST_ASSERT_FALSE(
+      setSetting(s, SettingId::ToneOutputId, static_cast<int32_t>(ToneOutput::Count)));
+  TEST_ASSERT_FALSE(setSetting(s, SettingId::ToneOutputId, -1));
+  TEST_ASSERT_TRUE(setSetting(s, SettingId::Volume, 10));
+  TEST_ASSERT_TRUE(setSetting(s, SettingId::Volume, 100));
+  TEST_ASSERT_EQUAL_INT32(100, settingValue(s, SettingId::Volume));
+  TEST_ASSERT_FALSE(setSetting(s, SettingId::Volume, 100));
+  TEST_ASSERT_FALSE(setSetting(s, SettingId::Volume, 55));
+  TEST_ASSERT_FALSE(setSetting(s, SettingId::Volume, 0));
+  TEST_ASSERT_FALSE(setSetting(s, SettingId::Volume, 110));
+  TEST_ASSERT_EQUAL_UINT8(100, s.volume);
+  // Foreign bytes fall back to the defaults.
+  s.toneOutput = static_cast<ToneOutput>(5);
+  s.volume = 55;
+  TEST_ASSERT_TRUE(sanitize(s));
+  TEST_ASSERT_EQUAL(ToneOutput::Buzzer, s.toneOutput);
+  TEST_ASSERT_EQUAL_UINT8(config::kSpeakerVolumePercent, s.volume);
+  s.volume = 0;
+  TEST_ASSERT_TRUE(sanitize(s));
+  TEST_ASSERT_EQUAL_UINT8(config::kSpeakerVolumePercent, s.volume);
+}
+
+/// A version 3 record is the prefix of Settings up to toneOutput.
+void test_settings_v3_prefix_layout() {
+  TEST_ASSERT_EQUAL_size_t(kSettingsV3Bytes, offsetof(Settings, toneOutput));
+  TEST_ASSERT_TRUE(sizeof(Settings) > kSettingsV3Bytes);
+  Flash f;
+  FlashLog log(f.nor, 0, 4, 256);
+  Settings old;
+  old.brightness = 40;
+  old.uiDensity = UiDensity::Compact;
+  TEST_ASSERT_TRUE(log.save(kSettingsV3, &old, kSettingsV3Bytes));
+  Settings back;
+  back.toneOutput = ToneOutput::Speaker;  // untouched by the old record
+  back.volume = 20;
+  TEST_ASSERT_EQUAL(LoadResult::Ok, log.load(kSettingsV3, &back, kSettingsV3Bytes));
+  TEST_ASSERT_EQUAL_UINT8(40, back.brightness);
+  TEST_ASSERT_EQUAL(UiDensity::Compact, back.uiDensity);
+  TEST_ASSERT_EQUAL(ToneOutput::Speaker, back.toneOutput);
+  TEST_ASSERT_EQUAL_UINT8(20, back.volume);
+  // Neither the current version nor the version 2 size reads it.
+  TEST_ASSERT_EQUAL(LoadResult::BadVersion, log.loadValue(kSettingsVersion, back));
+  TEST_ASSERT_NOT_EQUAL(LoadResult::Ok, log.load(kSettingsV2, &back, kSettingsV2Bytes));
+}
+
 void test_settings_roundtrip_through_flash() {
   Flash f;
   FlashLog log(f.nor, 0, 4, 256);
@@ -424,5 +480,7 @@ int main(int, char**) {
   RUN_TEST(test_flash_settings_record_fits);
   RUN_TEST(test_ui_density_setting);
   RUN_TEST(test_settings_v2_prefix_layout);
+  RUN_TEST(test_tone_output_and_volume_settings);
+  RUN_TEST(test_settings_v3_prefix_layout);
   return UNITY_END();
 }
