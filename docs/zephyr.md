@@ -1,8 +1,8 @@
-# Zephyr track (evaluation)
+# Zephyr firmware
 
-Status: **evaluation spike**, December 2026. The Arduino/PlatformIO build
-stays the product. Nothing here has run on hardware yet: everything is
-compile-tested for the ESP32-S3 boards and run-tested on `native_sim`.
+Zephyr is the product: the firmware runs on the CrowPanel Advance 7"
+(HW V1.5); the 5" builds in CI. It started as an evaluation spike in
+December 2026, whose feasibility report is kept at the end as a record.
 
 This document covers four things:
 
@@ -10,12 +10,11 @@ This document covers four things:
 - how it is laid out (an upstream-ready out-of-tree module plus an
   application layer);
 - what works today;
-- the feasibility report and recommendation ([Feasibility](#feasibility)).
+- the feasibility report of the evaluation ([Feasibility](#feasibility)).
 
 Targets: Elecrow **CrowPanel Advance 7"** (DIS02170A, HW V1.5) and
 **5"** (DIS02050A, HW V1.3), both ESP32-S3-WROOM-1-N16R8 (16 MB flash,
-8 MB octal PSRAM, 800x480 RGB565 IPS panel, GT911 touch). The CYD is not
-part of the Zephyr track.
+8 MB octal PSRAM, 800x480 RGB565 IPS panel, GT911 touch).
 
 ## Layout
 
@@ -30,7 +29,7 @@ zephyr/                        out-of-tree Zephyr module (Apache-2.0),
   samples/, tests/drivers/build_all/...
   app/                         the application (AGPL-3.0), NOT part of the module
     boards/pocket/             battery variants of the boards (MAX17048), not for upstream
-    src/main.cpp               Zephyr entry point (counterpart of src/main.cpp)
+    src/main.cpp               Zephyr entry point
     src/zephyr_*.cpp           platform layer on standard Zephyr APIs
     tests/platform/            ztest suites (native_sim)
 ```
@@ -38,9 +37,8 @@ zephyr/                        out-of-tree Zephyr module (Apache-2.0),
 The application builds the shared code of the repository **in place**, with
 no copies. Its `CMakeLists.txt` globs these directories:
 
-- `src/core`, `src/net`, `src/app` and `src/ui` (all files except
-  `tft_panel.cpp`);
-- the portable files of `src/platform`;
+- `src/core`, `src/net`, `src/app` and `src/ui`;
+- `src/platform` (portable helpers and interfaces);
 - `src/third_party/tjpgd`.
 
 It also uses ArduinoJson, which is header-only and runs without Arduino.
@@ -73,7 +71,7 @@ switched off.
 LVGL comes from Zephyr's module. It is configured through Kconfig in
 `zephyr/app/prj.conf`, which mirrors `include/lv_conf.h`.
 `CONFIG_LV_Z_AUTO_INIT` is off: `LvglView` creates the display and the
-pointer device itself, as on Arduino, and flushes to `ui::Panel`.
+pointer device itself and flushes to `ui::Panel`.
 
 ## Setup
 
@@ -96,8 +94,8 @@ zephyr-sdk-1.0.1/setup.sh -t xtensa-espressif_esp32s3_zephyr-elf -h -c
 # modules the build needs, plus ArduinoJson 7.4.3)
 mkdir ~/zephyrproject && cd ~/zephyrproject
 python3 -m venv .venv && . .venv/bin/activate && pip install west
-git clone https://github.com/peterus/bambuddy-pocket
-west init -l bambuddy-pocket --mf zephyr/west.yml
+git clone https://github.com/peterus/bambuddy-display
+west init -l bambuddy-display --mf zephyr/west.yml
 west update
 west packages pip --install
 west blobs fetch hal_espressif        # Wi-Fi / PHY binary blobs
@@ -117,13 +115,13 @@ differently:
 
 ```sh
 cd ~/zephyrproject && . .venv/bin/activate
-APP=bambuddy-pocket/zephyr/app
+APP=bambuddy-display/zephyr/app
 
-# Device (secrets from include/secrets.h, as on Arduino)
+# Device (secrets from include/secrets.h)
 west build -p -b crowpanel_advance_7/esp32s3/procpu $APP -d build-7
 west build -p -b crowpanel_advance_5/esp32s3/procpu $APP -d build-5
 west build -p -b crowpanel_advance_5/esp32s3/procpu/battery $APP -d build-5b   # + MAX17048
-west flash -d build-7          # needs the board on USB (not done in this spike)
+west flash -d build-7          # board on USB (UART0 via the CH340K)
 
 # native_sim: demo story in an 800x480 SDL window
 west build -p -b native_sim/native/64 $APP -d build-sim && build-sim/zephyr/zephyr.exe
@@ -135,7 +133,7 @@ west build -p -b native_sim/native/64 $APP -d build-sim -- \
 # Tests: platform layer (ztest) + demo run (console harness)
 west twister -T $APP -p native_sim/native/64
 # Driver build_all tests and board samples (build only)
-west twister --build-only -T bambuddy-pocket/zephyr/tests -T bambuddy-pocket/zephyr/samples
+west twister --build-only -T bambuddy-display/zephyr/tests -T bambuddy-display/zephyr/samples
 ```
 
 CI (`.github/workflows/zephyr.yml`) runs exactly these steps. It uses
@@ -143,14 +141,14 @@ CI (`.github/workflows/zephyr.yml`) runs exactly these steps. It uses
 
 ### The full app on the CrowPanel Advance 7"
 
-`include/secrets.h` is the same file as for the Arduino build: copy
+For `include/secrets.h`, copy
 `include/secrets.example.h` and fill in the Wi-Fi network, the Bambuddy URL
 and the API key. The Zephyr app reads it at build time; without it the
 placeholders are built in and the Wi-Fi join fails, which is shown on the
 connection screen. Static IP settings are not used yet (parity step 5).
 
 ```sh
-west build -p -b crowpanel_advance_7/esp32s3/procpu bambuddy-pocket/zephyr/app -d build-7
+west build -p -b crowpanel_advance_7/esp32s3/procpu bambuddy-display/zephyr/app -d build-7
 west flash -d build-7
 ```
 
@@ -162,7 +160,7 @@ The serial console (UART0, 115200 Bd) logs:
   and `Wi-Fi AP xx:xx:xx:dd:ee:ff channel C rssi R dBm` (only the end of
   the BSSID, not enough to look the AP up in a location database). The driver scans all
   channels and joins the strongest access point of the network
-  (`CONFIG_ESP32_WIFI_STA_SCAN_ALL`, as the Arduino build since #18). With
+  (`CONFIG_ESP32_WIFI_STA_SCAN_ALL`). With
   the default fast scan, it took the first AP of a mesh at -84 dBm;
 - SNTP: an unanswered request is retried once after 0.3 s, then
   `CONFIG_POCKET_NTP_FALLBACK_SERVER` is asked (time.cloudflare.com by
@@ -171,7 +169,7 @@ The serial console (UART0, 115200 Bd) logs:
   down to the end of a query of Zephyr's SNTP backoff: 3 s gives 0.7 s per
   try); DNS lookups come on top. Right after the DHCP lease, the first request
   timed out on the CrowPanel (`SNTP pool.ntp.org failed (-116)`);
-- one line per screen update, as on Arduino (`src/app/log_view.cpp`):
+- one line per screen update (`src/app/log_view.cpp`):
   - `[conn] wifi=…(<SSID> …) server=… key=… data=…`, with the SSID masked
     (first character only);
   - `[data] updated hh:mm … printers=N queue=N`, plus a line per printer
@@ -194,7 +192,7 @@ For tuning the display path. LVGL's own performance monitor printed nothing
 on Zephyr, so the app has its own log (`zephyr/app/src/perf.h`):
 
 ```sh
-west build -p -b crowpanel_advance_7/esp32s3/procpu zephyr/app -d build-7 \
+west build -p -b crowpanel_advance_7/esp32s3/procpu $APP -d build-7 \
   -- -DCONFIG_POCKET_PERF_LOG=y
 ```
 
@@ -215,13 +213,22 @@ Once per second:
 - `loop`: the longest main-loop pass.
 - `idle`: CPU idle.
 
-### Tests: why both twister and PlatformIO
+### Tests: host tests and twister
 
-The PlatformIO host tests stay as they are, and `pio test -e native` keeps
-running in CI. There are about 20 Unity suites for the shared code:
-parsers, the app state machine, scheduler, alerts, HTTP, OTA, and GUI
-screenshot tests. They are portable C++ and do not touch any Zephyr API,
-so porting them to ztest would duplicate them for no gain.
+18 Unity suites (one per `test/test_*/`) test the shared code on the host: parsers, the app
+state machine, scheduler, alerts, HTTP, OTA logic and GUI screenshot tests.
+They are portable C++, touch no Zephyr API, and build with plain CMake
+(`test/CMakeLists.txt`, ASan + UBSan); porting them to ztest would only
+add a west workspace to every test run:
+
+```sh
+cmake -S test -B build/test && cmake --build build/test -j
+ctest --test-dir build/test --output-on-failure
+```
+
+The host tests use LVGL 9.2.2 (`include/lv_conf.h`), the firmware Zephyr's
+LVGL module (9.6, configured in `zephyr/app/prj.conf`); the shared GUI
+compiles on both. Aligning them on one version is open.
 
 Twister covers only what is new on the Zephyr track, in
 `zephyr/app/tests/platform`:
@@ -358,8 +365,7 @@ boards) removes the band buffer from the heap and the tearing:
 
 Hardware facts with their Elecrow sources (pin map, RGB timing, STC8
 commands and quirks, GT911 recovery, DIP switch) are collected in
-`docs/crowpanel.md` of the Arduino bring-up (PR #22, merged). The devicetree
-here matches it.
+[crowpanel.md](crowpanel.md). The devicetree here matches it.
 
 **First hardware data (7" V1.5, Arduino/ESP-IDF 5.5 bring-up, not this
 Zephyr build).** It confirms the parts of the board description that this
@@ -399,7 +405,7 @@ to be measured on hardware, are:
 The VSYNC resync of the driver repairs a frame that fell behind.
 
 Still open (board docs): the STC8 timing and the "send 0 before dimming
-from off" quirk (now exercised by the Arduino bring-up, but without a
+from off" quirk (exercised by the former Arduino bring-up, but without a
 visual check yet).
 
 ### Battery variant (project-specific, not for upstream)
@@ -468,7 +474,7 @@ is stored with the others and the GUI is rebuilt at once. Every 800x480
 build links all three font sets (`CONFIG_POCKET_UI_COMPACT` links the
 320x240 one only).
 
-### Application features vs the Arduino build
+### Application features
 
 | Feature | Zephyr app |
 |---|---|
@@ -485,6 +491,10 @@ build links all three font sets (`CONFIG_POCKET_UI_COMPACT` links the
 | Battery | fuel_gauge API; battery variant only (plain boards = mains) |
 
 ## Feasibility
+
+> **Record of the December 2026 evaluation.** The decision has been made:
+> Zephyr is the product, and the Arduino/PlatformIO build was removed.
+> "PlatformIO" below means that former build.
 
 ### Effort to parity (estimates, one developer, plus hardware validation)
 

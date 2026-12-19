@@ -1,12 +1,13 @@
 # Power strategy (Wio Terminal)
 
-> **Note (2026-12-17):** the Wio Terminal was dropped on 2026-12-17; the
-> only board now is the ESP32 Cheap Yellow Display ([cyd.md](cyd.md)), with
-> the battery-powered CrowPanel Advance 5" planned. This document is kept as
-> the design record of the battery logic, which stays in the core
-> (`src/core/`, `src/app/app.cpp`). The Wio drivers it names
-> (`src/platform/wio/`), the `wio*` envs, the keys and the settings menu
-> no longer exist; on the CYD the "device page" is Einstellungen → Info.
+> **Design record.** This page was written for the former Wio Terminal
+> build. The battery logic it describes stays in the shared core
+> (`src/core/`, `src/app/app.cpp`) and is host-tested; it is meant for the
+> battery-powered CrowPanel Advance 5" (MAX17048 fuel gauge, deep sleep
+> with touch and timer wake — not implemented in the Zephyr firmware yet,
+> see [zephyr.md](zephyr.md)). The Wio drivers, envs, keys and menus it
+> names no longer exist, nor do the SNTP and LIS3DH helpers
+> (`src/platform/sntp.*`, `lis3dh.*`) and their host tests.
 
 Status: **implemented but not yet verified on hardware.** The firmware was
 built in CI (`pio run -e wio`) and its logic is host-tested
@@ -625,9 +626,8 @@ at 80 mA (≈ 0.9 mAh/h) **[I]**:
 
 ## What to verify on the device
 
-Do these in order on the first hardware test; the full checklist,
-including the battery-current measurement, is
-[testing-on-device.md](testing-on-device.md).
+Do these in order on the first hardware test (the former Wio checklist
+`testing-on-device.md` was removed).
 
 1. **Boot and logs**
    - Flash, open the serial monitor (115200).
@@ -688,8 +688,7 @@ including the battery-current measurement, is
    - Compare the sleep current with the feature on and off (expect no
      visible difference).
    - Switch it off again: the next sleep must power the sensor down.
-10. **Mains mode**: see the checklist in
-   [testing-on-device.md](testing-on-device.md#d-mains-mode).
+10. **Mains mode**: as in the former Wio checklist (removed).
 11. **Battery chassis**
    - With the chassis switched off or removed, the device page shows
      `Strom: Netzbetrieb · kein Akku` (USB only means mains mode).

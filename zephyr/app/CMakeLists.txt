@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # Builds the shared portable code of the repository in place (src/core,
-# src/net, src/platform without esp32/, src/ui, src/app, src/third_party)
+# src/net, src/platform, src/ui, src/app, src/third_party)
 # on top of the Zephyr platform layer in src/. The boards and drivers come
 # from the out-of-tree module in ../ (zephyr/module.yml).
 
@@ -42,8 +42,6 @@ file(GLOB POCKET_SHARED_SOURCES CONFIGURE_DEPENDS
   ${SRC}/ui/*.cpp
   ${SRC}/third_party/tjpgd/*.c
 )
-# TFT_eSPI panel: Arduino only (the Zephyr panel is src/zephyr_io.cpp).
-list(FILTER POCKET_SHARED_SOURCES EXCLUDE REGEX ".*/ui/tft_panel\\.cpp$")
 # The font sets of the resolution: 320x240, or all three densities of
 # 800x480 (pocket_wide_*, pocket_wide_compact_*, pocket_wide_large_*).
 if(CONFIG_POCKET_UI_COMPACT)
@@ -91,7 +89,7 @@ if(CONFIG_POCKET_LVGL_MAX_BAND_BYTES GREATER 0)
   target_compile_definitions(app PRIVATE POCKET_LVGL_MAX_BAND_BYTES=${CONFIG_POCKET_LVGL_MAX_BAND_BYTES})
 endif()
 
-# The shared GUI is written against LVGL 9.2 (platformio.ini); Zephyr's
+# The shared GUI is written against LVGL 9.2 (the host tests); Zephyr's
 # module is newer and deprecates some of its calls (docs/zephyr.md).
 target_compile_options(app PRIVATE -Wno-deprecated-declarations)
 

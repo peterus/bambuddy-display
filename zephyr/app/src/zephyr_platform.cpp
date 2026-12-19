@@ -52,7 +52,7 @@ const struct device* const kStateStore = DEVICE_DT_GET(DT_CHOSEN(zephyr_state_st
 const struct device* const kStateStore = nullptr;
 #endif
 
-/// Watchdog period (the ESP32 Arduino build uses the same).
+/// Watchdog period.
 constexpr uint32_t kWatchdogMs = 45 * 1000;
 
 #if DT_NODE_HAS_STATUS_OKAY(DT_CHOSEN(zephyr_state_store)) && defined(CONFIG_RETAINED_MEM)

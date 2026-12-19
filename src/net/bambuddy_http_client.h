@@ -2,7 +2,7 @@
 // BambuddyHttpClient — IBambuddyClient over plain HTTP.
 //
 // Hardware independent: it talks to the network through ITcpConnection, which
-// the Wio layer implements over rpcWiFi's WiFiClient (src/platform/wio/) and
+// the platform layer implements over the network stack's sockets and
 // the host tests implement with scripted responses. Per request it
 //   1. checks the link (no Wi-Fi -> FetchError::WifiDown),
 //   2. connects to the base URL's host:port (failure -> Unreachable),

@@ -4,7 +4,7 @@ namespace pocket {
 
 namespace {
 
-// The Wio buzzer is a small magnetic transducer, loudest around 2.7 kHz.
+// The original buzzer was a small magnetic transducer, loudest around 2.7 kHz.
 constexpr ToneStep kShort[] = {{2700, 120}};
 constexpr ToneStep kDone[] = {{1800, 150}, {0, 60}, {2400, 150}, {0, 60}, {3000, 250}};
 constexpr ToneStep kProblem[] = {{2700, 150}, {0, 100}, {2700, 150}, {0, 100}, {2700, 150}};

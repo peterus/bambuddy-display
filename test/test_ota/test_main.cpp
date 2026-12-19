@@ -1,4 +1,4 @@
-// Unit tests for the firmware update (docs/ota.md): SHA-256, versions,
+// Unit tests for the firmware update: SHA-256, versions,
 // manifest parsing, URLs, the flash map, the download state machine (fake
 // HTTP, simulated QSPI) and the apply algorithm (simulated app flash with
 // fault injection and power loss at every step).

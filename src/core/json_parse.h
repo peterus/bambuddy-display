@@ -9,7 +9,7 @@
 // Each parser exists in two flavours:
 //   - from a memory buffer (tests, small responses), and
 //   - from a ByteSource stream (the HTTP body on the device; the platform layer
-//     adapts its Arduino Stream / WiFiClient to ByteSource).
+//     adapts its network stream to ByteSource).
 //
 // On any result other than Ok the output struct is left in a valid but
 // unspecified (possibly partially filled) state; callers keep their previous

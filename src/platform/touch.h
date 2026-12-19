@@ -8,7 +8,7 @@
 // sample reaches the GUI at all (src/app/app.h: the first touch on a dark
 // display only switches it on).
 //
-// Resistive panels (XPT2046 on the CYD) need calibration: the raw readings
+// Resistive panels (XPT2046-style) need calibration: the raw readings
 // at the screen edges (TouchCalibration), measured on the calibration page
 // by tapping four crosshairs (calibrationFromTaps()) and stored in the
 // settings. Capacitive controllers (GT911) report pixels and need none.

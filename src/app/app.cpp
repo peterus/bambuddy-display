@@ -722,7 +722,7 @@ void App::goToSleep() {
   // The RTC counts ticks of the (inaccurate) ULP oscillator: convert the
   // real sleep into ticks with the learned rate (1:1 until learned).
   d_.power.sleep(rtcTicksFor(state_.rtc, static_cast<uint32_t>(seconds)));
-  // On the Wio this is not reached (the MCU resets on wake). If sleep()
+  // On boards where the MCU resets on wake this is not reached. If sleep()
   // returns, the next loop() pass handles the wake; doing it here would
   // recurse once per sleep.
 }
@@ -1090,9 +1090,8 @@ bool App::otaPowerAllowed() {
   samplePower();  // a fresh reading for the decision
   // With a Battery Chassis the battery level alone decides. External power
   // cannot be proven right now: the gauge's charging flag and the mains
-  // decision rest on an averaged current that lags an unplug, and the Wio's
-  // own USB-C port does not power the device at all (it runs from the
-  // chassis battery, see core/power_source). Below the limit the user
+  // decision rest on an averaged current that lags an unplug, and a USB host is
+  // no evidence of external power (see core/power_source). Below the limit the user
   // charges to the limit first.
   // A gauge that answered earlier in this boot but not now is a glitch, not
   // "no battery": its charge counts as unknown (0).

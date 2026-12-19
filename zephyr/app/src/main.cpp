@@ -1,9 +1,8 @@
 // Bambuddy Pocket — Zephyr entry point (docs/zephyr.md).
 //
-// The Zephyr counterpart of src/main.cpp: the same app state machine
-// (src/app/app.h), Bambuddy client and LVGL GUI (src/app/lvgl_view.h), wired
-// to the Zephyr platform layer (zephyr_platform.h) instead of the Arduino
-// one. The board is described by its devicetree only; this file has no pin
+// Entry point: the app state machine (src/app/app.h), Bambuddy client and
+// LVGL GUI (src/app/lvgl_view.h), wired to the Zephyr platform layer
+// (zephyr_platform.h). The board is described by its devicetree only; this file has no pin
 // or board knowledge.
 //
 // CONFIG_POCKET_DEMO: no Wi-Fi and no server; the scripted demo story of
@@ -169,7 +168,7 @@ int main() {
 #endif
 
   // The persisted record must fit the state store, otherwise every save
-  // would fail silently (the Arduino build checks this at compile time).
+  // would fail silently.
   if (g_store.capacity() < sizeof(PersistentState) + sizeof(RecordHeader)) {
     LOG_ERR("state store too small: %u < %u", (unsigned)g_store.capacity(),
             (unsigned)(sizeof(PersistentState) + sizeof(RecordHeader)));

@@ -1,12 +1,10 @@
 #pragma once
 // Firmware update over Wi-Fi: manifest check, download into the QSPI
-// staging region, verification and hand-over to the installer
-// (docs/ota.md).
+// staging region, verification and hand-over to the installer.
 //
 // Hardware independent: HTTP over ITcpConnection (net/bambuddy_http_client.h),
 // the staging region as INorFlash, the signature check and the final copy
-// into the MCU flash behind small interfaces (the Wio implementations are in
-// src/platform/wio/wio_ota.cpp; host tests use fakes).
+// into the MCU flash behind small interfaces (host tests use fakes).
 //
 //   check()     GET manifest (plain HTTP, no API key, body cap
 //               kOtaManifestCap), parse + validate; with a signature

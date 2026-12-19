@@ -1,11 +1,10 @@
 // Unit tests for the hardware-independent platform helpers: persisted
-// records, beep patterns and SNTP packets.
+// records and beep patterns.
 
 #include <string.h>
 #include <unity.h>
 
 #include "platform/persist.h"
-#include "platform/sntp.h"
 #include "platform/tone.h"
 
 using namespace pocket;
@@ -126,74 +125,6 @@ void test_tone_patterns_nonempty() {
   TEST_ASSERT_TRUE(patternDurationMs(BeepPattern::Problem) < 1000);
 }
 
-// --- SNTP -----------------------------------------------------------------------
-
-namespace {
-
-void makeReply(uint8_t (&p)[kNtpPacketSize], uint64_t nonce, uint64_t tx) {
-  memset(p, 0, sizeof p);
-  p[0] = (0 << 6) | (4 << 3) | 4;
-  p[1] = 2;
-  for (int i = 0; i < 8; ++i) {
-    p[24 + i] = static_cast<uint8_t>(nonce >> (56 - 8 * i));
-    p[40 + i] = static_cast<uint8_t>(tx >> (56 - 8 * i));
-  }
-}
-
-constexpr int64_t kEpoch = 1797292800;  // 2026-12-15T00:00:00Z
-constexpr uint64_t kNtpSecs = static_cast<uint64_t>(kEpoch + 2208988800LL);
-
-}  // namespace
-
-void test_ntp_request() {
-  uint8_t p[kNtpPacketSize];
-  buildNtpRequest(p, 0x0102030405060708ull);
-  TEST_ASSERT_EQUAL_HEX8(0x23, p[0]);
-  TEST_ASSERT_EQUAL_HEX8(0x01, p[40]);
-  TEST_ASSERT_EQUAL_HEX8(0x08, p[47]);
-  TEST_ASSERT_EQUAL_HEX8(0x00, p[1]);
-}
-
-void test_ntp_reply_ok_and_rounding() {
-  uint8_t p[kNtpPacketSize];
-  makeReply(p, 42, kNtpSecs << 32);
-  int64_t e = 0;
-  TEST_ASSERT_TRUE(parseNtpReply(p, sizeof p, 42, e));
-  TEST_ASSERT_EQUAL_INT64(kEpoch, e);
-  makeReply(p, 42, (kNtpSecs << 32) | 0x80000000u);
-  TEST_ASSERT_TRUE(parseNtpReply(p, sizeof p, 42, e));
-  TEST_ASSERT_EQUAL_INT64(kEpoch + 1, e);
-}
-
-void test_ntp_reply_era1() {
-  uint8_t p[kNtpPacketSize];
-  // 2040-01-01T00:00:00Z = 2208988800 unix -> NTP 4417977600 (era 1).
-  const uint64_t ntp = 4417977600ull - 0x100000000ull;
-  makeReply(p, 1, ntp << 32);
-  int64_t e = 0;
-  TEST_ASSERT_TRUE(parseNtpReply(p, sizeof p, 1, e));
-  TEST_ASSERT_EQUAL_INT64(2208988800LL, e);
-}
-
-void test_ntp_reply_rejected() {
-  uint8_t p[kNtpPacketSize];
-  int64_t e = 0;
-  makeReply(p, 42, kNtpSecs << 32);
-  TEST_ASSERT_FALSE(parseNtpReply(p, sizeof p - 1, 42, e));
-  TEST_ASSERT_FALSE(parseNtpReply(p, sizeof p, 43, e));  // nonce mismatch
-  p[1] = 0;                                              // kiss-o'-death
-  TEST_ASSERT_FALSE(parseNtpReply(p, sizeof p, 42, e));
-  makeReply(p, 42, kNtpSecs << 32);
-  p[0] = (3 << 6) | (4 << 3) | 4;  // alarm: clock not synchronised
-  TEST_ASSERT_FALSE(parseNtpReply(p, sizeof p, 42, e));
-  makeReply(p, 42, kNtpSecs << 32);
-  p[0] = (4 << 3) | 3;  // not a server reply
-  TEST_ASSERT_FALSE(parseNtpReply(p, sizeof p, 42, e));
-  makeReply(p, 42, static_cast<uint64_t>(3600 + 2208988800LL) << 32);  // 1970
-  TEST_ASSERT_FALSE(parseNtpReply(p, sizeof p, 42, e));
-  TEST_ASSERT_FALSE(parseNtpReply(nullptr, 48, 42, e));
-}
-
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_crc32_known_vector);
@@ -206,9 +137,5 @@ int main() {
   RUN_TEST(test_tone_sequence_problem);
   RUN_TEST(test_tone_skips_elapsed_steps);
   RUN_TEST(test_tone_patterns_nonempty);
-  RUN_TEST(test_ntp_request);
-  RUN_TEST(test_ntp_reply_ok_and_rounding);
-  RUN_TEST(test_ntp_reply_era1);
-  RUN_TEST(test_ntp_reply_rejected);
   return UNITY_END();
 }

@@ -19,7 +19,7 @@
 // A missing node turns the feature off (no buzzer, no battery, ...), so the
 // same code runs on native_sim and on every board.
 //
-// Like the Arduino build, everything is called from one thread (main);
+// Everything is called from one thread (main);
 // only ZephyrTouch is fed from the input thread (atomic snapshot).
 
 #include <stddef.h>

@@ -3,15 +3,15 @@
 # West manifest of the Zephyr track (docs/zephyr.md). Workspace layout
 # ("T2", this repository is the manifest repository):
 #
-#   <workspace>/bambuddy-pocket   this repository
+#   <workspace>/bambuddy-display  this repository
 #   <workspace>/zephyr            Zephyr, pinned below
 #   <workspace>/modules/...       only the modules the ESP32-S3 build needs
 #
-#   west init -l bambuddy-pocket/zephyr && west update
+#   west init -l bambuddy-display --mf zephyr/west.yml && west update
 manifest:
   version: "1.2"
   self:
-    path: bambuddy-pocket
+    path: bambuddy-display
   remotes:
     - name: zephyrproject-rtos
       url-base: https://github.com/zephyrproject-rtos
@@ -31,7 +31,7 @@ manifest:
           - tf-psa-crypto
           - picolibc
     # Header-only JSON parser of the shared code (src/core/json_parse.cpp),
-    # the same version as platformio.ini.
+    # the same version as test/CMakeLists.txt.
     - name: ArduinoJson
       remote: bblanchon
       revision: 77771d3c07668e01d8f52acb03910c1110bb373f # v7.4.3

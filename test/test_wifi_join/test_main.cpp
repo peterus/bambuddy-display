@@ -204,7 +204,7 @@ void test_fast_failure_with_single_attempt_policy_still_does_full_join() {
 }
 
 void test_fast_join_disabled_skips_cached_ap() {
-  // The Wio's RTL8720 (eRPC fw 2.1.3) rejects a channel-restricted join
+  // The former Wio Terminal's RTL8720 (eRPC fw 2.1.3) rejects a channel-restricted join
   // within ~190 ms, so the fast path is off by default there: a cached AP
   // must not cost an attempt, and a failed first full join is still retried.
   FakeWifi wifi;

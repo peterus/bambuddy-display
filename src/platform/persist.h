@@ -61,7 +61,7 @@ LoadResult loadRecord(IStateStore& store, uint16_t version, T& value) {
   return r;
 }
 
-/// IStateStore over a plain memory block (host tests; the Wio store wraps a
+/// IStateStore over a plain memory block (host tests; a device store wraps a
 /// .noinit / backup-RAM block the same way).
 class MemoryStateStore : public IStateStore {
  public:

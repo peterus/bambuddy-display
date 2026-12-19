@@ -2,7 +2,8 @@
 // native_sim: the parts with logic of their own (flash geometry, state
 // store bounds, clock, touch latch, the TCP deadline, the panel's flip and
 // byte order on a recording display, the buzzer pattern on a GPIO pin). The shared code on
-// top is tested by the PlatformIO host tests (`pio test -e native`).
+// top is tested by the CMake host tests (test/CMakeLists.txt: `cmake -S test -B build/test
+// && cmake --build build/test -j && ctest --test-dir build/test`).
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 

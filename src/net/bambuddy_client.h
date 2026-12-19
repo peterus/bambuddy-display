@@ -2,7 +2,7 @@
 // Bambuddy REST client interface.
 //
 // The app talks to Bambuddy only through IBambuddyClient so it can be tested
-// on the host with FakeBambuddyClient. The Arduino HTTP implementation
+// on the host with FakeBambuddyClient. The HTTP implementation
 // (BambuddyHttpClient) sends `X-API-Key`, applies timeouts and streams the
 // body through the filtered parsers in core/json_parse.h.
 //

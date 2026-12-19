@@ -1,12 +1,13 @@
 /* Bambuddy Pocket: configured for the camera snapshot decoder
 /  (src/ui/camera_image.cpp): RGB565 output in native byte order (== ui::Color),
-/  scaling enabled, 32-bit barrel shifter optimisation (Cortex-M4).
-/  Changed from the R0.03 defaults: JD_FORMAT 0 -> 1, JD_FASTDECODE 0 -> 1. */
+/  scaling enabled, Huffman lookup tables.
+/  Changed from the R0.03 defaults: JD_SZBUF 512 -> 4096, JD_FORMAT 0 -> 1,
+/  JD_FASTDECODE 0 -> 2 (each marked inline). */
 /*----------------------------------------------*/
 /* TJpgDec System Configurations R0.03          */
 /*----------------------------------------------*/
 
-#define	JD_SZBUF		4096	/* bambuddy-pocket: was 512; each refill is eRPC round trips over rpcWiFi */
+#define	JD_SZBUF		4096	/* bambuddy-pocket: was 512; fewer, larger reads (sized for the former Wio's eRPC Wi-Fi) */
 /* Specifies size of stream input buffer */
 
 #define JD_FORMAT		1

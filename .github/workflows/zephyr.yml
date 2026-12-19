@@ -23,21 +23,21 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: bambuddy-pocket
+          path: bambuddy-display
           persist-credentials: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
-      # west init -l bambuddy-pocket --mf zephyr/west.yml, west update, Python
+      # west init -l bambuddy-display --mf zephyr/west.yml, west update, Python
       # requirements and the Zephyr SDK (cached) with the ESP32-S3 toolchain.
       - uses: zephyrproject-rtos/action-zephyr-setup@0730177bc65c3964b56af3574230381f6a783a40 # main 2026-12-18
         with:
-          app-path: bambuddy-pocket
+          app-path: bambuddy-display
           manifest-file-name: zephyr/west.yml
           toolchains: xtensa-espressif_esp32s3_zephyr-elf
-          ccache-cache-key: bambuddy-pocket
+          ccache-cache-key: bambuddy-display
 
       - name: Espressif binary blobs (Wi-Fi, PHY)
         run: west blobs fetch hal_espressif
@@ -47,14 +47,14 @@ jobs:
       # tests (build_only in their yaml, incl. the CONFIG_GPIO=n variant).
       - name: native_sim — platform tests, demo app, driver tests
         run: >
-          west twister -T bambuddy-pocket/zephyr/app -T bambuddy-pocket/zephyr/tests
+          west twister -T bambuddy-display/zephyr/app -T bambuddy-display/zephyr/tests
           -p native_sim/native/64 -O twister-native --inline-logs
 
       # ESP32-S3 builds of the display build_all test and the board samples.
       - name: Driver build_all tests, board samples (build only)
         run: >
           west twister --build-only
-          -T bambuddy-pocket/zephyr/tests -T bambuddy-pocket/zephyr/samples
+          -T bambuddy-display/zephyr/tests -T bambuddy-display/zephyr/samples
           -p esp32s3_devkitc/esp32s3/procpu
           -p crowpanel_advance_7/esp32s3/procpu -p crowpanel_advance_5/esp32s3/procpu
           -O twister-build --inline-logs
@@ -65,7 +65,7 @@ jobs:
         run: |
           for target in crowpanel_advance_7/esp32s3/procpu crowpanel_advance_5/esp32s3/procpu \
                         crowpanel_advance_7/esp32s3/procpu/battery crowpanel_advance_5/esp32s3/procpu/battery; do
-            west build -p -b $target bambuddy-pocket/zephyr/app -d build-${target//\//_}
+            west build -p -b $target bambuddy-display/zephyr/app -d build-${target//\//_}
           done
 
       # A variant must inherit the base board's SoC/PSRAM/display settings

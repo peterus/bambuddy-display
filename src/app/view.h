@@ -12,7 +12,7 @@
 //     contents only change between view calls, so a view may keep the
 //     pointer for redraws in tick().
 //   - setDisplayOn(false) must switch the backlight off AND put the panel to
-//     sleep (ILI9341 SLPIN 0x10) — the app calls it right before deep sleep.
+//     sleep (e.g. a controller sleep-in command) — the app calls it right before deep sleep.
 //     setDisplayOn(true) wakes the panel and switches the backlight on.
 //   - showConnection() is called for each connection step while the user is
 //     looking (button / power-on wake). Background wakes keep the display

@@ -44,7 +44,7 @@ namespace ui {
 /// TJpgDec work pool: tables + MCU buffers (worst case ~4.0 KB for a
 /// baseline JPEG with 4 quantisation tables, 2+2 Huffman tables and 4:2:0
 /// MCUs) plus the JD_SZBUF input buffer (4 KB, raised from 512 B: every
-/// refill costs several eRPC round trips on the Wio, which made a P2S frame
+/// refill cost several eRPC round trips on the former Wio port, which made a P2S frame
 /// miss the request deadline halfway).
 constexpr size_t kCameraWorkPoolBytes = 4096 + 4096 + 7168;  // + JD_FASTDECODE 2 LUTs
 /// Larger images are rejected (TooLarge) before decoding.

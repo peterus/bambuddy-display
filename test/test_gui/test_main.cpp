@@ -1434,7 +1434,7 @@ void test_gui_heap_budget() {
 // count and the host time to build and to render it in full; POCKET_PROBE=2
 // also times the overview and printer page without labels, radii, arcs and
 // borders (where the drawing time goes). Run the test binary directly:
-//   POCKET_PROBE=2 .pio/build/native/program   (after pio test -e native -f test_gui)
+//   POCKET_PROBE=2 build/test/test_gui   (after building test/ with CMake)
 
 namespace {
 uint32_t countObjs(lv_obj_t* o) {

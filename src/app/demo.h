@@ -1,5 +1,5 @@
 #pragma once
-// Demo mode (build flag POCKET_DEMO, env `cyd_demo`): no Wi-Fi, no server.
+// Demo mode (build flag POCKET_DEMO, Kconfig CONFIG_POCKET_DEMO): no Wi-Fi, no server.
 // The app runs unchanged against these stand-ins, so screens, buttons,
 // alerts, beeps and sleep/wake can be checked on the device right away.
 //

@@ -1,9 +1,9 @@
 #pragma once
-// Copies a verified, staged firmware image into the application flash
-// (docs/ota.md, "Apply"). Header-only and hardware independent:
+// Copies a verified, staged firmware image into the application flash.
+// Header-only and hardware independent:
 //
 //   - on the device it is instantiated inside the RAM routine of
-//     platform/wio/wio_ota.cpp with a port of inline register accessors, so
+//     a platform RAM routine with a port of inline register accessors, so
 //     no instruction is fetched from the flash being rewritten; everything
 //     here is therefore always_inline, calls no library function and uses
 //     no tables;
