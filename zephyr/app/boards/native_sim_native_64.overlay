@@ -1,0 +1,32 @@
+/*
+ * native_sim: the board's SDL display at 800x480 RGB565 (the CrowPanel
+ * Advance size; SDL pointer input comes with the board), and settings / power-log partitions in the flash
+ * simulator.
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+&sdl_dc {
+	pixel-format = <PANEL_PIXEL_FORMAT_RGB_565>;
+	height = <480>;
+	width = <800>;
+};
+
+&flash0 {
+	partitions {
+		/* No MCUboot here: the scratch area holds the app's partitions. */
+		/delete-node/ partition@de000;
+
+		settings_partition: partition@de000 {
+			compatible = "zephyr,mapped-partition";
+			label = "settings";
+			reg = <0x000de000 0x00008000>;
+		};
+
+		power_log_partition: partition@e6000 {
+			compatible = "zephyr,mapped-partition";
+			label = "power-log";
+			reg = <0x000e6000 0x00010000>;
+		};
+	};
+};

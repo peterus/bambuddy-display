@@ -1,0 +1,26 @@
+# A recording display for the platform tests: keeps the last display_write
+# (position, descriptor and a copy of the pixels) and the blanking state.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+description: Recording test display
+
+compatible: "vnd,pocket-test-display"
+
+include: base.yaml
+
+properties:
+  width:
+    type: int
+    required: true
+  height:
+    type: int
+    required: true
+  rgb565x-only:
+    type: boolean
+    description: Report only PIXEL_FORMAT_RGB_565X (big-endian RGB565).
+  frame-buffers:
+    type: boolean
+    description: |
+      Keep two frame buffers like the ESP32-S3 RGB driver:
+      display_get_framebuffer() returns the back one, a write copies into it
+      unless it is the source, and a complete write shows it (swap).

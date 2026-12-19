@@ -1,0 +1,26 @@
+/*
+ * CrowPanel Advance 5"/7" (16 MB flash): the app's settings and power-log
+ * partitions. The app runs on the PRO CPU only, so they take the space of
+ * the APP CPU's second image slot of the board's partition table
+ * (partitions_0x0_amp_16M.dtsi).
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+&flash0 {
+	partitions {
+		/delete-node/ partition@db0000;
+
+		settings_partition: partition@db0000 {
+			compatible = "zephyr,mapped-partition";
+			label = "settings";
+			reg = <0xdb0000 DT_SIZE_K(64)>;
+		};
+
+		power_log_partition: partition@dc0000 {
+			compatible = "zephyr,mapped-partition";
+			label = "power-log";
+			reg = <0xdc0000 DT_SIZE_K(384)>;
+		};
+	};
+};

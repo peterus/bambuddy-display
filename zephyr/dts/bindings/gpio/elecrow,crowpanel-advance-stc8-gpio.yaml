@@ -1,0 +1,45 @@
+# Copyright (c) 2026 Peter Buchegger
+# SPDX-License-Identifier: Apache-2.0
+
+title: Elecrow CrowPanel Advance board controller outputs
+
+description: |
+  Outputs of the board controller of the Elecrow CrowPanel Advance boards
+  as a GPIO controller, a child of an elecrow,crowpanel-advance-stc8 node.
+  The lines are output-only and read back the last value written:
+
+  - 0: buzzer, high = sounding (for a gpio-buzzer node)
+  - 1: speaker amplifier, high = enabled, low = muted
+  - 2: touch controller reset (for the reset-gpios of a goodix,gt911 node),
+    high = in reset. The controller only knows a complete reset pulse and
+    cannot hold the touch controller in reset: going high sends nothing,
+    going low (release) sends the pulse and then waits touch-reset-delay-ms
+    for the touch controller to start. Configuring the line as an inactive
+    output also sends the pulse.
+
+  The node must set ngpios = <3>.
+
+compatible: "elecrow,crowpanel-advance-stc8-gpio"
+
+include: gpio-controller.yaml
+
+on-bus: crowpanel-advance-stc8
+
+properties:
+  "#gpio-cells":
+    const: 2
+
+  touch-reset-delay-ms:
+    type: int
+    default: 170
+    description: |
+      Wait after the touch controller reset pulse, before the release of
+      the touch reset line returns. The other lines stay usable meanwhile.
+      The vendor firmware waits 220 ms after the reset command before it
+      talks to the GT911; the goodix,gt911 driver adds 55 ms of its own
+      after the release, so the default reads the GT911 about 225 ms after
+      the command. 150 ms also worked on a 7.0" V1.5 board.
+
+gpio-cells:
+  - pin
+  - flags

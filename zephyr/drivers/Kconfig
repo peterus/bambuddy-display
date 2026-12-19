@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+
+menu "Bambuddy Pocket out-of-tree drivers"
+
+orsource "display/Kconfig"
+orsource "gpio/Kconfig"
+orsource "mfd/Kconfig"
+orsource "led/Kconfig"
+
+endmenu

@@ -1,0 +1,9 @@
+/*
+ * Variant: the test display only takes big-endian RGB565.
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+&test_display {
+	rgb565x-only;
+};

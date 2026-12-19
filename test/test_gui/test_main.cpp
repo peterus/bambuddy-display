@@ -1,0 +1,1545 @@
+// Tests of the touch GUI (src/ui/): German formatting, interaction on the
+// real LVGL widgets with a simulated finger (at 320x240 and 800x480), the
+// LvglView glue, and the screenshot renderer that writes every screen to
+// docs/screens/<w>x<h>/ for review without hardware.
+
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unity.h>
+
+#include <chrono>
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "app/lvgl_view.h"
+#include "core/json_parse.h"
+#include "core/time_util.h"
+#include "fixtures.h"
+#include "gui_rig.h"
+#include "ui/camera_image.h"
+#include "ui/format.h"
+#include "ui/icons.h"
+
+using namespace pocket;
+using namespace pocket::ui;
+using guitest::FramebufferPanel;
+using guitest::GuiRig;
+
+// ASan's allocator statistics (sanitizer/allocator_interface.h is not
+// shipped with every toolchain).
+extern "C" size_t __sanitizer_get_current_allocated_bytes();
+
+void setUp() {}
+void tearDown() {}
+
+namespace {
+
+constexpr int64_t kNow = 1797342454 + 120;  // 2026-12-15 14:49 CET
+constexpr int64_t kPollAt = kNow - 90;
+
+struct Size {
+  int w, h;
+  UiDensity density;
+  const char* suffix;  ///< of the screenshot directory
+};
+/// The screenshot layouts: 320x240, and 800x480 in each density (plain
+/// "800x480" is Normal, the layout before densities existed).
+constexpr Size kSizes[] = {{320, 240, UiDensity::Normal, ""},
+                           {800, 480, UiDensity::Normal, ""},
+                           {800, 480, UiDensity::Compact, "-compact"},
+                           {800, 480, UiDensity::Large, "-large"}};
+
+GuiCaps capsFor(const Size& sz) {
+  GuiCaps c = GuiRig::defaultCaps();
+  c.density = sz.density;
+  return c;
+}
+
+PrinterStatus statusFrom(const char* fixture, int32_t id, const char* name) {
+  std::string json = loadFixture(fixture);
+  PrinterStatus s;
+  TEST_ASSERT_EQUAL(ParseResult::Ok, parsePrinterStatus(json.data(), json.size(), s));
+  s.id = id;
+  copyString(s.name, name);
+  return s;
+}
+
+AmsInfo amsFrom(const char* fixture) {
+  std::string json = loadFixture(fixture);
+  PrinterStatus s;
+  AmsInfo a;
+  TEST_ASSERT_EQUAL(ParseResult::Ok, parsePrinterStatus(json.data(), json.size(), s, &a));
+  return a;
+}
+
+HistorySnapshot historyFrom(const char* fixture) {
+  std::string json = loadFixture(fixture);
+  HistorySnapshot h;
+  TimeZone tz;
+  int64_t noon = 0;
+  parseIso8601("2026-12-15T11:00:00Z", noon);
+  const LocalDay day = localDay(noon, tz);
+  TEST_ASSERT_EQUAL(ParseResult::Ok,
+                    parseHistory(json.data(), json.size(), day.start, day.end, h));
+  return h;
+}
+
+QueueSnapshot queueFrom(const char* fixture) {
+  std::string json = loadFixture(fixture);
+  QueueSnapshot q;
+  TEST_ASSERT_EQUAL(ParseResult::Ok, parseQueue(json.data(), json.size(), q));
+  return q;
+}
+
+AlertEvent event(AlertKind k, int32_t printerId, const char* printer, const char* detail,
+                 int64_t epoch, int32_t remaining = -1) {
+  AlertEvent e;
+  e.kind = k;
+  e.printerId = printerId;
+  copyString(e.printerName, printer);
+  copyString(e.detail, detail);
+  e.epoch = epoch;
+  e.remainingMin = remaining;
+  return e;
+}
+
+constexpr const char* kRunning = "bambuddy-1.4.0/printer_1_status_running.json";
+constexpr const char* kNearFinish = "bambuddy-1.4.0/derived/status_near_finish.json";
+constexpr const char* kFinish = "bambuddy-1.4.0/derived/status_finish.json";
+constexpr const char* kPause = "bambuddy-1.4.0/derived/status_pause.json";
+constexpr const char* kFailed = "bambuddy-1.4.0/derived/status_failed.json";
+constexpr const char* kOffline = "bambuddy-1.4.0/derived/status_offline.json";
+constexpr const char* kHms = "bambuddy-1.4.0/derived/status_hms.json";
+constexpr const char* kManyHms = "bambuddy-1.4.0/derived/status_many_hms.json";
+constexpr const char* kQueuePending = "bambuddy-1.4.0/queue_printer_1_pending.json";
+constexpr const char* kTwoAms = "bambuddy-1.4.0/derived/status_two_ams.json";
+constexpr const char* kHistory = "bambuddy-1.4.0/derived/archives_prints_2026-12-15.json";
+
+/// Everything a screen may show; UiData points into the members.
+struct Data {
+  PollSnapshot poll;
+  QueueSnapshot queue;
+  AlertLog alerts;
+  AmsSnapshot ams;
+  HistorySnapshot history;
+  Settings settings;
+  UiData d;
+  bool hasPoll = true, hasQueue = true, hasAms = true, hasHistory = true;
+
+  UiData& bind() {
+    d.settings = &settings;
+    d.poll = hasPoll ? &poll : nullptr;
+    d.queue = hasQueue ? &queue : nullptr;
+    d.alerts = &alerts;
+    d.ams = hasAms ? &ams : nullptr;
+    d.history = hasHistory ? &history : nullptr;
+    return d;
+  }
+};
+
+/// Online, one fresh poll with two printers.
+Data base() {
+  Data s;
+  UiData& d = s.d;
+  d.now = kNow;
+  d.wifi.connected = true;
+  d.wifi.rssi = -58;
+  copyString(d.wifi.ssid, "Werkstatt");
+  d.lastSuccessEpoch = kPollAt;
+  d.lastAttemptEpoch = kPollAt;
+  d.lastOutcome = PollOutcome::Ok;
+  d.stats.wakes = 3;
+  d.stats.polls = 1290;
+  d.stats.pollFailures = 2;
+  d.stats.wifiFailures = 1;
+  d.info.firmware = "0.3.0";
+  copyString(d.info.ip, "192.168.1.42");
+  d.info.flashOk = true;
+  d.info.awakeMs = (3 * 60 + 12) * 60 * 1000u;
+  d.info.freeHeap = 92 * 1024;
+  d.info.largestFreeBlock = 60 * 1024;
+  d.info.minFreeHeap = 71 * 1024;
+  copyString(d.connection.server, "192.168.1.10:8000");
+  for (auto& st : d.connection.steps) st = ui::StepState::Ok;
+  s.poll.outcome = PollOutcome::Ok;
+  s.poll.epoch = kPollAt;
+  s.poll.printers[0] = statusFrom(kRunning, 1, "Plastik-Pepi");
+  s.poll.printers[1] = statusFrom(kPause, 2, "Bambi");
+  s.poll.printerCount = 2;
+  s.queue = queueFrom(kQueuePending);
+  s.queue.printingTotal = 1;
+  s.ams.printers[0] = amsFrom(kTwoAms);
+  s.ams.printers[0].trayNow = s.poll.printers[0].trayNow;
+  s.ams.printers[1] = amsFrom(kPause);
+  s.history = historyFrom(kHistory);
+  return s;
+}
+
+void sampleAlerts(Data& s, bool acknowledged) {
+  s.alerts.push(event(AlertKind::PrintFinished, 2, "Bambi", "Kabelclip_x20", kNow - 26 * 3600));
+  s.alerts.push(event(AlertKind::ServerUnreachable, kServerPrinterId, "", "", kNow - 5 * 3600));
+  s.alerts.push(event(AlertKind::PreFinish, 1, "Plastik-Pepi", "P2S_AMS_Riser_BS", kNow - 9 * 60, 4));
+  if (acknowledged) s.alerts.acknowledgeAll();
+}
+
+// --- Screenshot scenarios ---------------------------------------------------------------
+
+struct Shot {
+  std::string name;
+  std::function<Data()> data;
+  /// Runs after Gui::update() (navigation, dialogs, …).
+  std::function<void(GuiRig&, Data&)> act;
+};
+
+void tab(GuiRig& r, Tab t) { r.gui->selectTab(t, false); }
+
+void scrollPage(GuiRig& r, int32_t dy) {
+  lv_obj_t* scr = lv_display_get_screen_active(r.disp);
+  // The scrollable page currently shown: the deepest vertically scrolling
+  // object under the content area.
+  lv_point_t p{static_cast<int32_t>(r.panel.w_ * 2 / 3), static_cast<int32_t>(r.panel.h_ / 2)};
+  lv_obj_t* hit = lv_indev_search_obj(scr, &p);
+  while (hit != nullptr && !(lv_obj_has_flag(hit, LV_OBJ_FLAG_SCROLLABLE) &&
+                             lv_obj_get_scroll_dir(hit) == LV_DIR_VER)) {
+    hit = lv_obj_get_parent(hit);
+  }
+  if (hit != nullptr) lv_obj_scroll_by(hit, 0, -dy, LV_ANIM_OFF);
+}
+
+std::vector<Shot> shots() {
+  std::vector<Shot> v;
+  auto add = [&v](const char* name, std::function<Data()> data,
+                  std::function<void(GuiRig&, Data&)> act = nullptr) {
+    v.push_back(Shot{name, std::move(data), std::move(act)});
+  };
+
+  add("01_connect_progress", [] {
+    Data s = base();
+    for (auto& st : s.d.connection.steps) st = ui::StepState::Pending;
+    s.d.connection.step(ConnStep::Wifi) = ui::StepState::Ok;
+    s.d.connection.step(ConnStep::Server) = ui::StepState::Active;
+    return s;
+  }, [](GuiRig& r, Data& s) { r.gui->showConnection(s.bind()); });
+  add("02_connect_key_rejected", [] {
+    Data s = base();
+    s.d.connection.step(ConnStep::ApiKey) = ui::StepState::Failed;
+    s.d.connection.step(ConnStep::Data) = ui::StepState::Pending;
+    s.d.connection.error = ConnError::KeyRejected;
+    return s;
+  }, [](GuiRig& r, Data& s) { r.gui->showConnection(s.bind()); });
+  add("03_overview", [] { return base(); });
+  add("04_overview_four_alert", [] {
+    Data s = base();
+    s.poll.printers[2] = statusFrom(kFailed, 3, "X1C Keller");
+    s.poll.printers[3] = statusFrom(kOffline, 4, "A1 mini");
+    s.poll.printerCount = 4;
+    sampleAlerts(s, false);
+    return s;
+  });
+  add("05_overview_stale", [] {
+    Data s = base();
+    s.poll.printers[0] = statusFrom(kNearFinish, 1, "Plastik-Pepi");
+    s.poll.printers[1] = statusFrom(kFinish, 2, "Bambi");
+    s.d.lastSuccessEpoch = kNow - 47 * 60;
+    s.poll.epoch = s.d.lastSuccessEpoch;
+    s.d.lastAttemptEpoch = kNow - 60;
+    s.d.lastOutcome = PollOutcome::Unreachable;
+    return s;
+  });
+  add("06_overview_no_data", [] {
+    Data s = base();
+    s.hasPoll = s.hasQueue = s.hasHistory = s.hasAms = false;
+    s.d.lastSuccessEpoch = 0;
+    return s;
+  });
+  add("07_printer_running", [] { return base(); },
+      [](GuiRig& r, Data&) { r.gui->openPrinter(0); });
+  add("07b_printer_running_scrolled", [] { return base(); }, [](GuiRig& r, Data&) {
+    r.gui->openPrinter(0);
+    r.advance(400);
+    scrollPage(r, r.panel.h_ / 2 + 40);
+  });
+  add("08_printer_pause", [] { return base(); }, [](GuiRig& r, Data&) { r.gui->openPrinter(1); });
+  add("09_printer_hms", [] {
+    Data s = base();
+    s.poll.printers[0] = statusFrom(kManyHms, 1, "Plastik-Pepi");
+    s.hasAms = false;
+    return s;
+  }, [](GuiRig& r, Data&) {
+    r.gui->openPrinter(0);
+    r.advance(400);
+    scrollPage(r, r.panel.h_ / 2);
+  });
+  add("10_printer_finish", [] {
+    Data s = base();
+    s.poll.printers[0] = statusFrom(kFinish, 1, "Plastik-Pepi");
+    s.poll.printers[0].doorOpen = true;
+    return s;
+  }, [](GuiRig& r, Data&) { r.gui->openPrinter(0); });
+  add("11_printer_offline", [] {
+    Data s = base();
+    s.poll.printers[0] = statusFrom(kOffline, 1, "Plastik-Pepi");
+    return s;
+  }, [](GuiRig& r, Data&) { r.gui->openPrinter(0); });
+  add("12_queue", [] { return base(); }, [](GuiRig& r, Data&) { tab(r, Tab::Queue); });
+  add("13_queue_empty", [] {
+    Data s = base();
+    s.queue = QueueSnapshot{};
+    return s;
+  }, [](GuiRig& r, Data&) { tab(r, Tab::Queue); });
+  add("14_today", [] {
+    Data s = base();
+    int64_t evening = 0;
+    parseIso8601("2026-12-15T21:00:00Z", evening);
+    s.d.now = evening;
+    s.d.lastSuccessEpoch = s.d.lastAttemptEpoch = s.poll.epoch = evening - 90;
+    return s;
+  }, [](GuiRig& r, Data&) { tab(r, Tab::Today); });
+  add("15_today_empty", [] {
+    Data s = base();
+    s.history = HistorySnapshot{};
+    return s;
+  }, [](GuiRig& r, Data&) { tab(r, Tab::Today); });
+  add("16_alert_failed", [] {
+    Data s = base();
+    s.alerts.push(event(AlertKind::PrintFailed, 1, "Plastik-Pepi", "Print was cancelled by HMS",
+                        kNow - 60));
+    return s;
+  }, [](GuiRig& r, Data& s) { r.gui->showAlerts(s.bind()); });
+  add("17_alert_finished_more", [] {
+    Data s = base();
+    sampleAlerts(s, false);
+    s.alerts.push(event(AlertKind::PrintFinished, 2, "Bambi", "Kabelclip_x20", kNow - 30));
+    return s;
+  }, [](GuiRig& r, Data& s) { r.gui->showAlerts(s.bind()); });
+  add("18_settings", [] {
+    Data s = base();
+    sampleAlerts(s, false);
+    return s;
+  }, [](GuiRig& r, Data&) { tab(r, Tab::Settings); });
+  add("19_settings_display", [] { return base(); },
+      [](GuiRig& r, Data&) { r.gui->openSubPage(Gui::SubPage::Display); });
+  add("20_settings_startpage_dropdown", [] { return base(); }, [](GuiRig& r, Data&) {
+    r.gui->openSubPage(Gui::SubPage::Display);
+    lv_obj_t* dd = r.controlOf("Startseite", &lv_dropdown_class);
+    TEST_ASSERT_NOT_NULL(dd);
+    lv_dropdown_open(dd);
+  });
+  add("21_settings_alerts", [] { return base(); },
+      [](GuiRig& r, Data&) { r.gui->openSubPage(Gui::SubPage::Alerts); });
+  add("22_settings_quiet_picker", [] { return base(); }, [](GuiRig& r, Data&) {
+    r.gui->openSubPage(Gui::SubPage::Quiet);
+    r.gui->openTimePicker(SettingId::QuietStart);
+  });
+  add("23_settings_refresh", [] { return base(); },
+      [](GuiRig& r, Data&) { r.gui->openSubPage(Gui::SubPage::Refresh); });
+  add("24_settings_alert_log", [] {
+    Data s = base();
+    sampleAlerts(s, true);
+    s.alerts.push(event(AlertKind::HmsError, 1, "Plastik-Pepi",
+                        "Filament ran out. Please load new filament.", kNow - 120));
+    return s;
+  }, [](GuiRig& r, Data&) { r.gui->openSubPage(Gui::SubPage::Log); });
+  add("25_update_available", [] {
+    Data s = base();
+    s.d.ota.configured = true;
+    s.d.ota.phase = ui::OtaPhase::Available;
+    copyString(s.d.ota.version, "0.4.0");
+    s.d.ota.size = 1210 * 1024;
+    return s;
+  }, [](GuiRig& r, Data&) { r.gui->openSubPage(Gui::SubPage::Update); });
+  add("26_update_downloading", [] {
+    Data s = base();
+    s.d.ota.configured = true;
+    s.d.ota.phase = ui::OtaPhase::Downloading;
+    copyString(s.d.ota.version, "0.4.0");
+    s.d.ota.percent = 42;
+    return s;
+  }, [](GuiRig& r, Data&) { r.gui->openSubPage(Gui::SubPage::Update); });
+  add("27_info", [] { return base(); },
+      [](GuiRig& r, Data&) { r.gui->openSubPage(Gui::SubPage::Info); });
+  add("28_factory_reset", [] { return base(); }, [](GuiRig& r, Data&) {
+    tab(r, Tab::Settings);
+    r.gui->openConfirmReset();
+  });
+  add("29_touch_calibration", [] { return base(); },
+      [](GuiRig& r, Data&) { r.gui->openCalibration(); });
+  add("30_camera_loading", [] { return base(); }, [](GuiRig& r, Data&) {
+    r.gui->openPrinter(0);
+    r.gui->openCamera();
+  });
+  add("31_camera_snapshot", [] { return base(); }, [](GuiRig& r, Data&) {
+    r.gui->openPrinter(0);
+    r.gui->openCamera();
+    r.render();
+    std::string jpeg = loadFixture("camera/grid_1280x720.jpg");
+    CameraImage img(r.panel, r.gui->cameraViewport());
+    MemorySource src(jpeg.data(), jpeg.size());
+    TEST_ASSERT_EQUAL(ParseResult::Ok, img.consume(src));
+    CameraInfo shown;
+    shown.state = CameraState::Shown;
+    r.gui->showCameraResult(shown);
+  });
+  add("32_camera_error", [] { return base(); }, [](GuiRig& r, Data&) {
+    r.gui->openPrinter(0);
+    r.gui->openCamera();
+    CameraInfo c;
+    c.state = CameraState::NoCamera;
+    r.gui->showCameraResult(c);
+  });
+  return v;
+}
+
+void makeDir(const std::string& p) { mkdir(p.c_str(), 0755); }
+
+}  // namespace
+
+// --- Formatting -----------------------------------------------------------------------------
+
+void test_fmt_never_cuts_utf8() {
+  char buf[6];
+  fmt(buf, sizeof buf, "%s", "abcdä");  // 'ä' needs 2 bytes, only 1 left
+  TEST_ASSERT_EQUAL_STRING("abcd", buf);
+  fmt(buf, sizeof buf, "%s", "abä");
+  TEST_ASSERT_EQUAL_STRING("abä", buf);
+}
+
+void test_freshness_text() {
+  Data s = base();
+  UiData& d = s.bind();
+  char buf[48];
+  bool warn = true;
+  freshnessText(d, buf, sizeof buf, warn);
+  TEST_ASSERT_EQUAL_STRING("aktualisiert 14:48", buf);
+  TEST_ASSERT_FALSE(warn);
+  d.lastSuccessEpoch = kNow - 47 * 60;
+  freshnessText(d, buf, sizeof buf, warn);
+  TEST_ASSERT_EQUAL_STRING("veraltet · Stand 14:02", buf);
+  TEST_ASSERT_TRUE(warn);
+  d.now = 0;
+  freshnessText(d, buf, sizeof buf, warn);
+  TEST_ASSERT_EQUAL_STRING("Uhrzeit unbekannt", buf);
+  TEST_ASSERT_TRUE(warn);
+  d.poll = nullptr;
+  freshnessText(d, buf, sizeof buf, warn);
+  TEST_ASSERT_EQUAL_STRING("Noch keine Daten", buf);
+}
+
+void test_times_and_temperatures() {
+  Data s = base();
+  UiData& d = s.bind();
+  PrinterStatus p = s.poll.printers[0];
+  p.state = PrintState::Running;
+  p.remainingMin = 83;
+  char buf[48];
+  remainingText(p, buf, sizeof buf);
+  TEST_ASSERT_EQUAL_STRING("noch 1 h 23 min", buf);
+  etaText(d, p, kPollAt, buf, sizeof buf);
+  TEST_ASSERT_EQUAL_STRING("fertig 16:11", buf);
+  p.state = PrintState::Pause;
+  etaText(d, p, kPollAt, buf, sizeof buf);
+  TEST_ASSERT_EQUAL_STRING("pausiert", buf);
+  p.state = PrintState::Idle;
+  remainingText(p, buf, sizeof buf);
+  TEST_ASSERT_EQUAL_STRING("", buf);
+  formatTemp(214.6f, 220, buf, sizeof buf);
+  TEST_ASSERT_EQUAL_STRING("215 / 220°", buf);
+  formatTemp(23.2f, 0, buf, sizeof buf);
+  TEST_ASSERT_EQUAL_STRING("23°", buf);
+  formatPercent(-1, buf, sizeof buf);
+  TEST_ASSERT_EQUAL_STRING("– %", buf);
+  formatPercent(99.6f, buf, sizeof buf);
+  TEST_ASSERT_EQUAL_STRING("100 %", buf);
+  uptimeText(3 * 3600 * 1000u + 7 * 60000u, buf, sizeof buf);
+  TEST_ASSERT_EQUAL_STRING("3 h 07 min", buf);
+  minuteText(22 * 60 + 30, buf, sizeof buf);
+  TEST_ASSERT_EQUAL_STRING("22:30", buf);
+}
+
+// --- Interaction --------------------------------------------------------------------------------
+
+void test_rail_switches_tabs() {
+  for (const Size& sz : kSizes) {
+    GuiRig r(sz.w, sz.h, capsFor(sz));
+    Data s = base();
+    r.gui->update(s.bind());
+    r.render();
+    TEST_ASSERT_EQUAL(Tab::Overview, r.gui->nav().tab);
+    lv_obj_t* settingsIcon = r.find(icon::kSettings);
+    r.tapObj(settingsIcon);
+    TEST_ASSERT_EQUAL(Tab::Settings, r.gui->nav().tab);
+    r.tapObj(r.find(icon::kQueue));
+    TEST_ASSERT_EQUAL(Tab::Queue, r.gui->nav().tab);
+  }
+}
+
+void test_swipe_changes_tab() {
+  for (const Size& sz : kSizes) {
+    GuiRig r(sz.w, sz.h, capsFor(sz));
+    Data s = base();
+    r.gui->update(s.bind());
+    r.render();
+    const int y = sz.h / 2;
+    const int left = r.gui->m().railWidth + 30;  // inside the page, not on the rail
+    r.drag(sz.w - 30, y, left, y);  // swipe left: next page
+    TEST_ASSERT_EQUAL(Tab::Printer, r.gui->nav().tab);
+    r.drag(left, y, sz.w - 30, y);  // swipe right: back
+    TEST_ASSERT_EQUAL(Tab::Overview, r.gui->nav().tab);
+    TEST_ASSERT_EQUAL(Action::None, r.gui->takeAction());
+  }
+}
+
+void test_card_opens_printer_page() {
+  for (const Size& sz : kSizes) {
+    GuiRig r(sz.w, sz.h, capsFor(sz));
+    Data s = base();
+    r.gui->update(s.bind());
+    r.render();
+    r.tapText("Bambi");
+    TEST_ASSERT_EQUAL(Tab::Printer, r.gui->nav().tab);
+    TEST_ASSERT_EQUAL_UINT8(1, r.gui->nav().printer);
+    r.advance(500);
+    r.render();
+    TEST_ASSERT_NOT_NULL(r.find("Kamerabild"));
+  }
+}
+
+void test_refresh_button_and_camera() {
+  GuiRig r(320, 240);
+  Data s = base();
+  r.gui->update(s.bind());
+  r.render();
+  r.tapObj(r.find(icon::kRefresh));
+  TEST_ASSERT_EQUAL(Action::Refresh, r.gui->takeAction());
+  r.gui->openPrinter(0);
+  r.advance(500);
+  r.gui->openCamera();
+  TEST_ASSERT_TRUE(r.gui->cameraShown());
+  TEST_ASSERT_EQUAL(Action::Camera, r.gui->takeAction());
+  TEST_ASSERT_EQUAL_INT32(1, r.gui->cameraPrinterId());
+  r.render();
+  r.tap(160, 120);  // any tap closes the image
+  TEST_ASSERT_FALSE(r.gui->cameraShown());
+}
+
+void test_switch_edits_setting() {
+  for (const Size& sz : kSizes) {
+    GuiRig r(sz.w, sz.h, capsFor(sz));
+    Data s = base();
+    r.gui->update(s.bind());
+    r.gui->selectTab(Tab::Settings, false);
+    r.advance(40);  // the page is built by the deferred refresh
+    r.render();
+    r.tapText("Anzeige");
+    r.render();
+    lv_obj_t* sw = r.controlOf("Display drehen", &lv_switch_class);
+    TEST_ASSERT_NOT_NULL(sw);
+    r.tapObj(sw);
+    TEST_ASSERT_EQUAL(Action::EditSetting, r.gui->takeAction());
+    TEST_ASSERT_EQUAL(SettingId::Flip, r.gui->settingEdit().id);
+    TEST_ASSERT_EQUAL_INT32(1, r.gui->settingEdit().value);
+    // The app applies it and redraws: the switch follows the settings.
+    s.settings.flipped = true;
+    r.gui->update(s.bind());
+    TEST_ASSERT_TRUE(lv_obj_has_state(sw, LV_STATE_CHECKED));
+    // Back with the arrow.
+    r.tapObj(r.find(icon::kLeft));
+    TEST_ASSERT_NOT_NULL(r.find("Werkseinstellungen"));
+  }
+}
+
+void test_dropdown_and_time_picker_edit_values() {
+  GuiRig r(320, 240);
+  Data s = base();
+  r.gui->update(s.bind());
+  r.gui->openSubPage(Gui::SubPage::Refresh);
+  r.render();
+  lv_obj_t* dd = r.controlOf("Abfrage", &lv_dropdown_class);
+  TEST_ASSERT_NOT_NULL(dd);
+  lv_dropdown_set_selected(dd, 3);
+  lv_obj_send_event(dd, LV_EVENT_VALUE_CHANGED, nullptr);
+  TEST_ASSERT_EQUAL(Action::EditSetting, r.gui->takeAction());
+  TEST_ASSERT_EQUAL(SettingId::PollInterval, r.gui->settingEdit().id);
+  TEST_ASSERT_EQUAL_INT32(30, r.gui->settingEdit().value);
+
+  r.gui->openSubPage(Gui::SubPage::Quiet);
+  r.render();
+  r.tapText("Beginn");
+  lv_obj_t* roller = GuiRig::findType(lv_layer_top(), &lv_roller_class);
+  TEST_ASSERT_NOT_NULL(roller);
+  lv_roller_set_selected(roller, 45, LV_ANIM_OFF);  // 22:30
+  r.tapText("OK");
+  TEST_ASSERT_EQUAL(Action::EditSetting, r.gui->takeAction());
+  TEST_ASSERT_EQUAL(SettingId::QuietStart, r.gui->settingEdit().id);
+  TEST_ASSERT_EQUAL_INT32(22 * 60 + 30, r.gui->settingEdit().value);
+  TEST_ASSERT_NULL(GuiRig::findType(lv_layer_top(), &lv_roller_class));
+}
+
+void test_alert_modal_acknowledges_and_opens_printer() {
+  for (const Size& sz : kSizes) {
+    GuiRig r(sz.w, sz.h, capsFor(sz));
+    Data s = base();
+    s.alerts.push(event(AlertKind::PrintPaused, 2, "Bambi", "Filament runout", kNow - 60));
+    r.gui->update(s.bind());
+    r.gui->showAlerts(s.bind());
+    r.render();
+    TEST_ASSERT_TRUE(r.gui->alertShown());
+    // Taps next to the card do nothing (the backdrop swallows them).
+    r.tap(3, 3);
+    TEST_ASSERT_EQUAL(Action::None, r.gui->takeAction());
+    TEST_ASSERT_TRUE(r.gui->alertShown());
+    r.tapText("OK");
+    TEST_ASSERT_EQUAL(Action::Acknowledge, r.gui->takeAction());
+    TEST_ASSERT_FALSE(r.gui->alertShown());
+    TEST_ASSERT_EQUAL(Tab::Printer, r.gui->nav().tab);
+    TEST_ASSERT_EQUAL_UINT8(1, r.gui->nav().printer);
+  }
+}
+
+void test_connection_retry_and_continue() {
+  GuiRig r(320, 240);
+  Data s = base();
+  s.d.connection.step(ConnStep::Server) = ui::StepState::Failed;
+  s.d.connection.error = ConnError::ServerUnreachable;
+  r.gui->showConnection(s.bind());
+  r.render();
+  TEST_ASSERT_TRUE(r.gui->connectionShown());
+  TEST_ASSERT_NOT_NULL(r.find("Server nicht erreichbar"));
+  r.tapText("Erneut");
+  TEST_ASSERT_EQUAL(Action::Retry, r.gui->takeAction());
+  r.tapText("Weiter");
+  TEST_ASSERT_FALSE(r.gui->connectionShown());
+}
+
+void test_calibration_from_four_taps() {
+  GuiRig r(320, 240);
+  Data s = base();
+  r.gui->update(s.bind());
+  r.gui->openCalibration();
+  TEST_ASSERT_TRUE(r.gui->calibrating());
+  // A panel whose raw axes are inverted: raw = 4000 - 12 * pixel.
+  for (uint8_t i = 0; i < 4; ++i) {
+    const TouchPoint t = calibrationTarget(i, 320, 240, 24);
+    TouchSample down;
+    down.pressed = true;
+    down.point = t;
+    down.rawX = static_cast<int16_t>(4000 - 12 * t.x);
+    down.rawY = static_cast<int16_t>(4000 - 15 * t.y);
+    r.gui->touchSample(down);
+    r.gui->touchSample(TouchSample{});
+  }
+  TEST_ASSERT_FALSE(r.gui->calibrating());
+  TEST_ASSERT_EQUAL(Action::SaveCalibration, r.gui->takeAction());
+  const TouchCalibration& c = r.gui->calibration();
+  TEST_ASSERT_FALSE(c.swapXY);
+  TEST_ASSERT_INT16_WITHIN(3, 4000, c.rawXLeft);
+  TEST_ASSERT_INT16_WITHIN(3, 4000 - 12 * 319, c.rawXRight);
+  TEST_ASSERT_INT16_WITHIN(3, 4000 - 15 * 239, c.rawYBottom);
+}
+
+void test_calibration_flipped_retry_and_cancel() {
+  GuiRig r(320, 240);
+  Data s = base();
+  s.settings.flipped = true;
+  r.gui->update(s.bind());
+  r.gui->openCalibration();
+  // Flipped: target i is drawn mirrored; the raw readings are physical and
+  // belong to the unflipped target. A panel with raw = 200 + 11 * pixel.
+  auto tapTarget = [&](uint8_t i, int16_t offRawX) {
+    const TouchPoint t = calibrationTarget(i, 320, 240, 24);
+    TouchSample down;
+    down.pressed = true;
+    down.point = TouchPoint{static_cast<int16_t>(319 - t.x), static_cast<int16_t>(239 - t.y)};
+    down.rawX = static_cast<int16_t>(200 + 11 * t.x + offRawX);
+    down.rawY = static_cast<int16_t>(300 + 14 * t.y);
+    r.gui->touchSample(down);
+    r.gui->touchSample(TouchSample{});
+  };
+  // A sloppy set (last tap far off): rejected, starts over.
+  for (uint8_t i = 0; i < 4; ++i) tapTarget(i, i == 3 ? 2000 : 0);
+  TEST_ASSERT_TRUE(r.gui->calibrating());
+  TEST_ASSERT_EQUAL(Action::None, r.gui->takeAction());
+  TEST_ASSERT_NOT_NULL(GuiRig::findText(lv_screen_active(),
+      "Ungenau – bitte noch einmal.\nTippe genau auf die Mitte des Kreuzes (1/4)."));
+  for (uint8_t i = 0; i < 4; ++i) tapTarget(i, 0);
+  TEST_ASSERT_FALSE(r.gui->calibrating());
+  TEST_ASSERT_EQUAL(Action::SaveCalibration, r.gui->takeAction());
+  TEST_ASSERT_INT16_WITHIN(3, 200, r.gui->calibration().rawXLeft);
+  TEST_ASSERT_INT16_WITHIN(3, 200 + 11 * 319, r.gui->calibration().rawXRight);
+  // Cancel leaves without saving.
+  r.gui->openCalibration();
+  r.render();
+  r.tapText("Abbrechen");
+  TEST_ASSERT_FALSE(r.gui->calibrating());
+  TEST_ASSERT_EQUAL(Action::None, r.gui->takeAction());
+}
+
+void test_alert_ends_calibration() {
+  GuiRig r(320, 240);
+  Data s = base();
+  r.gui->update(s.bind());
+  r.gui->openCalibration();
+  TouchSample down;
+  down.pressed = true;
+  down.rawX = 300;
+  down.rawY = 300;
+  r.gui->touchSample(down);
+  r.gui->touchSample(TouchSample{});  // one crosshair done
+  s.alerts.push(event(AlertKind::PrintFailed, 1, "Plastik-Pepi", "x", kNow - 5));
+  r.gui->update(s.bind());
+  r.gui->showAlerts(s.bind());
+  TEST_ASSERT_FALSE(r.gui->calibrating());
+  TEST_ASSERT_TRUE(r.gui->alertShown());
+  // Taps on the modal are no crosshair taps.
+  for (int i = 0; i < 4; ++i) {
+    r.gui->touchSample(down);
+    r.gui->touchSample(TouchSample{});
+  }
+  TEST_ASSERT_EQUAL(Action::None, r.gui->takeAction());
+}
+
+void test_edit_queue_coalesces_and_is_bounded() {
+  GuiRig r(320, 240);
+  Data s = base();
+  r.gui->update(s.bind());
+  r.gui->editSetting(SettingId::Brightness, 40);
+  r.gui->editSetting(SettingId::Flip, 1);
+  r.gui->editSetting(SettingId::Brightness, 70);  // replaces the queued 40
+  TEST_ASSERT_EQUAL(Action::EditSetting, r.gui->takeAction());
+  TEST_ASSERT_EQUAL(SettingId::Brightness, r.gui->settingEdit().id);
+  TEST_ASSERT_EQUAL_INT32(70, r.gui->settingEdit().value);
+  TEST_ASSERT_EQUAL(Action::EditSetting, r.gui->takeAction());
+  TEST_ASSERT_EQUAL(SettingId::Flip, r.gui->settingEdit().id);
+  TEST_ASSERT_EQUAL(Action::None, r.gui->takeAction());
+  // A burst beyond the queue keeps the oldest requests.
+  for (int i = 0; i < 10; ++i) r.gui->push(Action::Refresh);
+  r.gui->editSetting(SettingId::Beep, 0);
+  int n = 0;
+  for (Action a = r.gui->takeAction(); a != Action::None; a = r.gui->takeAction()) {
+    TEST_ASSERT_EQUAL(Action::Refresh, a);
+    ++n;
+  }
+  TEST_ASSERT_TRUE(n >= 4 && n <= 8);
+}
+
+void test_rebuild_waits_for_the_finger() {
+  GuiRig r(320, 240);
+  Data s = base();
+  r.gui->update(s.bind());
+  r.render();
+  TEST_ASSERT_NOT_NULL(r.find("Bambi"));
+  r.gui->setPointerDown(true);
+  copyString(s.poll.printers[1].name, "Bambino");
+  r.gui->update(s.bind());
+  TEST_ASSERT_NOT_NULL(r.find("Bambi"));  // not pulled from under the finger
+  TEST_ASSERT_NULL(r.find("Bambino"));
+  r.gui->setPointerDown(false);
+  r.gui->tick(s.bind());
+  TEST_ASSERT_NOT_NULL(r.find("Bambino"));
+}
+
+void test_hidden_pages_follow_when_shown() {
+  GuiRig r(320, 240);
+  Data s = base();
+  r.gui->update(s.bind());
+  r.render();
+  // Heute is two pages away from Übersicht: rebuilt only when it comes close.
+  s.history.count = 0;
+  s.history.total = 0;
+  r.gui->update(s.bind());
+  r.gui->selectTab(Tab::Today, false);
+  r.advance(100);
+  TEST_ASSERT_NOT_NULL(r.find("Heute noch nichts gedruckt"));
+}
+
+void test_far_pages_emptied_and_hidden_main_caught_up() {
+  GuiRig r(320, 240);
+  Data s = base();
+  r.gui->update(s.bind());
+  r.advance(40);
+  // On Übersicht: Heute and Einstellungen are two or more swipes away.
+  const size_t today = static_cast<size_t>(Tab::Today);
+  lv_obj_t* tv = GuiRig::findType(lv_screen_active(), &lv_tabview_class);
+  TEST_ASSERT_NOT_NULL(tv);
+  lv_obj_t* todayPage = lv_tabview_get_content(tv) != nullptr
+                            ? lv_obj_get_child(lv_tabview_get_content(tv), static_cast<int32_t>(today))
+                            : nullptr;
+  TEST_ASSERT_NOT_NULL(todayPage);
+  TEST_ASSERT_EQUAL_UINT32(0, lv_obj_get_child_count(todayPage));
+  r.gui->selectTab(Tab::Today, false);
+  r.advance(40);
+  TEST_ASSERT_TRUE(lv_obj_get_child_count(todayPage) > 0);
+  r.gui->selectTab(Tab::Overview, false);
+  r.advance(40);
+  TEST_ASSERT_EQUAL_UINT32(0, lv_obj_get_child_count(todayPage));  // freed again
+
+  // New data while the connection screen is up: the main pages are not
+  // rebuilt under it, but are current in the very frame it closes.
+  ui::ConnectionInfo& c = s.d.connection;
+  c.step(ConnStep::Server) = ui::StepState::Failed;
+  r.gui->showConnection(s.bind());
+  copyString(s.poll.printers[1].name, "Bambino");
+  r.gui->update(s.bind());
+  TEST_ASSERT_NULL(GuiRig::findText(r.gui->mainScreen(), "Bambino"));
+  r.gui->showMain();  // no timer pass in between
+  TEST_ASSERT_NOT_NULL(GuiRig::findText(r.gui->mainScreen(), "Bambino"));
+}
+
+lv_obj_t* tabPage(Tab t) {
+  lv_obj_t* tv = GuiRig::findType(lv_screen_active(), &lv_tabview_class);
+  TEST_ASSERT_NOT_NULL(tv);
+  return lv_obj_get_child(lv_tabview_get_content(tv), static_cast<int32_t>(t));
+}
+
+size_t builtPages() {
+  size_t n = 0;
+  for (size_t i = 0; i < static_cast<size_t>(Tab::Count); ++i) {
+    if (lv_obj_get_child_count(tabPage(static_cast<Tab>(i))) > 0) ++n;
+  }
+  return n;
+}
+
+void test_wide_pages_kept_and_rebuilt_one_at_a_time() {
+  // 800x480 builds slowly: new data rebuilds the active page and at most
+  // one more at once, the rest one per tick; a page switch builds nothing.
+  GuiRig r(800, 480);
+  Data s = base();
+  r.gui->update(s.bind());
+  TEST_ASSERT_TRUE(lv_obj_get_child_count(tabPage(Tab::Overview)) > 0);
+  TEST_ASSERT_TRUE(builtPages() <= 2);
+  for (int i = 0; i < 4; ++i) r.gui->tick(s.bind());
+  TEST_ASSERT_EQUAL_size_t(static_cast<size_t>(Tab::Count), builtPages());
+
+  lv_obj_t* todayFirst = lv_obj_get_child(tabPage(Tab::Today), 0);
+  r.gui->selectTab(Tab::Today, false);
+  r.advance(40);
+  TEST_ASSERT_EQUAL_PTR(todayFirst, lv_obj_get_child(tabPage(Tab::Today), 0));  // not rebuilt
+  r.gui->selectTab(Tab::Overview, false);
+  r.advance(40);
+  TEST_ASSERT_EQUAL_size_t(static_cast<size_t>(Tab::Count), builtPages());  // nothing emptied
+
+  // New data: the active page now, the others follow; never with a finger down.
+  copyString(s.poll.printers[1].name, "Bambino");
+  r.gui->update(s.bind());
+  TEST_ASSERT_NOT_NULL(GuiRig::findText(tabPage(Tab::Overview), "Bambino"));
+  r.gui->setPointerDown(true);
+  lv_obj_t* settingsFirst = lv_obj_get_child(tabPage(Tab::Settings), 0);
+  for (int i = 0; i < 4; ++i) r.gui->tick(s.bind());
+  TEST_ASSERT_EQUAL_PTR(settingsFirst, lv_obj_get_child(tabPage(Tab::Settings), 0));
+  r.gui->setPointerDown(false);
+  for (int i = 0; i < 4; ++i) r.gui->tick(s.bind());
+  TEST_ASSERT_TRUE(settingsFirst != lv_obj_get_child(tabPage(Tab::Settings), 0));
+}
+
+void test_wide_rail_switches_without_animation() {
+  GuiRig r(800, 480);
+  Data s = base();
+  r.gui->update(s.bind());
+  r.render();
+  lv_obj_t* tv = GuiRig::findType(lv_screen_active(), &lv_tabview_class);
+  lv_obj_t* content = lv_tabview_get_content(tv);
+  r.tapObj(r.find(icon::kQueue));
+  // Right after the tap, before any animation time passed.
+  lv_obj_update_layout(content);
+  TEST_ASSERT_EQUAL_INT32(static_cast<int32_t>(Tab::Queue) * lv_obj_get_width(content),
+                          lv_obj_get_scroll_x(content));
+}
+
+void test_tap_closing_camera_shows_current_pages() {
+  GuiRig r(320, 240);
+  Data s = base();
+  r.gui->update(s.bind());
+  r.gui->openPrinter(0);
+  r.advance(40);
+  r.gui->openCamera();
+  (void)r.gui->takeAction();
+  copyString(s.poll.printers[0].name, "Pepi neu");
+  r.gui->update(s.bind());  // skipped: the camera screen is up
+  // The closing tap, as LvglView feeds it: the finger still counts as down
+  // while LVGL processes the release.
+  r.pt.x = 160;
+  r.pt.y = 120;
+  r.down = true;
+  r.gui->setPointerDown(true);
+  r.read();
+  r.down = false;
+  r.read();  // CLICKED -> closeCamera()
+  TEST_ASSERT_FALSE(r.gui->cameraShown());
+  TEST_ASSERT_NOT_NULL(GuiRig::findText(r.gui->mainScreen(), "Pepi neu"));  // same frame
+  r.gui->setPointerDown(false);
+}
+
+void test_display_page_follows_calibration() {
+  GuiRig r(320, 240);
+  Data s = base();
+  r.gui->update(s.bind());
+  r.gui->openSubPage(Gui::SubPage::Display);
+  TEST_ASSERT_NOT_NULL(r.find("Standard"));
+  s.settings.touchCalibrated = true;
+  r.gui->update(s.bind());
+  TEST_ASSERT_NOT_NULL(r.find("kalibriert"));
+}
+
+void test_flip_row_follows_caps() {
+  Data s = base();
+  {
+    GuiRig r(320, 240);
+    r.gui->update(s.bind());
+    r.gui->openSubPage(Gui::SubPage::Display);
+    TEST_ASSERT_NOT_NULL(r.find("Display drehen"));
+  }
+  // A panel that cannot rotate (the Zephyr RGB panel in direct mode).
+  GuiCaps caps = GuiRig::defaultCaps();
+  caps.flip = false;
+  GuiRig r(320, 240, caps);
+  r.gui->update(s.bind());
+  r.gui->openSubPage(Gui::SubPage::Display);
+  TEST_ASSERT_NULL(r.find("Display drehen"));
+  TEST_ASSERT_NOT_NULL(r.find("Startseite"));
+}
+
+void test_metrics_per_density() {
+  // Auto is the board's (Normal in the host build); 320x240 has one size.
+  TEST_ASSERT_EQUAL(UiDensity::Normal, kBoardDensity);
+  TEST_ASSERT_EQUAL(UiDensity::Compact, effectiveDensity(UiDensity::Auto, UiDensity::Compact));
+  TEST_ASSERT_EQUAL(UiDensity::Large, effectiveDensity(UiDensity::Large, UiDensity::Compact));
+  TEST_ASSERT_EQUAL(UiDensity::Normal, effectiveDensity(UiDensity::Count, UiDensity::Auto));
+  const Metrics cyd = metricsFor(320, 240, UiDensity::Large);
+  const Metrics cydNormal = metricsFor(320, 240, UiDensity::Normal);
+  TEST_ASSERT_FALSE(cyd.wide);
+  TEST_ASSERT_EQUAL_INT16(40, cyd.touchMin);
+  TEST_ASSERT_EQUAL_INT16(56, cyd.railWidth);
+  TEST_ASSERT_EQUAL_PTR(cydNormal.fonts.body, cyd.fonts.body);
+  TEST_ASSERT_EQUAL_INT16(5, cyd.dim(5, 50));
+
+  const Metrics c = metricsFor(800, 480, UiDensity::Compact);
+  const Metrics n = metricsFor(800, 480, UiDensity::Normal);
+  const Metrics l = metricsFor(800, 480, UiDensity::Large);
+  const Metrics a = metricsFor(800, 480);
+  TEST_ASSERT_EQUAL(UiDensity::Normal, a.density);
+  TEST_ASSERT_EQUAL_PTR(n.fonts.body, a.fonts.body);
+  const Metrics* all[] = {&c, &n, &l};
+  for (const Metrics* m : all) {
+    TEST_ASSERT_TRUE(m->wide);
+    TEST_ASSERT_NOT_NULL(m->fonts.small);
+    TEST_ASSERT_NOT_NULL(m->fonts.hero);
+    // 9 mm on the 7" (133 dpi) is 47 px.
+    TEST_ASSERT_TRUE(m->touchMin >= 48);
+    TEST_ASSERT_TRUE(m->rowHeight >= m->touchMin);
+    // The status bar holds the title and the freshness line.
+    TEST_ASSERT_TRUE(m->statusHeight >= lv_font_get_line_height(m->fonts.title) +
+                                            lv_font_get_line_height(m->fonts.small));
+  }
+  // Kompakt: body ~16-18 px, titles ~22-24 px, everything smaller than Normal.
+  TEST_ASSERT_TRUE(c.fonts.body->line_height < n.fonts.body->line_height);
+  TEST_ASSERT_INT_WITHIN(3, 23, lv_font_get_line_height(c.fonts.body));  // 17 px Noto
+  TEST_ASSERT_INT_WITHIN(4, 31, lv_font_get_line_height(c.fonts.title)); // 23 px Noto
+  TEST_ASSERT_TRUE(c.pad < n.pad && c.railWidth < n.railWidth && c.ring < n.ring);
+  TEST_ASSERT_TRUE(c.statusHeight < n.statusHeight && c.rowHeight < n.rowHeight);
+  // Groß: everything bigger than Normal.
+  TEST_ASSERT_TRUE(l.fonts.body->line_height > n.fonts.body->line_height);
+  TEST_ASSERT_TRUE(l.touchMin > n.touchMin && l.railWidth > n.railWidth && l.heroRing > n.heroRing);
+  // dim() scales the Normal sizes.
+  TEST_ASSERT_EQUAL_INT16(40, n.dim(5, 40));
+  TEST_ASSERT_TRUE(c.dim(5, 40) < 40 && l.dim(5, 40) > 40);
+}
+
+/// Kompakt on the 7": four printers and the alert banner on one screen,
+/// the printer page's temperatures and two AMS units without scrolling.
+void test_compact_fits_more() {
+  for (UiDensity d : {UiDensity::Compact, UiDensity::Normal}) {
+    GuiCaps caps = GuiRig::defaultCaps();
+    caps.density = d;
+    GuiRig r(800, 480, caps);
+    Data s = base();
+    s.poll.printers[2] = statusFrom(kFailed, 3, "X1C Keller");
+    s.poll.printers[3] = statusFrom(kOffline, 4, "A1 mini");
+    s.poll.printerCount = 4;
+    sampleAlerts(s, false);
+    r.gui->update(s.bind());
+    r.advance(100);
+    // name -> head -> card -> grid -> page
+    lv_obj_t* page = r.find("A1 mini");
+    for (int i = 0; i < 4; ++i) page = lv_obj_get_parent(page);
+    lv_obj_update_layout(page);
+    const bool fits = lv_obj_get_scroll_bottom(page) <= 0;
+    TEST_ASSERT_EQUAL_MESSAGE(d == UiDensity::Compact, fits, "overview fits only in Kompakt");
+  }
+  GuiCaps caps = GuiRig::defaultCaps();
+  caps.density = UiDensity::Compact;
+  GuiRig r(800, 480, caps);
+  Data s = base();
+  s.ams.printers[0] = amsFrom(kTwoAms);
+  r.gui->update(s.bind());
+  r.gui->openPrinter(0);
+  r.advance(600);
+  lv_obj_t* last = r.find("AMS 2");
+  TEST_ASSERT_NOT_NULL(last);
+  // The second AMS card ends on the screen.
+  lv_obj_t* amsCard = lv_obj_get_parent(lv_obj_get_parent(last));
+  lv_area_t a;
+  lv_obj_get_coords(amsCard, &a);
+  TEST_ASSERT_TRUE_MESSAGE(a.y2 < 480, "AMS 2 below the screen");
+}
+
+void test_density_row_on_wide_panels_only() {
+  Data s = base();
+  {
+    GuiRig r(320, 240);
+    r.gui->update(s.bind());
+    r.gui->openSubPage(Gui::SubPage::Display);
+    TEST_ASSERT_NULL(r.find("Anzeigegröße"));
+  }
+  GuiCaps caps = GuiRig::defaultCaps();
+  caps.density = UiDensity::Compact;
+  GuiRig r(800, 480, caps);
+  r.gui->update(s.bind());
+  r.gui->openSubPage(Gui::SubPage::Display);
+  lv_obj_t* dd = r.controlOf("Anzeigegröße", &lv_dropdown_class);
+  TEST_ASSERT_NOT_NULL(dd);
+  // Auto shows the board's size.
+  TEST_ASSERT_EQUAL_UINT32(0, lv_dropdown_get_selected(dd));  // Kompakt
+  s.settings.uiDensity = UiDensity::Large;
+  r.gui->update(s.bind());
+  TEST_ASSERT_EQUAL_UINT32(2, lv_dropdown_get_selected(dd));  // Groß
+  // Picking one edits the setting.
+  lv_dropdown_set_selected(dd, 1);
+  lv_obj_send_event(dd, LV_EVENT_VALUE_CHANGED, nullptr);
+  TEST_ASSERT_EQUAL(Action::EditSetting, r.gui->takeAction());
+  TEST_ASSERT_EQUAL(SettingId::UiDensityId, r.gui->settingEdit().id);
+  TEST_ASSERT_EQUAL_INT32(static_cast<int32_t>(UiDensity::Normal), r.gui->settingEdit().value);
+  // The board's own size goes back to Auto (later board defaults apply).
+  lv_dropdown_set_selected(dd, 0);
+  lv_obj_send_event(dd, LV_EVENT_VALUE_CHANGED, nullptr);
+  TEST_ASSERT_EQUAL(Action::EditSetting, r.gui->takeAction());
+  TEST_ASSERT_EQUAL_INT32(static_cast<int32_t>(UiDensity::Auto), r.gui->settingEdit().value);
+}
+
+void test_slider_drag_is_not_a_back_swipe() {
+  GuiRig r(320, 240);
+  Data s = base();
+  s.settings.brightness = 30;
+  r.gui->update(s.bind());
+  r.gui->openSubPage(Gui::SubPage::Display);
+  r.render();
+  lv_obj_t* sl = r.controlOf("Helligkeit", &lv_slider_class);
+  TEST_ASSERT_NOT_NULL(sl);
+  lv_area_t a;
+  lv_obj_get_coords(sl, &a);
+  const int y = (a.y1 + a.y2) / 2;
+  r.drag(a.x1 + (a.x2 - a.x1) * 3 / 10, y, a.x2 - 2, y, 20);
+  TEST_ASSERT_NOT_NULL(r.find("Helligkeit"));  // still on the sub page
+  TEST_ASSERT_EQUAL(Action::EditSetting, r.gui->takeAction());
+  TEST_ASSERT_EQUAL(SettingId::Brightness, r.gui->settingEdit().id);
+  TEST_ASSERT_EQUAL_INT32(100, r.gui->settingEdit().value);
+}
+
+void test_slider_disabled_while_auto_brightness() {
+  GuiRig r(320, 240);
+  Data s = base();
+  s.settings.autoBrightness = true;
+  r.gui->update(s.bind());
+  r.gui->openSubPage(Gui::SubPage::Display);
+  lv_obj_t* sl = r.controlOf("Helligkeit", &lv_slider_class);
+  TEST_ASSERT_NOT_NULL(sl);
+  TEST_ASSERT_TRUE(lv_obj_has_state(sl, LV_STATE_DISABLED));
+}
+
+void test_alert_modal_kept_across_refresh() {
+  GuiRig r(320, 240);
+  Data s = base();
+  s.alerts.push(event(AlertKind::PrintFailed, 1, "Plastik-Pepi", "x", kNow - 60));
+  r.gui->update(s.bind());
+  r.gui->showAlerts(s.bind());
+  lv_obj_t* ok = r.find("OK");
+  TEST_ASSERT_NOT_NULL(ok);
+  r.gui->update(s.bind());
+  r.gui->showAlerts(s.bind());  // the refresh while alerting
+  TEST_ASSERT_EQUAL_PTR(ok, r.find("OK"));
+  // A new alert replaces it.
+  s.alerts.push(event(AlertKind::PrintPaused, 2, "Bambi", "y", kNow - 10));
+  r.gui->showAlerts(s.bind());
+  TEST_ASSERT_NOT_NULL(r.find("Alle bestätigen"));
+}
+
+// --- LvglView -------------------------------------------------------------------------------------
+
+namespace {
+
+class TestClock : public IClock {
+ public:
+  uint32_t ms = 0;
+  int64_t epoch = kNow;
+  uint32_t millis() override { return ms; }
+  int64_t nowEpoch() override { return epoch; }
+  void setEpoch(int64_t e) override { epoch = e; }
+};
+
+}  // namespace
+
+/// A new Anzeigegröße rebuilds the GUI in the new metrics, on the page and
+/// sub page the user was on, without leaking LVGL objects.
+void test_density_change_rebuilds_gui() {
+  FramebufferPanel panel(800, 480);
+  TestClock clock;
+  Data s = base();
+  ViewModel m;
+  m.nowEpoch = kNow;
+  m.poll = &s.poll;
+  m.hasData = true;
+  m.lastSuccessEpoch = kPollAt;
+  m.queue = &s.queue;
+  m.queueValid = true;
+  m.alerts = &s.alerts;
+  m.settings = &s.settings;
+  m.connection.wifi = m.connection.server = m.connection.apiKey = m.connection.data =
+      pocket::StepState::Ok;
+  GuiCaps caps;
+  caps.density = UiDensity::Compact;  // the 7"
+  LvglView view(panel, clock, UiContext{}, caps);
+  TEST_ASSERT_EQUAL(UiDensity::Compact, view.gui().m().density);
+  view.setDisplayOn(true);
+  view.showData(m);
+  view.restorePage(encodePage(NavState{Tab::Printer, 1}));
+  view.gui().openSubPage(Gui::SubPage::Display);
+  view.renderNow();
+
+  // Auto keeps the board's size: no rebuild.
+  view.applySettings(s.settings);
+  TEST_ASSERT_EQUAL(UiDensity::Compact, view.gui().m().density);
+
+  s.settings.uiDensity = UiDensity::Large;
+  view.applySettings(s.settings);
+  TEST_ASSERT_EQUAL(UiDensity::Large, view.gui().m().density);
+  TEST_ASSERT_EQUAL_INT16(76, view.gui().m().touchMin);
+  TEST_ASSERT_EQUAL(Gui::SubPage::Display, view.gui().subPage());
+  TEST_ASSERT_EQUAL(Tab::Printer, view.gui().nav().tab);
+  TEST_ASSERT_EQUAL_UINT8(1, view.gui().nav().printer);
+  lv_obj_t* dd = GuiRig::findType(lv_screen_active(), &lv_dropdown_class);
+  TEST_ASSERT_NOT_NULL(dd);
+  TEST_ASSERT_NOT_NULL(GuiRig::findText(lv_screen_active(), "Anzeigegröße"));
+  view.gui().closeSubPage();
+  clock.ms += 40;
+  view.tick(m);
+  // The printer page in the new size, on the second printer.
+  TEST_ASSERT_NOT_NULL(GuiRig::findText(lv_screen_active(), "Bambi"));
+
+  // Round trips: the heap at Large stays where it was (old screens, styles
+  // and the theme are given back).
+  view.gui().openSubPage(Gui::SubPage::Display);
+  clock.ms += 40;
+  view.tick(m);
+  view.renderNow();
+  const size_t heapLarge = __sanitizer_get_current_allocated_bytes();
+  for (int i = 0; i < 4; ++i) {
+    s.settings.uiDensity = UiDensity::Compact;
+    view.applySettings(s.settings);
+    clock.ms += 40;
+    view.tick(m);
+    s.settings.uiDensity = UiDensity::Large;
+    view.applySettings(s.settings);
+    clock.ms += 40;
+    view.tick(m);
+  }
+  view.renderNow();
+  TEST_ASSERT_EQUAL(UiDensity::Large, view.gui().m().density);
+  const size_t heapAfter = __sanitizer_get_current_allocated_bytes();
+  printf("heap at Large before / after 4 round trips: %zu / %zu\n", heapLarge, heapAfter);
+  TEST_ASSERT_TRUE_MESSAGE(heapAfter < heapLarge + 1024, "rebuild leaks");
+}
+
+/// A stored size is applied before the first Gui exists: one build only.
+void test_stored_density_builds_gui_once() {
+  FramebufferPanel panel(800, 480);
+  TestClock clock;
+  GuiCaps caps;
+  caps.density = UiDensity::Compact;
+  LvglView view(panel, clock, UiContext{}, caps);
+  TEST_ASSERT_NULL(Gui::instance());  // not built yet
+  Settings st;
+  st.uiDensity = UiDensity::Large;
+  view.applySettings(st);  // App::begin()
+  TEST_ASSERT_NULL(Gui::instance());
+  view.restorePage(0);
+  TEST_ASSERT_NOT_NULL(Gui::instance());
+  TEST_ASSERT_EQUAL(UiDensity::Large, view.gui().m().density);
+}
+
+void test_density_ignored_on_cyd() {
+  FramebufferPanel panel(320, 240);
+  TestClock clock;
+  LvglView view(panel, clock, UiContext{}, GuiCaps{});
+  const Gui* g = &view.gui();
+  Settings st;
+  st.uiDensity = UiDensity::Large;
+  view.applySettings(st);
+  TEST_ASSERT_EQUAL_PTR(g, &view.gui());
+  TEST_ASSERT_FALSE(view.gui().m().wide);
+}
+
+void test_lvgl_view_backlight_after_first_frame_and_page() {
+  FramebufferPanel panel(320, 240);
+  TestClock clock;
+  Data s = base();
+  ViewModel m;
+  m.nowEpoch = kNow;
+  m.poll = &s.poll;
+  m.hasData = true;
+  m.stale = false;
+  m.lastSuccessEpoch = kPollAt;
+  m.queue = &s.queue;
+  m.queueValid = true;
+  m.alerts = &s.alerts;
+  m.settings = &s.settings;
+  m.connection.wifi = m.connection.server = m.connection.apiKey = m.connection.data =
+      pocket::StepState::Ok;
+  {
+    LvglView view(panel, clock, UiContext{}, GuiCaps{});
+    view.restorePage(encodePage(NavState{Tab::Printer, 1}));
+    TEST_ASSERT_EQUAL(Tab::Printer, view.gui().nav().tab);
+    view.setDisplayOn(true);
+    TEST_ASSERT_EQUAL(1u, panel.wakes);
+    TEST_ASSERT_FALSE(panel.backlight);  // nothing drawn yet
+    view.showData(m);
+    TEST_ASSERT_TRUE(panel.backlight);
+    TEST_ASSERT_TRUE(panel.pushes > 0);
+    TEST_ASSERT_EQUAL_UINT8(encodePage(NavState{Tab::Printer, 1}), view.page());
+    // A tap through the view's latch reaches LVGL: the rail's Heute icon.
+    lv_obj_t* todayIcon = GuiRig::findText(lv_screen_active(), icon::kToday);
+    TEST_ASSERT_NOT_NULL(todayIcon);
+    lv_area_t a;
+    lv_obj_get_coords(todayIcon, &a);
+    TouchSample t;
+    t.pressed = true;
+    t.point = TouchPoint{static_cast<int16_t>((a.x1 + a.x2) / 2),
+                         static_cast<int16_t>((a.y1 + a.y2) / 2)};
+    view.touch(t);
+    clock.ms += 40;
+    view.tick(m);
+    view.touch(TouchSample{});  // released before LVGL read again
+    clock.ms += 40;
+    view.tick(m);
+    TEST_ASSERT_EQUAL(Tab::Today, view.gui().nav().tab);
+    // Start page setting wins over the stored page.
+    Settings st;
+    st.startPage = StartPage::Queue;
+    view.applySettings(st);
+    view.restorePage(0);
+    TEST_ASSERT_EQUAL(Tab::Queue, view.gui().nav().tab);
+    view.setDisplayOn(false);
+    TEST_ASSERT_EQUAL(1u, panel.sleeps);
+    TEST_ASSERT_FALSE(panel.backlight);
+  }
+  // A tap whose release meets a data refresh before LVGL read it: the
+  // refresh must not delete the card under the finger.
+  {
+    LvglView view(panel, clock, UiContext{}, GuiCaps{});
+    view.setDisplayOn(true);
+    view.showData(m);
+    lv_obj_t* name = GuiRig::findText(lv_screen_active(), "Bambi");
+    TEST_ASSERT_NOT_NULL(name);
+    lv_area_t a;
+    lv_obj_get_coords(name, &a);
+    TouchSample t;
+    t.pressed = true;
+    t.point = TouchPoint{static_cast<int16_t>((a.x1 + a.x2) / 2),
+                         static_cast<int16_t>((a.y1 + a.y2) / 2)};
+    view.touch(t);
+    clock.ms += 40;
+    view.tick(m);
+    view.touch(TouchSample{});
+    view.showData(m);  // a poll finished right then
+    clock.ms += 40;
+    view.tick(m);
+    clock.ms += 40;
+    view.tick(m);
+    TEST_ASSERT_EQUAL(Tab::Printer, view.gui().nav().tab);
+    TEST_ASSERT_EQUAL_UINT8(1, view.gui().nav().printer);
+  }
+  // Display off while a snapshot is up: back to the printer page, so a
+  // wake does not redraw the camera screen over a stale image.
+  {
+    LvglView view(panel, clock, UiContext{}, GuiCaps{});
+    view.setDisplayOn(true);
+    view.showData(m);
+    view.gui().openPrinter(0);
+    view.gui().openCamera();
+    TEST_ASSERT_EQUAL(ViewAction::Camera, view.tick(m));
+    FetchResult ok;
+    view.showCamera(ok, m);
+    TEST_ASSERT_TRUE(view.gui().cameraShown());
+    view.setDisplayOn(false);
+    TEST_ASSERT_FALSE(view.gui().cameraShown());
+  }
+  // Heap figures are sampled with new data, not on every loop pass.
+  {
+    static unsigned samples = 0;
+    samples = 0;
+    UiContext ctx;
+    ctx.heap = [](uint32_t& f, uint32_t& l, uint32_t& mn) {
+      ++samples;
+      f = 90000;
+      l = 50000;
+      mn = 70000;
+    };
+    LvglView view(panel, clock, ctx, GuiCaps{});
+    view.setDisplayOn(true);
+    view.showData(m);
+    for (int i = 0; i < 20; ++i) {
+      clock.ms += 10;
+      view.tick(m);
+    }
+    TEST_ASSERT_EQUAL_UINT(1, samples);
+    view.showData(m);
+    TEST_ASSERT_EQUAL_UINT(2, samples);
+  }
+  // A second view (after a reset of LVGL) works the same.
+  LvglView again(panel, clock, UiContext{}, GuiCaps{});
+  again.setDisplayOn(true);
+  again.showData(m);
+  TEST_ASSERT_TRUE(panel.backlight);
+}
+
+/// Panel scanned out of two memory frame buffers (the CrowPanel's RGB panel):
+/// direct mode. present() records which buffer was shown.
+class DoubleBufferPanel : public FramebufferPanel {
+ public:
+  DoubleBufferPanel(int w, int h)
+      : FramebufferPanel(w, h), a(static_cast<size_t>(w * h), 0), b(static_cast<size_t>(w * h), 0) {}
+  bool frameBuffers(void*& first, void*& second) override {
+    first = a.data();
+    second = b.data();
+    return true;
+  }
+  void present(void* frameBuffer) override {
+    TEST_ASSERT_TRUE(frameBuffer == a.data() || frameBuffer == b.data());
+    // Each frame is prepared (the hidden buffer released) before it is drawn.
+    TEST_ASSERT_EQUAL_size_t(shown.size() + 1, prepared);
+    shown.push_back(frameBuffer);
+  }
+  void prepareFrame() override {
+    if (prepared == shown.size()) ++prepared;
+  }
+  std::vector<Color> a, b;
+  std::vector<void*> shown;
+  size_t prepared = 0;  ///< frames prepared (counted once per frame)
+};
+
+void test_lvgl_view_direct_mode_double_buffers() {
+  DoubleBufferPanel panel(320, 240);
+  TestClock clock;
+  Data s = base();
+  ViewModel m;
+  m.nowEpoch = kNow;
+  m.poll = &s.poll;
+  m.hasData = true;
+  m.stale = false;
+  m.lastSuccessEpoch = kPollAt;
+  m.queue = &s.queue;
+  m.queueValid = true;
+  m.alerts = &s.alerts;
+  m.settings = &s.settings;
+  m.connection.wifi = m.connection.server = m.connection.apiKey = m.connection.data =
+      pocket::StepState::Ok;
+  LvglView view(panel, clock, UiContext{}, GuiCaps{});
+  view.setDisplayOn(true);
+  view.showData(m);
+  // LVGL rendered into the panel's first buffer and showed it once per frame,
+  // without band pushes; the backlight follows the first frame as before.
+  TEST_ASSERT_EQUAL_UINT(0, panel.pushes);
+  TEST_ASSERT_TRUE(panel.backlight);
+  TEST_ASSERT_EQUAL_size_t(1, panel.shown.size());
+  TEST_ASSERT_EQUAL_PTR(panel.a.data(), panel.shown[0]);
+  bool drawn = false;
+  for (Color c : panel.a) drawn = drawn || c != 0;
+  TEST_ASSERT_TRUE(drawn);
+
+  // The next frame goes into the other buffer, which then holds the whole
+  // picture: LVGL copies the areas it does not redraw from the last frame.
+  view.gui().openPrinter(0);
+  view.showData(m);
+  TEST_ASSERT_EQUAL_size_t(2, panel.shown.size());
+  TEST_ASSERT_EQUAL_PTR(panel.b.data(), panel.shown[1]);
+  view.gui().openPrinter(1);
+  view.showData(m);
+  TEST_ASSERT_EQUAL_size_t(3, panel.shown.size());
+  TEST_ASSERT_EQUAL_PTR(panel.a.data(), panel.shown[2]);
+  // Nothing changes: one more full refresh of the same screen renders both
+  // buffers to the same picture.
+  lv_obj_invalidate(lv_screen_active());
+  view.renderNow();
+  TEST_ASSERT_EQUAL_size_t(4, panel.shown.size());
+  TEST_ASSERT_TRUE(panel.a == panel.b);
+}
+
+// --- Memory -------------------------------------------------------------------------------------
+
+/// Heap the GUI holds with the largest data (four printers with AMS, a full
+/// queue, today's list, alerts) on every page, plus a settings sub page and
+/// the alert modal. Host pointers are 8 bytes (the ESP32's 4), so the device
+/// needs less; the limit keeps the CYD (no PSRAM, Wi-Fi on the same heap)
+/// from creeping up unnoticed.
+void test_gui_heap_budget() {
+  const size_t before = __sanitizer_get_current_allocated_bytes();
+  size_t peak = 0;
+  {
+    GuiRig r(320, 240);
+    // The rig's framebuffer stands in for the panel's own memory.
+    const size_t panelBytes = r.panel.fb.capacity() * sizeof(Color);
+    Data s = base();
+    s.poll.printers[2] = statusFrom(kManyHms, 3, "X1C Keller");
+    s.poll.printers[3] = statusFrom(kRunning, 4, "A1 mini");
+    s.poll.printerCount = 4;
+    s.ams.printers[2] = amsFrom(kTwoAms);
+    s.ams.printers[3] = amsFrom(kTwoAms);
+    sampleAlerts(s, false);
+    r.gui->update(s.bind());
+    r.gui->openPrinter(2);
+    r.gui->openSubPage(Gui::SubPage::Alerts);
+    r.gui->showAlerts(s.bind());
+    r.render();
+    peak = __sanitizer_get_current_allocated_bytes() - before - panelBytes;
+    printf("GUI heap incl. draw buffer (host, 64-bit pointers): %zu bytes\n", peak);
+  }
+  TEST_ASSERT_TRUE_MESSAGE(peak < 140 * 1024, "GUI heap above budget");
+  // Everything is given back when the GUI goes away.
+  TEST_ASSERT_TRUE(__sanitizer_get_current_allocated_bytes() - before < 4 * 1024);
+}
+
+// --- Render cost probe ---------------------------------------------------------------------
+// Off by default. POCKET_PROBE=1 prints, per 800x480 screen, the object
+// count and the host time to build and to render it in full; POCKET_PROBE=2
+// also times the overview and printer page without labels, radii, arcs and
+// borders (where the drawing time goes). Run the test binary directly:
+//   POCKET_PROBE=2 .pio/build/native/program   (after pio test -e native -f test_gui)
+
+namespace {
+uint32_t countObjs(lv_obj_t* o) {
+  uint32_t n = 1;
+  for (uint32_t i = 0; i < lv_obj_get_child_count(o); ++i) n += countObjs(lv_obj_get_child(o, i));
+  return n;
+}
+double msSince(std::chrono::steady_clock::time_point t0) {
+  return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+}
+}  // namespace
+
+void test_render_cost_probe() {
+  if (getenv("POCKET_PROBE") == nullptr) return;
+  for (const Shot& shot : shots()) {
+    GuiRig r(800, 480);
+    Data s = shot.data();
+    auto t0 = std::chrono::steady_clock::now();
+    r.gui->update(s.bind());
+    if (shot.act) shot.act(r, s);
+    const double build = msSince(t0);
+    r.advance(400);
+    r.render();
+    lv_obj_t* scr = lv_screen_active();
+    t0 = std::chrono::steady_clock::now();
+    for (int i = 0; i < 20; ++i) {
+      lv_obj_mark_layout_as_dirty(scr);
+      lv_obj_update_layout(scr);
+    }
+    const double layout = msSince(t0) / 20;
+    const int reps = strcmp(getenv("POCKET_PROBE"), "2") == 0 ? 300 : 20;
+    if (reps > 20 && shot.name != "07_printer_running" && shot.name != "04_overview_four_alert") continue;
+    t0 = std::chrono::steady_clock::now();
+    for (int i = 0; i < reps; ++i) {
+      lv_obj_invalidate(scr);
+      lv_refr_now(r.disp);
+    }
+    const double draw = msSince(t0) / reps;
+    if (reps > 20) {
+      auto timeIt = [&]() {
+        auto t1 = std::chrono::steady_clock::now();
+        for (int i = 0; i < reps; ++i) {
+          lv_obj_invalidate(scr);
+          lv_refr_now(r.disp);
+        }
+        return msSince(t1) / reps;
+      };
+      std::function<void(lv_obj_t*, int)> walk = [&](lv_obj_t* o, int mode) {
+        if (mode == 0 && lv_obj_check_type(o, &lv_label_class)) lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+        if (mode == 1) lv_obj_set_style_radius(o, 0, 0);
+        if (mode == 2 && lv_obj_check_type(o, &lv_arc_class)) lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+        if (mode == 3) lv_obj_set_style_border_width(o, 0, 0);
+        for (uint32_t i = 0; i < lv_obj_get_child_count(o); ++i) walk(lv_obj_get_child(o, i), mode);
+      };
+      const char* names[] = {"no labels", "+no radius", "+no arcs", "+no borders"};
+      for (int m = 0; m < 4; ++m) {
+        walk(scr, m);
+        printf("PROBE   %-12s render %7.2f ms\n", names[m], timeIt());
+      }
+    }
+    printf("PROBE %-32s objs %4u build %7.2f layout %6.2f render %7.2f ms\n", shot.name.c_str(),
+           countObjs(scr) + countObjs(lv_layer_top()), build, layout, draw);
+  }
+}
+
+// --- Screenshots --------------------------------------------------------------------------------------
+
+void test_render_all_screens() {
+  const std::vector<Shot> list = shots();
+  makeDir(SCREENS_DIR);
+  for (const Size& sz : kSizes) {
+    char dir[256];
+    snprintf(dir, sizeof dir, "%s/%dx%d%s", SCREENS_DIR, sz.w, sz.h, sz.suffix);
+    makeDir(dir);
+    for (const Shot& shot : list) {
+      GuiRig r(sz.w, sz.h, capsFor(sz));
+      Data s = shot.data();
+      r.gui->update(s.bind());
+      if (shot.act) shot.act(r, s);
+      r.advance(400);
+      r.render();
+      const std::string path = std::string(dir) + "/" + shot.name + ".png";
+      TEST_ASSERT_TRUE_MESSAGE(r.panel.savePng(path), path.c_str());
+    }
+  }
+}
+
+int main(int, char**) {
+  UNITY_BEGIN();
+  RUN_TEST(test_fmt_never_cuts_utf8);
+  RUN_TEST(test_freshness_text);
+  RUN_TEST(test_times_and_temperatures);
+  RUN_TEST(test_rail_switches_tabs);
+  RUN_TEST(test_swipe_changes_tab);
+  RUN_TEST(test_card_opens_printer_page);
+  RUN_TEST(test_refresh_button_and_camera);
+  RUN_TEST(test_switch_edits_setting);
+  RUN_TEST(test_dropdown_and_time_picker_edit_values);
+  RUN_TEST(test_alert_modal_acknowledges_and_opens_printer);
+  RUN_TEST(test_connection_retry_and_continue);
+  RUN_TEST(test_calibration_from_four_taps);
+  RUN_TEST(test_calibration_flipped_retry_and_cancel);
+  RUN_TEST(test_alert_ends_calibration);
+  RUN_TEST(test_edit_queue_coalesces_and_is_bounded);
+  RUN_TEST(test_rebuild_waits_for_the_finger);
+  RUN_TEST(test_hidden_pages_follow_when_shown);
+  RUN_TEST(test_far_pages_emptied_and_hidden_main_caught_up);
+  RUN_TEST(test_wide_pages_kept_and_rebuilt_one_at_a_time);
+  RUN_TEST(test_wide_rail_switches_without_animation);
+  RUN_TEST(test_tap_closing_camera_shows_current_pages);
+  RUN_TEST(test_display_page_follows_calibration);
+  RUN_TEST(test_flip_row_follows_caps);
+  RUN_TEST(test_metrics_per_density);
+  RUN_TEST(test_compact_fits_more);
+  RUN_TEST(test_density_row_on_wide_panels_only);
+  RUN_TEST(test_density_change_rebuilds_gui);
+  RUN_TEST(test_stored_density_builds_gui_once);
+  RUN_TEST(test_density_ignored_on_cyd);
+  RUN_TEST(test_slider_drag_is_not_a_back_swipe);
+  RUN_TEST(test_slider_disabled_while_auto_brightness);
+  RUN_TEST(test_alert_modal_kept_across_refresh);
+  RUN_TEST(test_lvgl_view_backlight_after_first_frame_and_page);
+  RUN_TEST(test_lvgl_view_direct_mode_double_buffers);
+  RUN_TEST(test_gui_heap_budget);
+  RUN_TEST(test_render_all_screens);
+  RUN_TEST(test_render_cost_probe);
+  return UNITY_END();
+}

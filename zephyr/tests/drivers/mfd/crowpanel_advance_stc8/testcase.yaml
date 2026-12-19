@@ -1,0 +1,15 @@
+# Copyright (c) 2026 Peter Buchegger
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  drivers.mfd.crowpanel_advance_stc8:
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64
+    tags:
+      - drivers
+      - mfd
+      - gpio
+      - led

@@ -1,0 +1,14 @@
+# Copyright (c) 2026 Peter Buchegger
+# SPDX-License-Identifier: Apache-2.0
+
+config MFD_CROWPANEL_ADVANCE_STC8
+	bool "Elecrow CrowPanel Advance board controller"
+	default y
+	depends on DT_HAS_ELECROW_CROWPANEL_ADVANCE_STC8_ENABLED
+	select I2C
+	help
+	  Enable the driver for the STC8H1K28 board controller of the Elecrow
+	  CrowPanel Advance boards, which switches the display backlight, the
+	  buzzer, the speaker amplifier and the touch controller reset.
+	  The recovery sequence drives the recovery-gpios line only if GPIO
+	  is enabled.

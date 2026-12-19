@@ -1,0 +1,27 @@
+# Copyright (c) 2026 Peter Buchegger
+# SPDX-License-Identifier: Apache-2.0
+
+title: Elecrow CrowPanel Advance backlight
+
+description: |
+  Display backlight switched by the board controller of the Elecrow
+  CrowPanel Advance boards, a child of an elecrow,crowpanel-advance-stc8
+  node. It drives a single LED, the first child node.
+
+  The LED API brightness of 1 to 100 % is mapped linearly onto the
+  controller's levels, and 0 switches the backlight off.
+
+compatible: "elecrow,crowpanel-advance-stc8-led"
+
+include: led-controller.yaml
+
+on-bus: crowpanel-advance-stc8
+
+properties:
+  default-brightness:
+    type: int
+    default: 100
+    description: |
+      Brightness in percent set at boot, 0 to 100. The default switches the
+      backlight fully on, so that the display is visible without the
+      application touching it.

@@ -1,0 +1,77 @@
+/*
+ * Copyright (c) 2026 Peter Buchegger
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/pinctrl/esp32s3-pinctrl.h>
+
+&pinctrl {
+	/* UART0 to the CH340K USB-serial converter */
+	uart0_default: uart0_default {
+		group1 {
+			pinmux = <UART0_TX_GPIO43>;
+			output-high;
+		};
+
+		group2 {
+			pinmux = <UART0_RX_GPIO44>;
+			bias-pull-up;
+		};
+	};
+
+	/* Board controller, GT911 touch, RTC and the I2C-OUT connector */
+	i2c0_default: i2c0_default {
+		group1 {
+			pinmux = <I2C0_SDA_GPIO15>,
+				 <I2C0_SCL_GPIO16>;
+			bias-pull-up;
+			drive-open-drain;
+			output-high;
+		};
+	};
+
+	/*
+	 * NS4168 speaker amplifier. GPIO4..6 reach it through the CH486F
+	 * multiplexer, with the DIP switch in the microphone & speaker
+	 * position (factory default).
+	 */
+	i2s0_default: i2s0_default {
+		group1 {
+			pinmux = <I2S0_O_SD_GPIO4>,
+				 <I2S0_O_BCK_GPIO5>,
+				 <I2S0_O_WS_GPIO6>;
+			output-low;
+		};
+	};
+
+	/*
+	 * 16-bit RGB565 panel: DATA0..4 = B0..B4, DATA5..10 = G0..G5,
+	 * DATA11..15 = R0..R4 (the panel's B3..B7, G2..G7 and R3..R7).
+	 */
+	lcd_cam_default: lcd_cam_default {
+		group1 {
+			pinmux = <LCD_CAM_LCD_CLK_GPIO39>,
+				 <LCD_CAM_H_SYNC_LCD_GPIO40>,
+				 <LCD_CAM_V_SYNC_LCD_GPIO41>,
+				 <LCD_CAM_H_ENABLE_LCD_GPIO42>,
+				 <LCD_CAM_DATA_OUT0_GPIO21>,
+				 <LCD_CAM_DATA_OUT1_GPIO47>,
+				 <LCD_CAM_DATA_OUT2_GPIO48>,
+				 <LCD_CAM_DATA_OUT3_GPIO45>,
+				 <LCD_CAM_DATA_OUT4_GPIO38>,
+				 <LCD_CAM_DATA_OUT5_GPIO9>,
+				 <LCD_CAM_DATA_OUT6_GPIO10>,
+				 <LCD_CAM_DATA_OUT7_GPIO11>,
+				 <LCD_CAM_DATA_OUT8_GPIO12>,
+				 <LCD_CAM_DATA_OUT9_GPIO13>,
+				 <LCD_CAM_DATA_OUT10_GPIO14>,
+				 <LCD_CAM_DATA_OUT11_GPIO7>,
+				 <LCD_CAM_DATA_OUT12_GPIO17>,
+				 <LCD_CAM_DATA_OUT13_GPIO18>,
+				 <LCD_CAM_DATA_OUT14_GPIO3>,
+				 <LCD_CAM_DATA_OUT15_GPIO46>;
+			output-enable;
+		};
+	};
+};

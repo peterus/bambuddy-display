@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# West manifest of the Zephyr track (docs/zephyr.md). Workspace layout
+# ("T2", this repository is the manifest repository):
+#
+#   <workspace>/bambuddy-pocket   this repository
+#   <workspace>/zephyr            Zephyr, pinned below
+#   <workspace>/modules/...       only the modules the ESP32-S3 build needs
+#
+#   west init -l bambuddy-pocket/zephyr && west update
+manifest:
+  version: "1.2"
+  self:
+    path: bambuddy-pocket
+  remotes:
+    - name: zephyrproject-rtos
+      url-base: https://github.com/zephyrproject-rtos
+    - name: bblanchon
+      url-base: https://github.com/bblanchon
+  projects:
+    - name: zephyr
+      remote: zephyrproject-rtos
+      revision: 4e66dbffab0d56bca34990519c5d1cdcc98dcf36 # v4.5.1
+      import:
+        name-allowlist:
+          - cmsis_6
+          - hal_espressif
+          - lvgl
+          - mbedtls
+          - mcuboot
+          - tf-psa-crypto
+          - picolibc
+    # Header-only JSON parser of the shared code (src/core/json_parse.cpp),
+    # the same version as platformio.ini.
+    - name: ArduinoJson
+      remote: bblanchon
+      revision: 77771d3c07668e01d8f52acb03910c1110bb373f # v7.4.3
+      path: modules/lib/ArduinoJson

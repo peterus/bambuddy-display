@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Cache PlatformIO
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.platformio
+            ~/.cache/pip
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+          restore-keys: pio-${{ runner.os }}-
+
+      # intelhex: pioarduino (CrowPanel envs) installs esptool 5.x under the
+      # package name the CYD's platform uses too; from a cache holding it,
+      # the CYD build runs esptool 5, which imports intelhex.
+      - name: Install PlatformIO
+        run: pip install "platformio==6.1.19" "intelhex==2.3.0"
+
+      - name: Host unit tests (+ GUI screenshots)
+        run: pio test -e native
+
+      - name: Tool tests (make_ota.py, partition table, power log)
+        run: python3 -m unittest discover -s tools -p "test_*.py"
+
+      - name: Firmware build (ESP32 Cheap Yellow Display, real + demo + debug)
+        run: pio run -e cyd -e cyd_demo -e cyd_debug
+
+      # A separate pio run, packages installed first: the two ESP32
+      # platforms share package names (esptool, Arduino framework), and an env
+      # whose run has to swap one in fails in pioarduino's build script.
+      - name: Firmware build (CrowPanel Advance 7" / 5" display bring-up)
+        run: |
+          pio pkg install -e crowpanel7_bringup
+          pio run -e crowpanel7_bringup -e crowpanel5_bringup
+
+      - name: GUI screenshots (320x240 and 800x480 in each density, from the host tests)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: screens
+          path: docs/screens/
+
+      - name: CYD image passes the OTA tool's checks
+        run: |
+          python3 -c "import sys; sys.path.insert(0, 'tools'); import make_ota; \
+          img = open('.pio/build/cyd/firmware.bin', 'rb').read(); \
+          make_ota.check_image(img, 'cyd'); make_ota.check_embedded_version(img, make_ota.read_version())"

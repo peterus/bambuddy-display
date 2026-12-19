@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: Apache-2.0
+
+sample:
+  name: CrowPanel Advance board controller
+tests:
+  sample.boards.elecrow.crowpanel_advance.board_controller:
+    platform_allow:
+      - crowpanel_advance_5/esp32s3/procpu
+      - crowpanel_advance_7/esp32s3/procpu
+    integration_platforms:
+      - crowpanel_advance_7/esp32s3/procpu
+    tags:
+      - led
+      - buzzer
+      - input
+    harness: console
+    harness_config:
+      type: one_line
+      regex:
+        - "Backlight fade done"
+  sample.boards.elecrow.crowpanel_advance.board_controller.i2c_scan:
+    platform_allow:
+      - crowpanel_advance_5/esp32s3/procpu
+      - crowpanel_advance_7/esp32s3/procpu
+    integration_platforms:
+      - crowpanel_advance_7/esp32s3/procpu
+    tags:
+      - led
+      - buzzer
+      - input
+      - i2c
+    extra_configs:
+      - CONFIG_SAMPLE_I2C_SCAN=y
+      - CONFIG_I2C=y
+    harness: console
+    harness_config:
+      type: one_line
+      regex:
+        - "I2C scan in main"

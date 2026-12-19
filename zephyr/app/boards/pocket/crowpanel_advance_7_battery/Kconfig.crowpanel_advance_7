@@ -1,0 +1,6 @@
+# NOT FOR UPSTREAM: the battery variant runs on the PRO CPU. The base board
+# selects the CPU per qualifier only for its own targets.
+# SPDX-License-Identifier: Apache-2.0
+
+config BOARD_CROWPANEL_ADVANCE_7
+	select SOC_ESP32S3_PROCPU if BOARD_CROWPANEL_ADVANCE_7_ESP32S3_PROCPU_BATTERY

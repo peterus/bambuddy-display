@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  build_only: true
+  tags:
+    - drivers
+    - mfd
+tests:
+  drivers.mfd.build.crowpanel_advance_stc8:
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    extra_configs:
+      - CONFIG_GPIO=n
+  drivers.mfd.build.crowpanel_advance_stc8.gpio:
+    platform_allow:
+      - native_sim
+      - native_sim/native/64

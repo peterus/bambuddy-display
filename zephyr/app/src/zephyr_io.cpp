@@ -1,0 +1,399 @@
+// Touch, buzzer, battery and panel of the Zephyr platform layer
+// (zephyr_platform.h): input subsystem, buzzer, fuel_gauge, display and LED
+// APIs. Devices are found by chosen node / alias only.
+
+#include "zephyr_platform.h"
+#include "perf.h"
+
+#include <string.h>
+
+#include <zephyr/cache.h>
+#include <zephyr/device.h>
+#include <zephyr/devicetree.h>
+#include <zephyr/drivers/buzzer.h>
+#include <zephyr/drivers/display.h>
+#include <zephyr/drivers/fuel_gauge.h>
+#include <zephyr/drivers/led.h>
+#include <zephyr/input/input.h>
+#include <zephyr/kernel.h>
+#include <zephyr/logging/log.h>
+#include <zephyr/sys/atomic.h>
+#include <zephyr/sys/byteorder.h>
+
+LOG_MODULE_REGISTER(pocket_io, LOG_LEVEL_INF);
+
+namespace pocket {
+namespace zp {
+
+namespace {
+
+/// nullptr-safe device_is_ready() (a function, so constant device pointers
+/// do not trigger -Waddress).
+bool isReady(const struct device* dev) { return dev != nullptr && device_is_ready(dev); }
+
+#if DT_NODE_HAS_STATUS_OKAY(DT_CHOSEN(zephyr_display))
+const struct device* const kDisplay = DEVICE_DT_GET(DT_CHOSEN(zephyr_display));
+#else
+const struct device* const kDisplay = nullptr;
+#endif
+
+#if DT_NODE_HAS_STATUS_OKAY(DT_ALIAS(backlight)) && defined(CONFIG_LED)
+const struct led_dt_spec kBacklight = LED_DT_SPEC_GET(DT_ALIAS(backlight));
+constexpr bool kHasBacklight = true;
+#else
+constexpr bool kHasBacklight = false;
+#endif
+
+#if DT_NODE_HAS_STATUS_OKAY(DT_ALIAS(buzzer0)) && defined(CONFIG_BUZZER)
+const struct device* const kBuzzer = DEVICE_DT_GET(DT_ALIAS(buzzer0));
+#else
+const struct device* const kBuzzer = nullptr;
+#endif
+
+#if DT_NODE_HAS_STATUS_OKAY(DT_ALIAS(fuel_gauge0)) && defined(CONFIG_FUEL_GAUGE)
+const struct device* const kFuelGauge = DEVICE_DT_GET(DT_ALIAS(fuel_gauge0));
+#else
+const struct device* const kFuelGauge = nullptr;
+#endif
+
+// Latest pointer state from the input thread: x | y << 16 and the button,
+// plus a "was pressed since the last read" latch so a tap shorter than one
+// loop pass is not lost.
+atomic_t g_touchXY = ATOMIC_INIT(0);
+atomic_t g_touchDown = ATOMIC_INIT(0);
+atomic_t g_touchSeen = ATOMIC_INIT(0);
+// Coordinates of the report being assembled (input thread only).
+uint16_t g_pendingX = 0;
+uint16_t g_pendingY = 0;
+bool g_pendingDown = false;
+
+}  // namespace
+
+// --- Touch -------------------------------------------------------------------
+
+void ZephyrTouch::onEvent(struct input_event* evt, void* /*user*/) {
+  switch (evt->code) {
+    case INPUT_ABS_X:
+      g_pendingX = static_cast<uint16_t>(evt->value);
+      break;
+    case INPUT_ABS_Y:
+      g_pendingY = static_cast<uint16_t>(evt->value);
+      break;
+    case INPUT_BTN_TOUCH:
+      g_pendingDown = evt->value != 0;
+      break;
+    default:
+      break;
+  }
+  if (!evt->sync) return;
+  atomic_set(&g_touchXY, static_cast<atomic_val_t>(g_pendingX | (uint32_t(g_pendingY) << 16)));
+  atomic_set(&g_touchDown, g_pendingDown ? 1 : 0);
+  if (g_pendingDown) atomic_set(&g_touchSeen, 1);
+}
+
+// Every pointer device feeds the one touch state (a board has one panel).
+void touchEvent(struct input_event* evt, void* user) { ZephyrTouch::onEvent(evt, user); }
+INPUT_CALLBACK_DEFINE(NULL, touchEvent, NULL);
+
+void ZephyrTouch::setFlipped(bool flipped) {
+  // Same orientation as the picture: a panel in direct mode cannot rotate.
+  flipped_ = flipped && !(panel_ != nullptr && panel_->direct());
+}
+
+TouchSample ZephyrTouch::read() {
+  TouchSample s;
+  const uint32_t xy = static_cast<uint32_t>(atomic_get(&g_touchXY));
+  const bool seen = atomic_set(&g_touchSeen, 0) != 0;
+  s.pressed = atomic_get(&g_touchDown) != 0 || seen;
+  s.rawX = static_cast<int16_t>(xy & 0xFFFF);
+  s.rawY = static_cast<int16_t>(xy >> 16);
+  int16_t x = CLAMP(s.rawX, 0, width_ - 1);
+  int16_t y = CLAMP(s.rawY, 0, height_ - 1);
+  if (flipped_) {
+    x = static_cast<int16_t>(width_ - 1 - x);
+    y = static_cast<int16_t>(height_ - 1 - y);
+  }
+  s.point.x = x;
+  s.point.y = y;
+  return s;
+}
+
+// --- Buzzer ------------------------------------------------------------------
+
+void ZephyrBuzzer::begin() {
+  ready_ = isReady(kBuzzer);
+#if DT_NODE_HAS_STATUS_OKAY(DT_ALIAS(buzzer0)) && defined(CONFIG_BUZZER)
+  if (!ready_) LOG_WRN("buzzer not ready");
+#endif
+}
+
+void ZephyrBuzzer::set(uint16_t freqHz) {
+#ifdef CONFIG_BUZZER
+  if (!ready_ || freqHz == freq_) return;
+  freq_ = freqHz;
+  // A GPIO (active) buzzer plays its own pitch for any frequency.
+  if (freqHz == 0) {
+    buzzer_stop(kBuzzer);
+  } else {
+    buzzer_tone(kBuzzer, freqHz, BUZZER_DURATION_FOREVER);
+  }
+#else
+  ARG_UNUSED(freqHz);
+#endif
+}
+
+void ZephyrBuzzer::play(BeepPattern p) {
+  if (!ready_) return;
+  seq_.start(p, k_uptime_get_32());
+  update();
+}
+
+void ZephyrBuzzer::update() {
+  if (!seq_.active()) return;
+  set(seq_.update(k_uptime_get_32()));
+  if (!seq_.active()) set(0);
+}
+
+void ZephyrBuzzer::stop() {
+  seq_.stop();
+  set(0);
+}
+
+// --- Battery -----------------------------------------------------------------
+
+BatteryInfo ZephyrBattery::read() {
+  BatteryInfo b;
+#ifdef CONFIG_FUEL_GAUGE
+  if (!isReady(kFuelGauge)) return b;
+  union fuel_gauge_prop_val v;
+  if (fuel_gauge_get_prop(kFuelGauge, FUEL_GAUGE_RELATIVE_STATE_OF_CHARGE_PCT, &v) != 0) return b;
+  b.present = true;
+  b.percent = MIN(v.relative_state_of_charge_pct, 100);
+  if (fuel_gauge_get_prop(kFuelGauge, FUEL_GAUGE_VOLTAGE_UV, &v) == 0) {
+    b.millivolts = static_cast<uint16_t>(v.voltage_uv / 1000);
+  }
+  // Optional on simple gauges (MAX17048 has no current sense).
+  if (fuel_gauge_get_prop(kFuelGauge, FUEL_GAUGE_CURRENT_UA, &v) == 0) {
+    b.currentMa = static_cast<int16_t>(v.current_ua / 1000);
+    b.charging = b.currentMa > 0;
+  }
+  if (fuel_gauge_get_prop(kFuelGauge, FUEL_GAUGE_REMAINING_CAPACITY_UAH, &v) == 0) {
+    b.remainingMah = static_cast<uint16_t>(v.remaining_capacity_uah / 1000);
+  }
+  if (fuel_gauge_get_prop(kFuelGauge, FUEL_GAUGE_FULL_CHARGE_CAPACITY_UAH, &v) == 0) {
+    b.fullMah = static_cast<uint16_t>(v.full_charge_capacity_uah / 1000);
+  }
+#endif
+  return b;
+}
+
+// --- Panel -------------------------------------------------------------------
+
+ZephyrPanel::ZephyrPanel() : dev_(kDisplay) {
+  if (dev_ == nullptr || !device_is_ready(dev_)) {
+    LOG_ERR("no display");
+    dev_ = nullptr;
+    return;
+  }
+  struct display_capabilities caps;
+  display_get_capabilities(dev_, &caps);
+  width_ = caps.x_resolution;
+  height_ = caps.y_resolution;
+  if (caps.current_pixel_format != PIXEL_FORMAT_RGB_565 &&
+      display_set_pixel_format(dev_, PIXEL_FORMAT_RGB_565) != 0) {
+    swapBytes_ = caps.current_pixel_format == PIXEL_FORMAT_RGB_565X;
+    if (!swapBytes_) LOG_ERR("display has no RGB565 mode");
+  }
+}
+
+void ZephyrPanel::wake() {
+  if (dev_ != nullptr) display_blanking_off(dev_);
+}
+
+void ZephyrPanel::sleep() {
+  setBacklight(false);
+  if (dev_ != nullptr) display_blanking_on(dev_);
+}
+
+void ZephyrPanel::setBacklight(bool on) {
+  backlightOn_ = on;
+  applyBacklight();
+}
+
+void ZephyrPanel::setBrightness(uint8_t percent) {
+  brightness_ = CLAMP(percent, 1, 100);
+  applyBacklight();
+}
+
+void ZephyrPanel::applyBacklight() {
+#if DT_NODE_HAS_STATUS_OKAY(DT_ALIAS(backlight)) && defined(CONFIG_LED)
+  if (!led_is_ready_dt(&kBacklight)) return;
+  if (backlightOn_) {
+    led_set_brightness_dt(&kBacklight, brightness_);
+  } else {
+    led_off_dt(&kBacklight);
+  }
+#endif
+  ARG_UNUSED(kHasBacklight);
+}
+
+void ZephyrPanel::setFlipped(bool flipped) {
+  if (direct_ && flipped) {
+    // The setting is hidden in direct mode (GuiCaps::flip); a stored one
+    // from a band-path build is ignored, by the touch as well.
+    LOG_WRN("180-degree flip needs CONFIG_POCKET_PANEL_DIRECT=n, ignored");
+    return;
+  }
+  flipped_ = flipped;
+}
+
+namespace {
+/// present(): attempts of a write the driver refused (each waits up to its
+/// flip timeout, 200 ms for the RGB driver), then of re-synchronising.
+constexpr int kPresentTries = 5;
+}  // namespace
+
+bool ZephyrPanel::writeFrame(void* fb) {
+  struct display_buffer_descriptor desc = {};
+  desc.buf_size = static_cast<uint32_t>(width_) * static_cast<uint32_t>(height_) * sizeof(ui::Color);
+  desc.width = static_cast<uint16_t>(width_);
+  desc.height = static_cast<uint16_t>(height_);
+  desc.pitch = static_cast<uint16_t>(width_);
+  desc.frame_incomplete = false;
+  return display_write(dev_, 0, 0, &desc, fb) == 0;
+}
+
+bool ZephyrPanel::waitHidden(void* fb) {
+  // A one-row write of the back buffer onto itself copies nothing and
+  // marks no frame complete, but waits until the panel has switched away
+  // from it (the RGB driver blocks such a write while the back buffer is
+  // still on screen).
+  struct display_buffer_descriptor desc = {};
+  desc.buf_size = static_cast<uint32_t>(width_) * sizeof(ui::Color);
+  desc.width = static_cast<uint16_t>(width_);
+  desc.height = 1;
+  desc.pitch = static_cast<uint16_t>(width_);
+  desc.frame_incomplete = true;
+  return display_write(dev_, 0, 0, &desc, fb) == 0;
+}
+
+bool ZephyrPanel::directCapable() {
+  if (probed_) return direct_;
+  probed_ = true;
+#ifdef CONFIG_POCKET_PANEL_DIRECT
+  if (dev_ == nullptr || swapBytes_) return false;
+  void* const a = display_get_framebuffer(dev_);
+  if (a == nullptr) return false;
+  // Present `a`, then `b`: a driver that alternates between exactly two
+  // buffers hands out `a` again (a third buffer, or one only, breaks LVGL's
+  // two-buffer alternation). No copies: each write is of the back buffer
+  // itself. LVGL's first frame then goes into `a`, in step with the driver.
+  if (!writeFrame(a)) return false;
+  void* const b = display_get_framebuffer(dev_);
+  if (b == nullptr || b == a) {
+    LOG_INF("display has a single frame buffer, LVGL renders bands");
+    return false;
+  }
+  if (!writeFrame(b)) return false;
+  if (display_get_framebuffer(dev_) != a) {
+    LOG_WRN("display does not alternate two frame buffers, LVGL renders bands");
+    return false;
+  }
+  fb_[0] = a;
+  fb_[1] = b;
+  direct_ = true;
+  presented_ = true;
+  flipped_ = false;
+  LOG_INF("LVGL renders into the display's frame buffers");
+#endif
+  return direct_;
+}
+
+bool ZephyrPanel::frameBuffers(void*& first, void*& second) {
+  if (!directCapable()) return false;
+  first = fb_[0];
+  second = fb_[1];
+  return true;
+}
+
+void ZephyrPanel::present(void* frameBuffer) {
+  if (!direct_) return;
+  void* const next = frameBuffer == fb_[0] ? fb_[1] : fb_[0];
+  if (frameBuffer != display_get_framebuffer(dev_)) {
+    // Out of step with the driver: this write copies; re-synced below.
+    LOG_WRN("frame buffer %p is not the display's back buffer", frameBuffer);
+  }
+  int tries = 0;
+  while (!writeFrame(frameBuffer)) {
+    if (++tries >= kPresentTries) {
+      LOG_ERR("present failed %d times", tries);
+      break;
+    }
+  }
+  presented_ = true;
+  // LVGL draws the next frame into `next`: that must be the driver's back
+  // buffer. After a refused or copying write it is not; one more no-copy
+  // present of the driver's back buffer (which holds this frame) swaps the
+  // alternation back into step.
+  for (int i = 0; i < kPresentTries && display_get_framebuffer(dev_) != next; ++i) {
+    LOG_WRN("re-synchronising the frame buffers");
+    (void)writeFrame(display_get_framebuffer(dev_));
+  }
+}
+
+void ZephyrPanel::prepareFrame() {
+  if (!direct_ || !presented_) return;
+  // The buffer LVGL draws into next may still be on screen until the panel
+  // picks up the frame just presented.
+  const uint32_t t0 = perf::cycles();
+  const bool hidden = waitHidden(display_get_framebuffer(dev_));
+  perf::addVsyncWait(perf::cycles() - t0);
+  if (hidden) {
+    presented_ = false;
+  } else {
+    LOG_WRN("panel did not switch frame buffers in time");
+  }
+}
+
+void ZephyrPanel::push(int x, int y, int w, int h, ui::Color* pixels) {
+  if (dev_ == nullptr || w <= 0 || h <= 0) return;
+  if (direct_) {
+    // Drawn outside LVGL (the camera image): into both frame buffers, so it
+    // is on screen now and stays there when the buffers swap.
+    if (x < 0 || y < 0 || x + w > width_ || y + h > height_) return;
+    for (void* fb : fb_) {
+      auto* dst = static_cast<ui::Color*>(fb) + static_cast<size_t>(y) * width_ + x;
+      for (int row = 0; row < h; ++row) {
+        memcpy(dst + static_cast<size_t>(row) * width_, pixels + static_cast<size_t>(row) * w,
+               static_cast<size_t>(w) * sizeof(ui::Color));
+      }
+      // A DMA refill of the panel reads PSRAM past the data cache.
+      (void)sys_cache_data_flush_range(dst, static_cast<size_t>(h) * width_ * sizeof(ui::Color));
+    }
+    return;
+  }
+  const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h);
+  if (flipped_) {
+    // 180 degrees: the rectangle moves to the opposite corner and its
+    // pixels run backwards.
+    for (size_t i = 0, j = n - 1; i < j; ++i, --j) {
+      const ui::Color t = pixels[i];
+      pixels[i] = pixels[j];
+      pixels[j] = t;
+    }
+    x = width_ - x - w;
+    y = height_ - y - h;
+  }
+  if (swapBytes_) {
+    for (size_t i = 0; i < n; ++i) pixels[i] = BSWAP_16(pixels[i]);
+  }
+  struct display_buffer_descriptor desc = {};
+  desc.buf_size = static_cast<uint32_t>(n * sizeof(ui::Color));
+  desc.width = static_cast<uint16_t>(w);
+  desc.height = static_cast<uint16_t>(h);
+  desc.pitch = static_cast<uint16_t>(w);
+  display_write(dev_, static_cast<uint16_t>(x), static_cast<uint16_t>(y), &desc, pixels);
+}
+
+}  // namespace zp
+}  // namespace pocket

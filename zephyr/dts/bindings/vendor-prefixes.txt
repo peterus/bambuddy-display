@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Vendor prefixes of this module, merged with the Zephyr registry
+# (zephyr/dts/bindings/vendor-prefixes.txt) by the devicetree tooling of
+# every dts_root. Upstreaming moves these lines into that file, keeping its
+# alphabetical order.
+#
+# <vendor-prefix>\t<Full name of vendor>
+
+elecrow	Shenzhen Elecrow Technology Co., Ltd.

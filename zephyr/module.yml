@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Out-of-tree Zephyr module: board, driver and binding directories are laid
+# out like the zephyr tree, so upstreaming them means moving directories.
+# The application (zephyr/app) is not part of the module.
+name: bambuddy-pocket
+build:
+  cmake: zephyr
+  kconfig: zephyr/Kconfig
+  settings:
+    board_root: zephyr
+    dts_root: zephyr

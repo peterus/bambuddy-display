@@ -1,0 +1,43 @@
+Bambuddy Pocket
+Copyright (C) 2026 Peter Buchegger
+Licensed under the GNU Affero General Public License v3.0 (see LICENSE).
+
+This project includes third-party material:
+
+1. Noto Sans (glyph bitmaps in src/ui/fonts/*.c)
+   Copyright 2022 The Noto Project Authors
+   (https://github.com/notofonts/latin-greek-cyrillic)
+   Licensed under the SIL Open Font License, Version 1.1; the full licence
+   text is in LICENSES/OFL-1.1.txt. The bitmaps are rasterised from
+   NotoSans-Regular/SemiBold/Bold.ttf with lv_font_conv by
+   tools/gen_lv_fonts.sh; no font software is redistributed and the
+   project does not use the name "Noto" for a font of its own.
+
+2. Font Awesome 5 Free, Solid icons (glyph subset merged into the fonts in
+   src/ui/fonts/*.c)
+   Copyright (c) Fonticons, Inc. (https://fontawesome.com)
+   Font licensed under the SIL Open Font License, Version 1.1
+   (LICENSES/OFL-1.1.txt). Only the icons the GUI uses (src/ui/icons.h)
+   are rasterised, from the copy shipped with LVGL, by
+   tools/gen_lv_fonts.sh; no font software is redistributed.
+
+3. LVGL v9.2.2 (graphics library, PlatformIO dependency; linked into the
+   firmware)
+   Copyright (c) 2021 LVGL Kft
+   (https://github.com/lvgl/lvgl)
+   Licensed under the MIT licence.
+
+4. stb_image_write v1.19 (test/helpers/stb_image_write.h, host tests only;
+   writes the docs/screens/ screenshots)
+   Sean Barrett, public domain (Unlicense) or MIT, at your choice.
+   (https://github.com/nothings/stb)
+
+5. TJpgDec R0.03 (src/third_party/tjpgd/; decodes the camera snapshots)
+   Copyright (C) 2021, ChaN, all right reserved.
+   (http://elm-chan.org/fsw/tjpgd/)
+   The TJpgDec module is a free software and there is NO WARRANTY. No
+   restriction on use. You can use, modify and redistribute it for
+   personal, non-profit or commercial products UNDER YOUR RESPONSIBILITY.
+   Redistributions of source code must retain the above copyright notice.
+   tjpgd.c and tjpgd.h are unmodified; tjpgdcnf.h holds this project's
+   configuration (changes listed at its top).

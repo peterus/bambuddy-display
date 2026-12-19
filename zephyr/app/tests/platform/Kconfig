@@ -1,0 +1,8 @@
+# The application's options the platform layer reads.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+config POCKET_PANEL_DIRECT
+	bool "ZephyrPanel direct mode"
+	default y
+
+source "Kconfig.zephyr"

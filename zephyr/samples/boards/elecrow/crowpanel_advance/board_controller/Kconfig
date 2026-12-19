@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+
+config SAMPLE_I2C_SCAN
+	bool "Scan the I2C bus at boot"
+	help
+	  Logs every address that acknowledges on the board's I2C bus: once
+	  early in the boot, before the board controller and touch drivers
+	  start (shows whether the board controller is up yet), and once from
+	  main(). A bring-up aid.
+
+config SAMPLE_I2C_SCAN_INIT_PRIORITY
+	int "Init priority of the early I2C scan"
+	default 60
+	depends on SAMPLE_I2C_SCAN
+	help
+	  POST_KERNEL priority of the early scan: after the I2C controller
+	  (I2C_INIT_PRIORITY), before the board controller (MFD_INIT_PRIORITY).
+
+source "Kconfig.zephyr"

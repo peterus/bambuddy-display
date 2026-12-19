@@ -1,0 +1,42 @@
+/*
+ * A test partition for ZephyrNorFlash in the flash simulator (the
+ * scratch area, unused without MCUboot), a recording display for
+ * ZephyrPanel and a GPIO buzzer on the emulated GPIO port for ZephyrBuzzer.
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+&flash0 {
+	partitions {
+		/delete-node/ partition@de000;
+
+		test_partition: partition@de000 {
+			compatible = "zephyr,mapped-partition";
+			label = "test";
+			reg = <0x000de000 0x00004000>;
+		};
+	};
+};
+
+/ {
+	chosen {
+		zephyr,display = &test_display;
+	};
+
+	aliases {
+		buzzer0 = &test_buzzer;
+	};
+
+	test_display: test-display {
+		compatible = "vnd,pocket-test-display";
+		/* Like the ESP32-S3 RGB driver: ZephyrPanel direct mode */
+		frame-buffers;
+		width = <800>;
+		height = <480>;
+	};
+
+	test_buzzer: test-buzzer {
+		compatible = "gpio-buzzer";
+		gpios = <&gpio0 3 GPIO_ACTIVE_HIGH>;
+	};
+};

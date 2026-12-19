@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  build_only: true
+  tags:
+    - drivers
+    - gpio
+tests:
+  drivers.gpio.build.crowpanel_advance_stc8:
+    min_ram: 32
+    platform_allow:
+      - native_sim
+      - native_sim/native/64

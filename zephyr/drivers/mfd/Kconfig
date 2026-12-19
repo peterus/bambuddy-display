@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Out-of-tree stand-in for zephyr/drivers/mfd/Kconfig: upstream, the
+# Kconfig.* files below are sourced inside its "if MFD" block.
+
+if MFD
+
+rsource "Kconfig.crowpanel_advance_stc8"
+
+endif # MFD

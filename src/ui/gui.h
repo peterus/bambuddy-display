@@ -1,0 +1,243 @@
+#pragma once
+// Gui — the touch GUI on LVGL 9 (docs/superpowers/specs/2026-12-17-touch-gui-design.md).
+//
+// Screens:
+//   main        navigation rail (left) + status bar + five pages in a tab
+//               view whose content swipes left/right: Übersicht, Drucker,
+//               Warteschlange, Heute, Einstellungen
+//   sub page    a settings group (Anzeige, …), built when opened and deleted
+//               on "zurück" (or a swipe to the right)
+//   connection  step list Wi-Fi → Server → API key → data
+//   camera      the snapshot, streamed onto the panel by the view; tap closes
+//   calibration four crosshairs
+// Overlays on LVGL's top layer: the alert modal, confirmation dialogs, the
+// time picker.
+//
+// The Gui never talks to the app: user requests are queued as Actions that
+// the view (app/lvgl_view.h) hands to the app. Data comes in as UiData;
+// pages are rebuilt when it changes (deferred while a finger is down, so a
+// refresh never pulls a list from under the finger), keeping their scroll
+// position. Only one Gui exists at a time (LVGL is a singleton).
+
+#include <lvgl.h>
+#include <stdint.h>
+
+#include "core/settings.h"
+#include "platform/touch.h"
+#include "ui/panel.h"
+#include "ui/theme.h"
+#include "ui/ui_state.h"
+
+namespace pocket {
+namespace ui {
+
+/// What the user asked for (mapped onto the app's ViewAction by the view).
+enum class Action : uint8_t {
+  None = 0,
+  Refresh,         ///< poll now
+  Retry,           ///< poll now, showing each connection step
+  Camera,          ///< fetch the snapshot of cameraPrinterId()
+  EditSetting,     ///< see settingEdit()
+  FactoryReset,
+  OtaCheck,
+  OtaInstall,
+  Acknowledge,     ///< all alerts
+  SaveCalibration, ///< see calibration()
+};
+
+/// Hardware the settings pages offer controls for.
+struct GuiCaps {
+  bool lightSensor = false;       ///< "Automatisch" brightness
+  bool touchCalibration = false;  ///< "Touch kalibrieren" (resistive panel)
+  bool motion = false;            ///< motion wake (accelerometer)
+  bool flip = true;               ///< "Display drehen" (the panel can rotate by 180°)
+  /// The panel's own density (the setting's "Auto"); "Anzeigegröße" is
+  /// offered on wide panels only.
+  UiDensity density = kBoardDensity;
+};
+
+class Gui {
+ public:
+  Gui(lv_display_t* display, const Metrics& m, const GuiCaps& caps);
+  ~Gui();
+  Gui(const Gui&) = delete;
+  Gui& operator=(const Gui&) = delete;
+
+  /// New data: the pages follow (now, or once the finger lifts).
+  void update(const UiData& d);
+  /// Connection screen with the steps of `d.connection`. While a step has
+  /// failed it stays up until the user leaves it ("Weiter") or a retry
+  /// succeeds.
+  void showConnection(const UiData& d);
+  /// Back to the main screen (data arrived).
+  void showMain();
+  bool connectionShown() const;
+  /// Alert modal for the newest unacknowledged alert (no-op without one).
+  void showAlerts(const UiData& d);
+  bool alertShown() const { return alertModal_ != nullptr; }
+  /// Firmware update state changed.
+  void showOta(const UiData& d);
+
+  /// Camera: the screen the snapshot is drawn into (call before the
+  /// decode), the outcome, and close (tap, timeout).
+  bool cameraShown() const { return cameraScreen_ != nullptr; }
+  int32_t cameraPrinterId() const { return cameraPrinterId_; }
+  /// Screen rectangle the image may fill.
+  Rect cameraViewport() const;
+  void showCameraResult(const CameraInfo& info);
+  void closeCamera();
+
+  /// Every loop pass: deferred rebuilds, the minute clock.
+  void tick(const UiData& d);
+  /// The finger is down (rebuilds wait).
+  void setPointerDown(bool down) { pointerDown_ = down; }
+  /// Raw touch samples, for the calibration page.
+  void touchSample(const TouchSample& s);
+  bool calibrating() const { return calibScreen_ != nullptr; }
+
+  /// Next queued request, or Action::None.
+  Action takeAction();
+  SettingEdit settingEdit() const { return edit_; }
+  const TouchCalibration& calibration() const { return calibration_; }
+
+  NavState nav() const { return nav_; }
+  /// Shows `nav` (tab and printer) without animation.
+  void setNav(const NavState& nav);
+  /// Rotation changed: everything is redrawn.
+  void invalidateAll();
+
+  // --- Internals shared by the gui_*.cpp files ---------------------------------
+  // (public for the LVGL event callbacks, not part of the API)
+
+  struct SettingBinding {
+    lv_obj_t* obj = nullptr;
+    SettingId id = SettingId::Count;
+  };
+  enum class SubPage : uint8_t { None, Display, Alerts, Quiet, Refresh, Log, Update, Info };
+
+  static Gui* instance() { return instance_; }
+  void push(Action a);
+  void editSetting(SettingId id, int32_t value);
+  void selectTab(Tab t, bool anim);
+  void openPrinter(uint8_t index);
+  void openSubPage(SubPage p);
+  void closeSubPage();
+  void openCamera();
+  void openCalibration();
+  void closeCalibration(bool saved);
+  void openTimePicker(SettingId id);
+  void pickerDone();
+  void openConfirmReset();
+  void closeModal();
+  void acknowledge();
+  void continueFromConnection();
+  void onTabChanged(uint32_t index);
+
+  const Metrics& m() const { return m_; }
+  lv_obj_t* mainScreen() const { return main_; }
+  const UiData& data() const { return data_; }
+  const Settings& settings() const;
+  const GuiCaps& caps() const { return caps_; }
+  SubPage subPage() const { return subPage_; }
+
+ private:
+  void buildMain();
+  void buildRail(lv_obj_t* parent);
+  void buildStatusBar(lv_obj_t* parent);
+  void updateChrome();
+  /// Rebuilds the stale pages that are visible or a swipe away, the active
+  /// one first. With `all` false, wide panels (slow to build, 800x480)
+  /// rebuild the active page and at most one more, and keep every page
+  /// built: the rest follows from tick(), one page per pass.
+  void refreshVisible(bool all = true);
+  void rebuildPage(Tab t);
+  void markStale(Tab t);
+  bool visible(Tab t) const;
+  /// refreshVisible() now: a hidden main screen comes back.
+  void catchUp();
+  /// refreshVisible() from LVGL's next timer pass (outside any event).
+  void requestRefresh();
+  static void asyncRefresh(void* self);
+  void buildOverview(lv_obj_t* page);
+  void buildPrinter(lv_obj_t* page);
+  void buildQueue(lv_obj_t* page);
+  void buildToday(lv_obj_t* page);
+  void buildSettings(lv_obj_t* page);
+  void buildSubPageContent();
+  void syncSettingWidgets();
+  /// What a control of `id` shows (Anzeigegröße: Auto as the board's size).
+  int32_t shownValue(SettingId id) const;
+  void buildConnection(const UiData& d);
+  void loadScreen(lv_obj_t* scr);
+  lv_obj_t* activeBaseScreen() const;
+
+  static Gui* instance_;
+
+  lv_display_t* display_;
+  Metrics m_;
+  GuiCaps caps_;
+  UiData data_;
+  NavState nav_;
+
+  lv_obj_t* main_ = nullptr;
+  lv_obj_t* tabview_ = nullptr;
+  lv_obj_t* pages_[static_cast<size_t>(Tab::Count)] = {};
+  lv_obj_t* railButtons_[static_cast<size_t>(Tab::Count)] = {};
+  lv_obj_t* railClock_ = nullptr;
+  lv_obj_t* statusTitle_ = nullptr;
+  lv_obj_t* statusFresh_ = nullptr;
+  lv_obj_t* statusBell_ = nullptr;
+  lv_obj_t* statusBellCount_ = nullptr;
+
+  lv_obj_t* subScreen_ = nullptr;
+  lv_obj_t* subContent_ = nullptr;
+  SubPage subPage_ = SubPage::None;
+  SettingBinding bindings_[16];
+  uint8_t bindingCount_ = 0;
+
+  lv_obj_t* connScreen_ = nullptr;
+  bool connStay_ = false;  ///< a step failed: stays until "Weiter" / success
+
+  lv_obj_t* cameraScreen_ = nullptr;
+  lv_obj_t* cameraLabel_ = nullptr;
+  int32_t cameraPrinterId_ = 0;
+
+  lv_obj_t* calibScreen_ = nullptr;
+  lv_obj_t* calibCross_ = nullptr;
+  lv_obj_t* calibLabel_ = nullptr;
+  uint8_t calibIndex_ = 0;
+  int16_t calibRawX_[4] = {};
+  int16_t calibRawY_[4] = {};
+  bool calibDown_ = false;
+  TouchSample calibLast_;
+  TouchCalibration calibration_;
+
+  lv_obj_t* modal_ = nullptr;       ///< dialog on the top layer
+  lv_obj_t* alertModal_ = nullptr;  ///< alert modal on the top layer
+  int32_t alertPrinterId_ = -1;     ///< printer of the alert shown
+  int64_t alertShownEpoch_ = 0;     ///< identity of the alert shown
+  AlertKind alertShownKind_ = AlertKind::PrintFailed;
+  size_t alertShownCount_ = 0;      ///< unacknowledged alerts when shown
+  lv_obj_t* pickerRoller_ = nullptr;
+  SettingId pickerId_ = SettingId::Count;
+
+  static constexpr uint8_t kAllTabs = (1u << static_cast<uint8_t>(Tab::Count)) - 1;
+  uint8_t stale_ = 0;           ///< bit per Tab: built from older data
+  bool subStale_ = false;       ///< the open sub page has older data
+  bool subCalibrated_ = false;  ///< touchCalibrated when the sub page was built
+  bool dirty_ = false;          ///< a refresh waits for the finger to lift
+  bool asyncPending_ = false;   ///< requestRefresh() queued
+  bool pointerDown_ = false;
+  int64_t chromeMinute_ = -1;   ///< minute the clock / freshness were drawn
+
+  struct Pending {
+    Action action = Action::None;
+    SettingEdit edit;
+  };
+  Pending queue_[6] = {};
+  uint8_t queued_ = 0;
+  SettingEdit edit_;  ///< edit of the action taken last
+};
+
+}  // namespace ui
+}  // namespace pocket

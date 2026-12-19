@@ -1,0 +1,14 @@
+# Copyright (c) 2026 Peter Buchegger
+# SPDX-License-Identifier: Apache-2.0
+
+boards:
+  - name: crowpanel_advance_5
+    full_name: CrowPanel Advance 5.0-HMI
+    vendor: elecrow
+    socs:
+      - name: esp32s3
+  - name: crowpanel_advance_7
+    full_name: CrowPanel Advance 7.0-HMI
+    vendor: elecrow
+    socs:
+      - name: esp32s3

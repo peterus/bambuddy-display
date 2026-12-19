@@ -1,0 +1,44 @@
+/*
+ * Copyright (c) 2026 Peter Buchegger
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Application overlay for testing driver builds. Upstream, these nodes go
+ * into the app.overlay of the matching zephyr/tests/drivers/build_all test.
+ *
+ * Names in this file should be chosen in a way that won't conflict
+ * with real-world devicetree nodes, to allow these tests to run on
+ * (and be extended to test) real hardware.
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/ {
+	test {
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		test_gpio: gpio@deadbeef {
+			compatible = "vnd,gpio";
+			gpio-controller;
+			reg = <0xdeadbeef 0x1000>;
+			#gpio-cells = <0x2>;
+			status = "okay";
+		};
+
+		test_i2c: i2c@11112222 {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			compatible = "vnd,i2c";
+			reg = <0x11112222 0x1000>;
+			status = "okay";
+			clock-frequency = <100000>;
+
+			test_i2c_crowpanel_advance_stc8: board-controller@30 {
+				compatible = "elecrow,crowpanel-advance-stc8";
+				reg = <0x30>;
+				recovery-gpios = <&test_gpio 1 GPIO_ACTIVE_LOW>;
+			};
+		};
+	};
+};

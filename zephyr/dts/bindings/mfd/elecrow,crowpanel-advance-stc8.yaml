@@ -1,0 +1,76 @@
+# Copyright (c) 2026 Peter Buchegger
+# SPDX-License-Identifier: Apache-2.0
+
+title: Elecrow CrowPanel Advance board controller
+
+description: |
+  STC8H1K28 microcontroller on the Elecrow CrowPanel Advance boards (7.0"
+  from hardware version 1.3, 5.0" from version 1.2) that switches the display
+  backlight, the buzzer, the speaker amplifier and the reset of the touch
+  controller. The vendor firmware takes single-byte commands written over
+  I2C, without a register address, and cannot be read back.
+
+  Its functions are child nodes: an elecrow,crowpanel-advance-stc8-led for
+  the backlight and an elecrow,crowpanel-advance-stc8-gpio for the buzzer,
+  the speaker amplifier and the touch reset.
+
+  The controller starts later than the SoC after power-up: the driver probes
+  it until startup-timeout-ms after boot. If it still does not answer, the
+  driver runs the vendor's recovery sequence: it asks for a touch controller reset, drives
+  recovery-gpios active for 120 ms, releases it and waits 100 ms before it
+  tries again.
+
+compatible: "elecrow,crowpanel-advance-stc8"
+
+include: i2c-device.yaml
+
+bus: crowpanel-advance-stc8
+
+properties:
+  reg:
+    required: true
+
+  startup-timeout-ms:
+    type: int
+    default: 300
+    description: |
+      Time after boot within which the controller is expected to answer.
+      Until then a missing answer is retried every 10 ms without the
+      recovery sequence. Measured on a 7.0" V1.5 board: the controller
+      answers 45 to 55 ms after boot (uptime), so the default leaves about
+      six times that as margin.
+
+  recovery-gpios:
+    type: phandle-array
+    description: |
+      Line driven active for 120 ms in the recovery sequence, then released
+      to an input. On the CrowPanel Advance boards it is the GT911
+      interrupt line (GPIO1), active low.
+
+examples:
+  - |
+    #include <zephyr/dt-bindings/gpio/gpio.h>
+
+    &i2c0 {
+      board_ctrl: board-controller@30 {
+        compatible = "elecrow,crowpanel-advance-stc8";
+        reg = <0x30>;
+        recovery-gpios = <&gpio0 1 GPIO_ACTIVE_LOW>;
+
+        board_ctrl_gpio: gpio {
+          compatible = "elecrow,crowpanel-advance-stc8-gpio";
+          gpio-controller;
+          #gpio-cells = <2>;
+          ngpios = <3>;
+          gpio-line-names = "buzzer", "speaker-enable", "touch-reset";
+        };
+
+        backlight_ctrl: leds {
+          compatible = "elecrow,crowpanel-advance-stc8-led";
+
+          backlight: backlight {
+            label = "Display backlight";
+          };
+        };
+      };
+    };

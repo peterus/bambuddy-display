@@ -1,0 +1,40 @@
+#pragma once
+// LogView — IView that writes one-line summaries to a text sink (the serial
+// port), next to the GUI through TeeView (config::kSerialLogView). Handy for
+// debugging over USB; it has no input.
+
+#include <stdint.h>
+
+#include "app/view.h"
+#include "core/time_util.h"
+
+namespace pocket {
+
+class LogView : public IView {
+ public:
+  using Sink = void (*)(const char* line);
+  using DisplayPower = void (*)(bool on);
+
+  /// `display` (optional) switches the backlight; LogView never draws.
+  explicit LogView(Sink sink, DisplayPower display = nullptr, const TimeZone& tz = TimeZone{})
+      : sink_(sink), display_(display), tz_(tz) {}
+
+  void setDisplayOn(bool on) override;
+  void showConnection(const ViewModel& m) override;
+  void showData(const ViewModel& m) override;
+  void showAlerts(const ViewModel& m) override;
+  void showCamera(const FetchResult& result, const ViewModel& m) override;
+  void showOta(const ViewModel& m) override;
+  uint8_t page() const override { return page_; }
+  void restorePage(uint8_t page) override { page_ = page; }
+
+ private:
+  void emit(const char* line);
+
+  Sink sink_;
+  DisplayPower display_;
+  TimeZone tz_;
+  uint8_t page_ = 0;
+};
+
+}  // namespace pocket

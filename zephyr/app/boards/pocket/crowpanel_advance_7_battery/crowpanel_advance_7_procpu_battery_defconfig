@@ -1,0 +1,10 @@
+# NOT FOR UPSTREAM: the base board's PRO CPU defconfig plus the fuel gauge
+# driver class.
+# SPDX-License-Identifier: Apache-2.0
+
+CONFIG_CONSOLE=y
+CONFIG_SERIAL=y
+CONFIG_UART_CONSOLE=y
+CONFIG_GPIO=y
+CONFIG_CLOCK_CONTROL=y
+CONFIG_FUEL_GAUGE=y

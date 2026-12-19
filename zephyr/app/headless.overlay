@@ -1,0 +1,21 @@
+/*
+ * native_sim without a window: an 800x480 dummy display.
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+/ {
+	chosen {
+		zephyr,display = &dummy_dc;
+	};
+
+	dummy_dc: dummy_dc {
+		compatible = "zephyr,dummy-dc";
+		height = <480>;
+		width = <800>;
+	};
+};
+
+&input_sdl_touch {
+	status = "disabled";
+};

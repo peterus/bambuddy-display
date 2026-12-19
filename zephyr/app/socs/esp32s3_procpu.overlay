@@ -1,0 +1,37 @@
+/*
+ * Every ESP32-S3 board: the app's state store (chosen zephyr,state-store)
+ * in RTC slow memory, which survives deep sleep and a software or watchdog
+ * reset. Same pattern as Zephyr's tests/drivers/retained_mem for the
+ * ESP32-S3: 7 KB of the 8 KB are carved out of rtc_slow_ram (PersistentState
+ * + header is 6.6 KB; the linker's RTC slow data uses a few bytes).
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+/ {
+	chosen {
+		zephyr,state-store = &state_store;
+	};
+
+	memory@50000400 {
+		compatible = "zephyr,memory-region", "mmio-sram";
+		reg = <0x50000400 0x1c00>;
+		ranges = <0x0 0x50000400 0x1c00>;
+		zephyr,memory-region = "RTC_SLOW_RAM_RETAINED_MEM";
+		status = "okay";
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		state_store: retainedmem {
+			compatible = "zephyr,retained-ram";
+			status = "okay";
+			ranges;
+			#address-cells = <1>;
+			#size-cells = <1>;
+		};
+	};
+};
+
+&rtc_slow_ram {
+	reg = <0x50000000 0x400>;
+};

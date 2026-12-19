@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+common:
+  platform_allow:
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim/native/64
+  tags:
+    - pocket
+tests:
+  pocket.platform: {}
+  # The display only takes big-endian RGB565: ZephyrPanel swaps the bytes.
+  pocket.platform.rgb565x:
+    extra_args:
+      - EXTRA_DTC_OVERLAY_FILE=rgb565x.overlay

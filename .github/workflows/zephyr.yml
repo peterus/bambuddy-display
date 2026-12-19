@@ -1,0 +1,89 @@
+name: Zephyr
+
+# The Zephyr track (docs/zephyr.md): west workspace from zephyr/west.yml,
+# twister on native_sim (platform tests + demo run), ESP32-S3 builds of the
+# CrowPanel boards, the driver build_all tests and the application.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zephyr-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  zephyr:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: bambuddy-pocket
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      # west init -l bambuddy-pocket --mf zephyr/west.yml, west update, Python
+      # requirements and the Zephyr SDK (cached) with the ESP32-S3 toolchain.
+      - uses: zephyrproject-rtos/action-zephyr-setup@0730177bc65c3964b56af3574230381f6a783a40 # main 2026-12-18
+        with:
+          app-path: bambuddy-pocket
+          manifest-file-name: zephyr/west.yml
+          toolchains: xtensa-espressif_esp32s3_zephyr-elf
+          ccache-cache-key: bambuddy-pocket
+
+      - name: Espressif binary blobs (Wi-Fi, PHY)
+        run: west blobs fetch hal_espressif
+
+      # 64-bit native_sim only: the runner has no 32-bit multilib. Runs the
+      # app's tests and the STC8 driver tests; builds the driver build_all
+      # tests (build_only in their yaml, incl. the CONFIG_GPIO=n variant).
+      - name: native_sim — platform tests, demo app, driver tests
+        run: >
+          west twister -T bambuddy-pocket/zephyr/app -T bambuddy-pocket/zephyr/tests
+          -p native_sim/native/64 -O twister-native --inline-logs
+
+      # ESP32-S3 builds of the display build_all test and the board samples.
+      - name: Driver build_all tests, board samples (build only)
+        run: >
+          west twister --build-only
+          -T bambuddy-pocket/zephyr/tests -T bambuddy-pocket/zephyr/samples
+          -p esp32s3_devkitc/esp32s3/procpu
+          -p crowpanel_advance_7/esp32s3/procpu -p crowpanel_advance_5/esp32s3/procpu
+          -O twister-build --inline-logs
+
+      # Plain boards (mains, no fuel gauge) and the project's battery
+      # variants (zephyr/app/boards/pocket, MAX17048 on I2C-OUT).
+      - name: ESP32-S3 — application (CrowPanel Advance 7"/5", plain and battery)
+        run: |
+          for target in crowpanel_advance_7/esp32s3/procpu crowpanel_advance_5/esp32s3/procpu \
+                        crowpanel_advance_7/esp32s3/procpu/battery crowpanel_advance_5/esp32s3/procpu/battery; do
+            west build -p -b $target bambuddy-pocket/zephyr/app -d build-${target//\//_}
+          done
+
+      # A variant must inherit the base board's SoC/PSRAM/display settings
+      # (an extension's Kconfig symbols differ from the base board's).
+      - name: Battery variants keep the base board configuration
+        run: |
+          keys='^CONFIG_(SOC_ESP32S3_[A-Z]+CPU|ESP_SPIRAM|SPIRAM_[A-Z0-9_]+|ESP_SPIRAM_HEAP_SIZE|DISPLAY_ESP32_RGB[A-Z_]*|HEAP_MEM_POOL_ADD_SIZE_BOARD|LED)='
+          for s in 5 7; do
+            diff <(grep -E "$keys" build-crowpanel_advance_${s}_esp32s3_procpu/zephyr/.config) \
+                 <(grep -E "$keys" build-crowpanel_advance_${s}_esp32s3_procpu_battery/zephyr/.config)
+          done
+
+      - name: Upload twister reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: twister
+          path: |
+            twister-*/twister.json
+            twister-*/twister_report.xml
+          if-no-files-found: ignore

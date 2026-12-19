@@ -1,0 +1,22 @@
+# Copyright (c) 2026 Peter Buchegger
+# SPDX-License-Identifier: Apache-2.0
+
+config GPIO_CROWPANEL_ADVANCE_STC8
+	bool "Elecrow CrowPanel Advance board controller outputs"
+	default y
+	depends on DT_HAS_ELECROW_CROWPANEL_ADVANCE_STC8_GPIO_ENABLED
+	select MFD
+	help
+	  Enable the GPIO driver for the buzzer, speaker amplifier and touch
+	  reset outputs of the board controller of the Elecrow CrowPanel
+	  Advance boards.
+
+config GPIO_CROWPANEL_ADVANCE_STC8_INIT_PRIORITY
+	int "Init priority"
+	default 81
+	depends on GPIO_CROWPANEL_ADVANCE_STC8
+	help
+	  Device driver initialization priority. It must be greater than
+	  MFD_INIT_PRIORITY, and lower than the priorities of the consumers
+	  of the lines (INPUT_INIT_PRIORITY for the touch controller,
+	  BUZZER_INIT_PRIORITY for the buzzer).

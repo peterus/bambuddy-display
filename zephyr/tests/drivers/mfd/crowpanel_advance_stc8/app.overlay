@@ -1,0 +1,71 @@
+/*
+ * Copyright (c) 2026 Peter Buchegger
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+&i2c0 {
+	/* Initialised at boot, with both function children */
+	stc8: board-controller@30 {
+		compatible = "elecrow,crowpanel-advance-stc8";
+		reg = <0x30>;
+		recovery-gpios = <&gpio0 1 GPIO_ACTIVE_LOW>;
+
+		stc8_gpio: gpio {
+			compatible = "elecrow,crowpanel-advance-stc8-gpio";
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <3>;
+			gpio-line-names = "buzzer", "speaker-enable", "touch-reset";
+			/* Shorter than the default, to keep the tests quick */
+			touch-reset-delay-ms = <30>;
+		};
+
+		stc8_leds: leds {
+			compatible = "elecrow,crowpanel-advance-stc8-led";
+
+			backlight: backlight {
+				label = "Display backlight";
+			};
+		};
+	};
+
+	/* Probed by the test, to exercise the recovery sequence */
+	stc8_recovery: board-controller@31 {
+		compatible = "elecrow,crowpanel-advance-stc8";
+		reg = <0x31>;
+		recovery-gpios = <&gpio0 2 GPIO_ACTIVE_LOW>;
+		/* No start-up window: a missing answer goes to recovery at once */
+		startup-timeout-ms = <0>;
+		zephyr,deferred-init;
+	};
+
+	/* Probed by the test, recovery without a recovery line */
+	stc8_no_line: board-controller@32 {
+		compatible = "elecrow,crowpanel-advance-stc8";
+		reg = <0x32>;
+		startup-timeout-ms = <0>;
+		zephyr,deferred-init;
+	};
+
+	/* Probed by the test, a controller that is still starting */
+	stc8_startup: board-controller@33 {
+		compatible = "elecrow,crowpanel-advance-stc8";
+		reg = <0x33>;
+		recovery-gpios = <&gpio0 4 GPIO_ACTIVE_LOW>;
+		/* Far beyond the test's uptime: the whole probe runs in the window */
+		startup-timeout-ms = <60000>;
+		zephyr,deferred-init;
+	};
+
+	/* Probed by the test just before its start-up window ends */
+	stc8_window: board-controller@34 {
+		compatible = "elecrow,crowpanel-advance-stc8";
+		reg = <0x34>;
+		recovery-gpios = <&gpio0 5 GPIO_ACTIVE_LOW>;
+		startup-timeout-ms = <3000>;
+		zephyr,deferred-init;
+	};
+};

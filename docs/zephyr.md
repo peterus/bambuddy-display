@@ -1,0 +1,576 @@
+# Zephyr track (evaluation)
+
+Status: **evaluation spike**, December 2026. The Arduino/PlatformIO build
+stays the product. Nothing here has run on hardware yet: everything is
+compile-tested for the ESP32-S3 boards and run-tested on `native_sim`.
+
+This document covers four things:
+
+- how to build the Zephyr port;
+- how it is laid out (an upstream-ready out-of-tree module plus an
+  application layer);
+- what works today;
+- the feasibility report and recommendation ([Feasibility](#feasibility)).
+
+Targets: Elecrow **CrowPanel Advance 7"** (DIS02170A, HW V1.5) and
+**5"** (DIS02050A, HW V1.3), both ESP32-S3-WROOM-1-N16R8 (16 MB flash,
+8 MB octal PSRAM, 800x480 RGB565 IPS panel, GT911 touch). The CYD is not
+part of the Zephyr track.
+
+## Layout
+
+```
+zephyr/                        out-of-tree Zephyr module (Apache-2.0),
+  module.yml                   laid out like the zephyr tree: upstreaming
+  west.yml                     = moving directories
+  boards/elecrow/...           CrowPanel Advance board(s)
+  drivers/display/             ESP32-S3 LCD_CAM RGB driver (backport, see below)
+  drivers/mfd|led|gpio/        STC8 helper MCU (backlight, buzzer, touch reset)
+  dts/bindings/...             bindings + vendor prefix "elecrow"
+  samples/, tests/drivers/build_all/...
+  app/                         the application (AGPL-3.0), NOT part of the module
+    boards/pocket/             battery variants of the boards (MAX17048), not for upstream
+    src/main.cpp               Zephyr entry point (counterpart of src/main.cpp)
+    src/zephyr_*.cpp           platform layer on standard Zephyr APIs
+    tests/platform/            ztest suites (native_sim)
+```
+
+The application builds the shared code of the repository **in place**, with
+no copies. Its `CMakeLists.txt` globs these directories:
+
+- `src/core`, `src/net`, `src/app` and `src/ui` (all files except
+  `tft_panel.cpp`);
+- the portable files of `src/platform`;
+- `src/third_party/tjpgd`.
+
+It also uses ArduinoJson, which is header-only and runs without Arduino.
+
+**No shared file had to change**: the Zephyr track needed no seam in
+`src/`. The interfaces in `src/platform/platform.h`, `src/platform/touch.h`,
+`src/ui/panel.h` and `src/net/bambuddy_http_client.h` were already clean.
+
+### Platform layer → Zephyr APIs
+
+The app has no pin or register code. Each device is found through a
+devicetree chosen node or alias. If the node is missing, the feature is
+switched off.
+
+| Interface (shared code) | Zephyr implementation | Devicetree |
+|---|---|---|
+| `ui::Panel` | display API (`display_write`, blanking) | chosen `zephyr,display` |
+| backlight | LED API (`led_set_brightness_dt`) | alias `backlight` |
+| `ITouch` | input subsystem (`INPUT_CALLBACK_DEFINE`) | any pointer device (GT911) |
+| `IBuzzer` | GPIO + shared `ToneSequencer` | alias `buzzer` |
+| `IBattery` | fuel_gauge API | alias `fuel-gauge0` |
+| `IClock` | uptime + RTC API | alias `rtc` |
+| `IPower` | hwinfo reset cause, watchdog API | alias `watchdog0` |
+| `IStateStore` | retained_mem API (RAM fallback) | chosen `zephyr,state-store` |
+| `INorFlash` (settings, power log) | flash_map API | partitions `settings_partition`, `power_log_partition` |
+| `IWifi` | net_mgmt Wi-Fi API, DHCPv4 | Wi-Fi station interface |
+| `ITimeSync` | SNTP client (`sntp_simple`) | — |
+| `ITcpConnection` | BSD sockets (`zsock_*`), one deadline per exchange | — |
+
+LVGL comes from Zephyr's module. It is configured through Kconfig in
+`zephyr/app/prj.conf`, which mirrors `include/lv_conf.h`.
+`CONFIG_LV_Z_AUTO_INIT` is off: `LvglView` creates the display and the
+pointer device itself, as on Arduino, and flushes to `ui::Panel`.
+
+## Setup
+
+These are the commands used for this evaluation on Debian 13 (x86-64).
+Disk use:
+
+- the workspace is about 2.2 GB, plus a 0.9 GB Python virtual environment;
+- the Xtensa ESP32-S3 and ESP32 toolchains are about 390 MB on top of the
+  SDK host tools.
+
+```sh
+# Zephyr SDK 1.0.1 (minimal) with only the Xtensa ESP32-S3 toolchain
+cd ~
+wget https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v1.0.1/zephyr-sdk-1.0.1_linux-x86_64_minimal.tar.xz
+tar xf zephyr-sdk-1.0.1_linux-x86_64_minimal.tar.xz
+zephyr-sdk-1.0.1/setup.sh -t xtensa-espressif_esp32s3_zephyr-elf -h -c
+
+# West workspace from this repository's manifest ("T2": the repository is
+# the manifest repository; zephyr/west.yml pins Zephyr v4.5.1 and only the
+# modules the build needs, plus ArduinoJson 7.4.3)
+mkdir ~/zephyrproject && cd ~/zephyrproject
+python3 -m venv .venv && . .venv/bin/activate && pip install west
+git clone https://github.com/peterus/bambuddy-pocket
+west init -l bambuddy-pocket --mf zephyr/west.yml
+west update
+west packages pip --install
+west blobs fetch hal_espressif        # Wi-Fi / PHY binary blobs
+```
+
+The evaluation workspace on the development machine was set up
+differently:
+
+- `west init -m https://github.com/zephyrproject-rtos/zephyr --mr v4.5.1`
+  with `manifest.project-filter` set to the same modules, plus ArduinoJson
+  cloned to `modules/lib/ArduinoJson`;
+- the build was pointed at a different checkout of this repository. The
+  app finds the module through `ZEPHYR_EXTRA_MODULES`, which it adds
+  itself; modules are de-duplicated by name.
+
+## Build and run
+
+```sh
+cd ~/zephyrproject && . .venv/bin/activate
+APP=bambuddy-pocket/zephyr/app
+
+# Device (secrets from include/secrets.h, as on Arduino)
+west build -p -b crowpanel_advance_7/esp32s3/procpu $APP -d build-7
+west build -p -b crowpanel_advance_5/esp32s3/procpu $APP -d build-5
+west build -p -b crowpanel_advance_5/esp32s3/procpu/battery $APP -d build-5b   # + MAX17048
+west flash -d build-7          # needs the board on USB (not done in this spike)
+
+# native_sim: demo story in an 800x480 SDL window
+west build -p -b native_sim/native/64 $APP -d build-sim && build-sim/zephyr/zephyr.exe
+
+# native_sim without a window (what CI runs)
+west build -p -b native_sim/native/64 $APP -d build-sim -- \
+  -DEXTRA_CONF_FILE=headless.conf -DEXTRA_DTC_OVERLAY_FILE=headless.overlay
+
+# Tests: platform layer (ztest) + demo run (console harness)
+west twister -T $APP -p native_sim/native/64
+# Driver build_all tests and board samples (build only)
+west twister --build-only -T bambuddy-pocket/zephyr/tests -T bambuddy-pocket/zephyr/samples
+```
+
+CI (`.github/workflows/zephyr.yml`) runs exactly these steps. It uses
+`zephyrproject-rtos/action-zephyr-setup`, which caches the SDK and ccache.
+
+### The full app on the CrowPanel Advance 7"
+
+`include/secrets.h` is the same file as for the Arduino build: copy
+`include/secrets.example.h` and fill in the Wi-Fi network, the Bambuddy URL
+and the API key. The Zephyr app reads it at build time; without it the
+placeholders are built in and the Wi-Fi join fails, which is shown on the
+connection screen. Static IP settings are not used yet (parity step 5).
+
+```sh
+west build -p -b crowpanel_advance_7/esp32s3/procpu bambuddy-pocket/zephyr/app -d build-7
+west flash -d build-7
+```
+
+The serial console (UART0, 115200 Bd) logs:
+
+- the boot line: `Bambuddy Pocket <version> (Zephyr) wake=PowerOn url=ok key=ok`;
+- `LVGL renders into the display's frame buffers`;
+- the Wi-Fi join: `Wi-Fi connect result 0 …`, `Wi-Fi up, IPv4 a.b.c.d after N ms`
+  and `Wi-Fi AP <bssid> channel C rssi R dBm`. The driver scans all
+  channels and joins the strongest access point of the network
+  (`CONFIG_ESP32_WIFI_STA_SCAN_ALL`, as the Arduino build since #18). With
+  the default fast scan, it took the first AP of a mesh at -84 dBm;
+- SNTP: an unanswered request is retried once after 1 s, then
+  `CONFIG_POCKET_NTP_FALLBACK_SERVER` is asked. Each try gets half of
+  `config::kNtpTimeoutMs`. Right after the DHCP lease, the first request
+  timed out on the CrowPanel (`SNTP pool.ntp.org failed (-116)`);
+- one line per screen update, as on Arduino (`src/app/log_view.cpp`):
+  - `[conn] wifi=…(<SSID> …) server=… key=… data=…`, with the SSID masked
+    (first character only);
+  - `[data] updated hh:mm … printers=N queue=N`, plus a line per printer
+    with its progress (`RUNNING 35% eta …`; the log view formats it with
+    `%f`, so the app enables picolibc's float printf. `src/main.cpp`
+    refuses to build without it, because native_sim's host libc would not
+    show the bug);
+  - `[dev] pwr=mains bat=none/0% …` on a board without a fuel gauge (the
+    first reading of a cold boot without a gauge decides mains at once). The `battery`
+    variant shows `pwr=batt` with the gauge's values.
+
+The log buffer is 4 KB (`CONFIG_LOG_BUFFER_SIZE`). With the 1 KB default,
+the boot burst dropped messages (`--- N messages dropped ---`).
+
+Neither the API key nor the Wi-Fi password is ever logged.
+
+### Frame timing log (`CONFIG_POCKET_PERF_LOG`)
+
+For tuning the display path. LVGL's own performance monitor printed nothing
+on Zephyr, so the app has its own log (`zephyr/app/src/perf.h`):
+
+```sh
+west build -p -b crowpanel_advance_7/esp32s3/procpu zephyr/app -d build-7 \
+  -- -DCONFIG_POCKET_PERF_LOG=y
+```
+
+Once per second:
+
+```
+[perf] fps=F refr=avg/max sync=avg render=avg flush=avg vsync=avg ms px=max% loop=max ms idle=I% heap=free/largest
+```
+
+- `fps`: frames LVGL drew.
+- `refr`: the whole refresh, average and maximum.
+- `sync`: layout, plus LVGL's copy of the last frame's dirty areas into the
+  other buffer in direct mode.
+- `render`: drawing.
+- `flush`: the band write or the present.
+- `vsync`: waiting until the next buffer is off screen.
+- `px`: the largest frame in % of the screen.
+- `loop`: the longest main-loop pass.
+- `idle`: CPU idle.
+
+### Tests: why both twister and PlatformIO
+
+The PlatformIO host tests stay as they are, and `pio test -e native` keeps
+running in CI. There are about 20 Unity suites for the shared code:
+parsers, the app state machine, scheduler, alerts, HTTP, OTA, and GUI
+screenshot tests. They are portable C++ and do not touch any Zephyr API,
+so porting them to ztest would duplicate them for no gain.
+
+Twister covers only what is new on the Zephyr track, in
+`zephyr/app/tests/platform`:
+
+- the flash_map NOR flash together with the shared `FlashLog`;
+- the state store bounds and record round trip;
+- the wall clock;
+- the touch latch fed through the input subsystem;
+- the TCP connect / read / deadline / refused cases against a loopback
+  server (native_sim offloaded sockets).
+
+There is also a console-harness run of the whole demo app with the dummy
+display.
+
+## What works (compile- and sim-tested)
+
+| | native_sim | CrowPanel 7"/5" (build) |
+|---|---|---|
+| Shared app, GUI, demo story | runs (SDL or dummy display) | builds |
+| Platform ztests (10 cases) | pass | — |
+| RGB panel driver | — | builds (backport) |
+| GT911, PCF8563 (BM8563) | — | upstream drivers in board DT |
+| MAX17048 (battery variant) | — | upstream driver, project board extension |
+| STC8 helper (backlight LED, buzzer, touch reset) | — | new drivers, build |
+| Wi-Fi, DHCP, DNS, SNTP, HTTP GET with X-API-Key | sockets tested on loopback | builds |
+
+### Sizes (Zephyr v4.5.1, SDK 1.0.1, GCC 14.3)
+
+| Build | Flash (image) | IRAM | internal DRAM | PSRAM |
+|---|---|---|---|---|
+| app, `crowpanel_advance_7` / `_5` | 1,611,364 B | 80,800 B (19 %) | 363,400 of 399,108 B (**91.1 %**) | 4 MiB heap (framebuffers, Wi-Fi/net buffers) |
+| `samples/subsys/display/lvgl`, 7" | 596,244 B | 59,192 B | 211,256 B | 4.5 MiB |
+| `samples/drivers/display`, 7" | 204,724 B | 55,636 B | 170,176 B | 4 MiB |
+| board sample `board_controller` | 204,948 B | 57,076 B | 76,696 B | — |
+| `hello_world`, 7" | 136,084 B | 47,504 B | 60,744 B | — |
+
+The image includes the three 800x480 font sets (Kompakt / Normal / Groß,
+611 KB together, all `const` in flash: 126 / 203 / 281 KB).
+
+**Internal RAM is the tight resource.** The app's DRAM includes:
+
+- a 110 KB libc heap (LVGL objects, the JSON parser budget, the JPEG
+  decoder pool);
+- 55 KB Wi-Fi heap;
+- 32 KB RGB bounce buffers;
+- the 16 KB main stack.
+
+It only fits with `CONFIG_ESP32_WIFI_NET_ALLOC_SPIRAM`; the first attempt
+overflowed by 64 KB.
+
+**LVGL direct mode** (`CONFIG_POCKET_PANEL_DIRECT`, default on the CrowPanel
+boards) removes the band buffer from the heap and the tearing:
+
+- `ui::Panel::frameBuffers()` / `present()` hand the RGB driver's two PSRAM
+  framebuffers (the driver's default of two) to LVGL; the panel probes the
+  driver once at start. This is the
+  interface drafted in PR #20.
+- LVGL renders into the hidden buffer and syncs the areas the last frame
+  changed.
+- `present()` shows the finished frame with a no-copy `display_write()`.
+  It retries a write the driver refused (flip timeout) and puts the
+  buffer alternation back in step after a copying write.
+- `prepareFrame()` runs on LVGL's `LV_EVENT_REFR_START`. It waits until
+  the panel has left the buffer the next frame goes into, and only after a
+  present, so idle refreshes cost nothing.
+- Images drawn outside LVGL (the camera snapshot, `push()`) go into both
+  buffers.
+- Only `display_get_framebuffer()` and `display_write()` are used.
+- Limitation: the backported RGB driver cannot rotate, so the 180-degree flip
+  setting needs `CONFIG_POCKET_PANEL_DIRECT=n` (band path; the app's Kconfig
+  then drops the driver to one frame buffer). In direct mode the settings row is
+  hidden (`GuiCaps::flip`), and a stored flip is ignored by both the
+  picture and the touch, so they stay consistent. Rotation in the driver (`display_set_orientation()`, as in the
+  ESP-IDF bring-up's bounce-buffer refill) would lift this.
+
+### Boards and drivers (module, Apache-2.0, upstream layout)
+
+- **`boards/elecrow/crowpanel_advance/`**: one `board.yml` with two
+  boards, `crowpanel_advance_5` and `crowpanel_advance_7`. The targets are
+  `…/esp32s3/procpu` and `…/esp32s3/appcpu`.
+  - This follows the upstream pattern for sibling products (`pjrc/teensy4`).
+    They are separate SKUs with different panels, so they are not
+    variants; HW revisions remain available as a later axis.
+  - Shared dtsi; only the pixel clock differs (5": 21 MHz, 7": 18 MHz).
+  - 16 MB flash with the upstream AMP partition table (MCUboot slots) and
+    8 MB octal PSRAM.
+  - Wi-Fi/BT, UART0 console (CH340K), watchdog, TRNG, the BOOT button, and
+    I2S0 to the NS4168 amplifier (DOUT 4, BCLK 5, LRCLK 6).
+  - Vendor prefix `elecrow` in `dts/bindings/vendor-prefixes.txt`.
+- **Display**: `espressif,esp32-lcd-cam-rgb` is a backport of the open
+  upstream PR
+  [#121066](https://github.com/zephyrproject-rtos/zephyr/pull/121066), by
+  kartben; Espressif maintainer approval; tested by a user on a Waveshare
+  7" 800x480 panel. It is the same compatible and binding as the PR, so
+  the copy is deleted once the PR merges; the CMake file then warns.
+  Differences from the PR:
+  - v4.5.1's GDMA driver has no cyclic transfers (open PR #121094). The
+    backport therefore starts its own descriptor ring with the GDMA LL
+    calls.
+  - It resets LCD_CAM at init, which fixes the half-line shift after a
+    software reboot reported in the PR review.
+  - The board uses the optional `refill` DMA channel (GDMA pair 0). Its
+    descriptors used to sit on the stack of the panel interrupt and overflowed
+    it (an open review item upstream); they are in the driver data now. The
+    DMA bypasses the data cache, so the driver writes back each presented
+    frame (and the rows written with one frame buffer), and flushes and
+    invalidates the destination of a `write` DMA copy. `write` stays off.
+  - The pixel clock idle level is fixed low.
+- **Touch**: upstream `goodix,gt911` driver, polled. Its reset is a line
+  of the STC8 GPIO controller (`reset-gpios`).
+- **RTC**: upstream `nxp,pcf8563` driver for the register-compatible
+  BM8563 (same precedent as the M5Stack boards).
+- **Fuel gauge**: not part of the board. The MAX17048 is not on Elecrow's
+  hardware; the project adds it in its own board variant (see below).
+- **STC8 helper MCU** (I2C 0x30, write-only single-byte commands). There
+  are three new drivers in the upstream MFD parent/child pattern (as with
+  axp192 or m5pm1):
+  - `elecrow,crowpanel-advance-stc8` (MFD): probes the MCU and runs the
+    vendor recovery at init (command 250, then GT911 INT low for 120 ms).
+  - `elecrow,crowpanel-advance-stc8-led` (LED API): backlight 0..100 %
+    mapped onto the inverted 0..244 scale; 0 = off (command 245).
+  - `elecrow,crowpanel-advance-stc8-gpio` (GPIO controller): three output
+    lines (`buzzer`, `speaker-enable`, `touch-reset`). Standard consumers
+    work unchanged:
+    - the upstream `gpio-buzzer` (buzzer API, alias `buzzer0`);
+    - the GT911 `reset-gpios`, where a rising edge sends the reset pulse
+      command.
+- Tests and samples: build_all tests for each new driver, a board sample
+  (`samples/boards/elecrow/crowpanel_advance/board_controller`), and board
+  docs (`doc/index.rst`).
+- Style checks: clang-format with Zephyr's `.clang-format` is clean, and so
+  is checkpatch on the new code. The verbatim backport keeps upstream's
+  style.
+
+Hardware facts with their Elecrow sources (pin map, RGB timing, STC8
+commands and quirks, GT911 recovery, DIP switch) are collected in
+`docs/crowpanel.md` of the Arduino bring-up (PR #22, merged). The devicetree
+here matches it.
+
+**First hardware data (7" V1.5, Arduino/ESP-IDF 5.5 bring-up, not this
+Zephyr build).** It confirms the parts of the board description that this
+build relies on:
+
+- I2C answers at 0x30 (STC8), 0x51 (BM8563 RTC, so the address is
+  confirmed) and 0x5D (GT911, id "911", 800x480);
+- the STC8 recovery, buzzer and backlight commands ran without I2C errors;
+- 8 MB PSRAM;
+- scan-out at 43.9 fps with 18 MHz PCLK, the 4/8/8 porches and the falling
+  PCLK edge.
+
+It also shows the main risk of an RGB panel on the ESP32-S3: refilling a
+20-line bounce buffer from PSRAM took **914–1474 µs against a budget of
+911 µs** (20 lines × 820 PCLK at 18 MHz). That is ESP-IDF with octal PSRAM
+at 80 MHz.
+
+This Zephyr build makes two choices because of it:
+
+- **PSRAM at 80 MHz.** The board selects `CONFIG_SPIRAM_SPEED_80M`;
+  Zephyr's SoC default is 40 MHz, which would halve the refill bandwidth.
+- **10-line bounce buffers.** The driver uses them (455 µs per refill
+  budget, at the same cost per line).
+
+Bounce size does not change the bandwidth ratio, so the remaining levers,
+to be measured on hardware, are:
+
+- a lower PCLK: 16 MHz still gives 39 fps, 14 MHz 34 fps;
+- the GDMA refill channel of the driver, now on (see above). By CPU, the
+  refill used up almost all of the CPU: the first `[perf]` numbers on the 7"
+  were about 750 ms for a full frame. 330 ms of that was LVGL's 768 KB buffer
+  sync, which is 2.3 MB/s. The `idle` figure hid this, because interrupt time
+  counts towards the thread it interrupts;
+- keeping CPU-heavy PSRAM traffic (JPEG decode, LVGL rendering in PSRAM)
+  away from the panel's critical window.
+
+The VSYNC resync of the driver repairs a frame that fell behind.
+
+Still open (board docs): the STC8 timing and the "send 0 before dimming
+from off" quirk (now exercised by the Arduino bring-up, but without a
+visual check yet).
+
+### Battery variant (project-specific, not for upstream)
+
+The MAX17048 fuel gauge is an add-on soldered to the I2C-OUT connector of
+our units, not Elecrow hardware, so the upstream-bound board in
+`zephyr/boards/elecrow/` does not mention it at all. The project adds it as
+a **board extension** (HWMv2 `extend:`, supported since Zephyr 3.7) in
+`zephyr/app/boards/pocket/`, outside the module:
+
+```yaml
+board:
+  extend: crowpanel_advance_5          # same for crowpanel_advance_7
+  variants:
+    - name: battery
+      qualifier: esp32s3/procpu
+```
+
+- Targets: `crowpanel_advance_{5,7}/esp32s3/procpu/battery`. The plain
+  `crowpanel_advance_{5,7}/esp32s3/procpu` builds have no fuel gauge, and
+  the app treats them as mains powered.
+- The variant's devicetree includes the base board's `_procpu.dts` and adds
+  `fuel_gauge: fuel-gauge@36` (`maxim,max17048`) on `&i2c0` plus the alias
+  `fuel-gauge0` that the app uses. The defconfig adds `CONFIG_FUEL_GAUGE`.
+- The app's `CMakeLists.txt` appends `zephyr/app` to `BOARD_ROOT`.
+- Two wrinkles of extensions in v4.5.1:
+  - the base board directory is not on the devicetree include path of an
+    extension, so the base dts is included by its relative path in the
+    repository;
+  - application files are looked up by the exact variant name with no
+    fallback. The variant's `socs/` and `boards/` files are therefore
+    symlinks to the `esp32s3_procpu` ones.
+  - the variant gets its own board Kconfig symbol
+    (`BOARD_CROWPANEL_ADVANCE_5_ESP32S3_PROCPU_BATTERY`). Anything in the
+    base board keyed on `BOARD_…_ESP32S3_PROCPU` silently skips the variant.
+    The base board therefore keys its defaults (octal PSRAM at 80 MHz, PSRAM
+    heap, LED) on `SOC_ESP32S3_PROCPU`, and the extension's
+    `Kconfig.crowpanel_advance_<n>` selects `SOC_ESP32S3_PROCPU` for the
+    variant. CI compares the SoC/PSRAM/display settings of the plain and
+    battery builds.
+
+**Why a board variant and not a shield.** A shield is Zephyr's usual model
+for add-on hardware on a standard connector, and it would also work
+(`--shield max17048_i2c_out` with one overlay). We chose a variant for
+three reasons:
+
+- I2C-OUT is not a shield connector with a nexus node, so a shield could
+  not be portable anyway: it would hard-code `&i2c0` of this one board.
+- The battery units are a different product configuration: the fuel gauge
+  decides whether the app runs on mains or battery. A distinct board target
+  keeps that out of every build command and CI line, so nobody can forget
+  the `--shield` flag.
+- An extension lives entirely in the project and never touches the
+  upstream board.
+
+If the gauge ever became a sold module, a shield definition would be the
+right shape for it.
+
+**GUI size** (`CONFIG_POCKET_UI_DENSITY_COMPACT` / `_NORMAL` / `_LARGE`):
+the default "Anzeigegröße" of the board (src/ui/theme.h), passed to the
+code as `POCKET_UI_DENSITY=Compact|Normal|Large`. 800x480 is 133 dpi on the
+7" and 187 dpi on the 5", so `zephyr/app/boards/crowpanel_advance_7_*.conf`
+selects Kompakt and the 5" Normal (the Kconfig default, also for
+native_sim). The user can change it in Einstellungen → Anzeige; the setting
+is stored with the others and the GUI is rebuilt at once. Every 800x480
+build links all three font sets (`CONFIG_POCKET_UI_COMPACT` links the
+320x240 one only).
+
+### Application features vs the Arduino build
+
+| Feature | Zephyr app |
+|---|---|
+| All screens, pages, alerts, settings, demo | same code |
+| Polling Bambuddy (GET + `X-API-Key`, read-only) | same `BambuddyHttpClient` on BSD sockets |
+| Camera snapshot (JPEG) | same tjpgd decoder (`src/third_party`); nothing missing |
+| Settings / learned values in flash | same `FlashLog` on a flash_map partition |
+| State across resets | retained RAM in RTC slow memory |
+| Wi-Fi fast reconnect | channel hint passed to the connect request |
+| Static IP from `secrets.h` | **not wired yet** (`net_if_ipv4_addr_add`, small) |
+| Power log CSV dump (`powerlog`) | **not wired yet** (would become a shell command) |
+| Firmware update | **not wired yet** (MCUboot, see below) |
+| Deep sleep / touch wake | **not implemented** (`sleep()` waits awake) |
+| Battery | fuel_gauge API; battery variant only (plain boards = mains) |
+
+## Feasibility
+
+### Effort to parity (estimates, one developer, plus hardware validation)
+
+| Item | Upstream state | Work | Estimate |
+|---|---|---|---|
+| Display on hardware | driver in an open PR (backported) | validate stability under Wi-Fi + PSRAM load (ESP-IDF already overruns the refill budget at 18 MHz, see above); tune PCLK / GDMA refill; check the pixel-clock polarity on both panels | 2–4 days |
+| Touch / STC8 / RTC on hardware | upstream GT911/PCF8563; new STC8 drivers | validate the recovery and reset timing and the backlight scale | 1–2 days |
+| OTA | MCUboot is the board's sysbuild default; `flash_img` + `boot_request_upgrade()` + `boot_write_img_confirmed()` exist | `IOtaInstaller` streams into `slot1_partition`; the existing manifest/ECDSA check stays or moves to MCUboot's imgtool signature (P-256 is supported); `--sysbuild` build in CI | 3–5 days |
+| Deep sleep + touch wake (battery 5") | `sys_poweroff()` = ESP32 deep sleep; GPIO wake via DT `wakeup-source`; **timer wake has no Zephyr API** (`esp_sleep_enable_timer_wakeup()` from the HAL, as in Zephyr's own `samples/boards/espressif/deep_sleep`) | `ZephyrPower::sleep()`: panel/Wi-Fi off, GT911 INT (GPIO1, an RTC GPIO) as ext wake, timer via the HAL call; wake cause via hwinfo / `esp_sleep_get_wakeup_causes()`. The retained RAM already survives deep sleep | 3–5 days |
+| Fuel gauge MAX17048 | upstream driver, in the battery variant | check what the driver reports for current (the MAX17048 has no current sense, so charging is detected from the voltage trend) | 0.5–1 day |
+| Camera JPEG | tjpgd (shared) | none | 0 |
+| Static IP, power-log shell command | APIs exist | small | 1 day |
+| Internal-RAM headroom | — | done: LVGL direct mode on the PSRAM framebuffers | — |
+| LVGL version skew | Zephyr ships LVGL 9.6, PlatformIO 9.2.2 | the shared GUI compiles on 9.6 (only `lv_obj_add/remove_flag` deprecation warnings); align both tracks on one version | 0.5–1 day |
+
+**Total: roughly 3–4 weeks to parity**, most of it hardware
+validation, OTA and deep sleep.
+
+### What an upstream PR would contain
+
+1. **`drivers: display: esp32 lcd-cam rgb`.** This is not our PR: we
+   depend on #121066 (and #121094 for cyclic GDMA). Our contribution would
+   be review feedback from real hardware: the reboot reset and the
+   descriptor-ring fallback.
+2. **`dts: bindings: vendor-prefixes: add elecrow`**, plus
+   **`boards: elecrow: add CrowPanel Advance 5"/7"`**. Move
+   `zephyr/boards/elecrow/` and the vendor prefix line into the tree, and
+   reference `&lcd_cam_rgb` from the SoC dtsi instead of defining the node.
+   - Still missing for acceptance:
+     - board photos (Elecrow permission);
+     - a docs build check and the dts-linter;
+     - real-hardware runs of the display, LVGL, touch and RTC samples.
+   - Blocked by #121066.
+3. **`drivers: mfd/led/gpio: elecrow crowpanel advance stc8`**. Move the
+   three drivers, bindings and header; turn the out-of-tree `Kconfig` /
+   `CMakeLists.txt` stand-ins into lines in upstream
+   `drivers/{mfd,led,gpio}`; merge the build_all nodes into upstream's
+   `tests/drivers/build_all/{mfd,led,gpio}`.
+   - Still missing for acceptance:
+     - hardware validation of the recovery sequence and the backlight
+       scale;
+     - reviewers will question the GT911 reset as a "rising edge sends a
+       pulse" GPIO line (the alternative, a reset controller, is not
+       consumed by `goodix,gt911`);
+     - possibly a MAINTAINERS entry.
+4. The **application** (`zephyr/app`) stays in this repository under
+   AGPL-3.0.
+
+### Recommendation: **hybrid now, switch the CrowPanel after a hardware gate**
+
+Arguments for Zephyr:
+
+- **The port was cheap.** The shared code (app state machine, GUI, client,
+  OTA logic) builds unchanged; no file in `src/` had to change.
+- **The platform layer is small**: about 1,250 lines on standard APIs,
+  including `main.cpp`.
+- **The hardware description is upstream material**: devicetree and
+  drivers instead of `#define`s in `platformio.ini`.
+- **Most drivers already exist upstream**: GT911, PCF8563, MAX17048,
+  Wi-Fi, LVGL and MCUboot. Only the STC8 helper is new.
+- **MCUboot gives a better-trodden OTA path** than the custom one: A/B
+  slots, test-and-confirm, image signatures.
+- **twister and native_sim give a real-OS test target in CI**: sockets,
+  flash, input.
+
+Arguments against switching today:
+
+- **The RGB display driver is not upstream yet**, and our backport works
+  around a second missing upstream piece (cyclic GDMA). Until #121066 and
+  #121094 merge, we carry about 800 lines of someone else's driver.
+- **Nothing has run on hardware.** The display under Wi-Fi + PSRAM load is
+  the classic ESP32-S3 RGB failure mode.
+- **Deep sleep with a timer wake needs an Espressif HAL call**, so it is
+  not portable Zephyr API. It is small, but the battery 5" depends on it.
+- **Internal RAM is at 90 %** statically; direct mode keeps the LVGL band
+  out of the heap.
+
+Proposed path:
+
+1. Keep PlatformIO as the product for now. Keep the Zephyr app building in
+   CI: it costs nothing, since it shares all code.
+2. **Hardware gate** on the 7" (mains):
+   - the Zephyr build shows the GUI without tearing or drift for 24 h
+     with Wi-Fi polling;
+   - touch, backlight, buzzer and RTC work;
+   - an MCUboot OTA round trip works.
+3. If the gate passes, **make Zephyr the CrowPanel product** and drop the
+   Arduino CrowPanel env. Then:
+   - upstream the board and STC8 drivers once #121066 is merged;
+   - implement deep sleep for the 5" on the Zephyr side only.
+4. If the display is unstable, stay on Arduino (ESP-IDF's mature
+   `esp_lcd` RGB driver with bounce buffers) and revisit after the
+   upstream driver has matured.

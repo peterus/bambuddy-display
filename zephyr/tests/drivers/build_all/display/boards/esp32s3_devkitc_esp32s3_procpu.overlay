@@ -1,0 +1,93 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * 800x480 RGB565 panel on the ESP32-S3 LCD-CAM in RGB mode, with the pins and
+ * timings of the Elecrow CrowPanel Advance 7" (V1.3 to V1.5). The 5" V1.3 is
+ * the same except for a 21 MHz pixel clock.
+ */
+
+#include <zephyr/dt-bindings/display/panel.h>
+
+/ {
+	chosen {
+		zephyr,display = &lcd_cam_rgb;
+	};
+};
+
+&pinctrl {
+	lcd_cam_rgb_default: lcd_cam_rgb_default {
+		group1 {
+			pinmux = <LCD_CAM_DATA_OUT0_GPIO21>,	/* B0 */
+				 <LCD_CAM_DATA_OUT1_GPIO47>,	/* B1 */
+				 <LCD_CAM_DATA_OUT2_GPIO48>,	/* B2 */
+				 <LCD_CAM_DATA_OUT3_GPIO45>,	/* B3 */
+				 <LCD_CAM_DATA_OUT4_GPIO38>,	/* B4 */
+				 <LCD_CAM_DATA_OUT5_GPIO9>,	/* G0 */
+				 <LCD_CAM_DATA_OUT6_GPIO10>,	/* G1 */
+				 <LCD_CAM_DATA_OUT7_GPIO11>,	/* G2 */
+				 <LCD_CAM_DATA_OUT8_GPIO12>,	/* G3 */
+				 <LCD_CAM_DATA_OUT9_GPIO13>,	/* G4 */
+				 <LCD_CAM_DATA_OUT10_GPIO14>,	/* G5 */
+				 <LCD_CAM_DATA_OUT11_GPIO7>,	/* R0 */
+				 <LCD_CAM_DATA_OUT12_GPIO17>,	/* R1 */
+				 <LCD_CAM_DATA_OUT13_GPIO18>,	/* R2 */
+				 <LCD_CAM_DATA_OUT14_GPIO3>,	/* R3 */
+				 <LCD_CAM_DATA_OUT15_GPIO46>,	/* R4 */
+				 <LCD_CAM_LCD_CLK_GPIO39>,	/* PCLK */
+				 <LCD_CAM_H_SYNC_LCD_GPIO40>,	/* HSYNC */
+				 <LCD_CAM_V_SYNC_LCD_GPIO41>,	/* VSYNC */
+				 <LCD_CAM_H_ENABLE_LCD_GPIO42>;	/* DE */
+			output-enable;
+		};
+	};
+};
+
+/* The devkitc enables SPI2 and SPI3 on pins the panel uses */
+&spi2 {
+	status = "disabled";
+};
+
+&spi3 {
+	status = "disabled";
+};
+
+&psram0 {
+	size = <DT_SIZE_M(8)>;
+};
+
+&dma {
+	status = "okay";
+};
+
+&lcd_cam {
+	status = "okay";
+	pinctrl-0 = <&lcd_cam_rgb_default>;
+	pinctrl-names = "default";
+
+	/* Backport: zephyrproject-rtos/zephyr#121066 adds this node, disabled, to
+	 * esp32s3_common.dtsi. Declared here, it merges with that one once it is.
+	 */
+	lcd_cam_rgb: lcd_cam_rgb {
+		compatible = "espressif,esp32-lcd-cam-rgb";
+		status = "okay";
+		width = <800>;
+		height = <480>;
+		pixel-format = <PANEL_PIXEL_FORMAT_RGB_565>;
+
+		display-timings {
+			compatible = "zephyr,panel-timing";
+			clock-frequency = <18000000>;
+			hsync-len = <4>;
+			hback-porch = <8>;
+			hfront-porch = <8>;
+			vsync-len = <4>;
+			vback-porch = <8>;
+			vfront-porch = <8>;
+			hsync-active = <0>;
+			vsync-active = <0>;
+			de-active = <1>;
+			/* Data driven on the falling edge (pclk_active_neg) */
+			pixelclk-active = <0>;
+		};
+	};
+};

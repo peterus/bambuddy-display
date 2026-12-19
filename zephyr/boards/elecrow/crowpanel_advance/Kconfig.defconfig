@@ -1,0 +1,63 @@
+# Copyright (c) 2026 Peter Buchegger
+# SPDX-License-Identifier: Apache-2.0
+
+# Every PRO CPU target of the boards, including variants that extend them.
+if (BOARD_CROWPANEL_ADVANCE_5 || BOARD_CROWPANEL_ADVANCE_7) && SOC_ESP32S3_PROCPU
+
+# ESP32-S3-WROOM-1-N16R8: 16 MB of quad flash, 8 MB of octal PSRAM
+
+choice ESPTOOLPY_FLASHSIZE
+	default ESPTOOLPY_FLASHSIZE_16MB
+endchoice
+
+# Flash and PSRAM share the MSPI bus: quad I/O keeps flash reads short
+choice ESPTOOLPY_FLASHMODE
+	default ESPTOOLPY_FLASHMODE_QIO
+endchoice
+
+# The panel and LVGL stream frame buffers through the data cache: the
+# largest one with 64-byte lines (half the bursts of 32-byte lines on the
+# octal DTR bus), as ESP-IDF's RGB panel examples configure it
+choice ESP32S3_DATA_CACHE_SIZE
+	default ESP32S3_DATA_CACHE_64KB
+endchoice
+
+choice ESP32S3_DATA_CACHE_LINE_SIZE
+	default ESP32S3_DATA_CACHE_LINE_64B
+endchoice
+
+config ESP_SPIRAM
+	default y if !MCUBOOT
+
+choice SPIRAM_MODE
+	default SPIRAM_MODE_OCT
+endchoice
+
+# The RGB panel is refilled from PSRAM every line: 80 MHz as in ESP-IDF's
+# configuration for this module (the SoC default is 40 MHz).
+choice SPIRAM_SPEED
+	default SPIRAM_SPEED_80M
+endchoice
+
+# Room for the two 800x480 RGB565 frame buffers of the display (1.5 MB)
+config ESP_SPIRAM_HEAP_SIZE
+	default 4194304
+
+# The backlight is switched by the board controller, through the LED API
+
+if DISPLAY
+
+config LED
+	default y
+
+endif # DISPLAY
+
+if LVGL
+
+choice LV_Z_COLOR_FORMAT
+	default LV_Z_COLOR_FORMAT_RGB565
+endchoice
+
+endif # LVGL
+
+endif # (BOARD_CROWPANEL_ADVANCE_5 || BOARD_CROWPANEL_ADVANCE_7) && SOC_ESP32S3_PROCPU

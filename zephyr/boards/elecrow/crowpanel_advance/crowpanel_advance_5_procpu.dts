@@ -1,0 +1,20 @@
+/*
+ * Copyright (c) 2026 Peter Buchegger
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include "crowpanel_advance_procpu.dtsi"
+
+/* CrowPanel Advance 5.0" (DIS02050A, hardware V1.2 and V1.3), ST7262 panel */
+
+/ {
+	model = "Elecrow CrowPanel Advance 5.0 PROCPU";
+	compatible = "elecrow,crowpanel-advance-5";
+};
+
+&panel_timings {
+	clock-frequency = <21000000>;
+};

@@ -1,0 +1,80 @@
+# Bambuddy Pocket application options.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+menu "Bambuddy Pocket"
+
+config POCKET_DEMO
+	bool "Demo mode"
+	help
+	  No Wi-Fi and no server: a scripted demo story (src/app/demo.h)
+	  drives the app and the screens.
+
+config POCKET_UI_COMPACT
+	bool "Compact UI (320x240 fonts)"
+	help
+	  Links the 320x240 font set instead of the 800x480 ones.
+
+choice POCKET_UI_DENSITY
+	prompt "Default GUI size of an 800x480 panel"
+	default POCKET_UI_DENSITY_NORMAL
+	help
+	  The size the GUI has until the user picks another one in
+	  Einstellungen > Anzeige > Anzeigegröße (src/ui/theme.h). Set per
+	  board from the panel's pixel density (zephyr/app/boards/*.conf):
+	  800x480 is 133 dpi on the 7" CrowPanel (Kompakt), 187 dpi on the 5"
+	  (Normal). All three font sets are linked either way.
+
+config POCKET_UI_DENSITY_COMPACT
+	bool "Kompakt (about 130 dpi, e.g. 7 inch)"
+
+config POCKET_UI_DENSITY_NORMAL
+	bool "Normal (about 190 dpi, e.g. 5 inch)"
+
+config POCKET_UI_DENSITY_LARGE
+	bool "Groß"
+
+endchoice
+
+config POCKET_LVGL_MAX_BAND_BYTES
+	int "Largest LVGL band buffer (bytes, 0 = no limit)"
+	default 0
+	help
+	  LvglView renders in bands of up to height/8 rows from the libc
+	  heap (96 KB at 800x480). Caps the band where the heap is small;
+	  the band never gets smaller than 4 rows.
+
+config POCKET_PANEL_DIRECT
+	bool "LVGL renders into the display's frame buffers"
+	default y
+	help
+	  Direct mode: LVGL draws into the hidden one of the display driver's
+	  two frame buffers and each finished frame is shown with a no-copy
+	  display_write() (double buffering, no band buffer in internal RAM).
+	  Used when the driver keeps two frame buffers (probed at start);
+	  otherwise LVGL renders bands that are written with display_write().
+	  The 180-degree flip works only with bands.
+
+config POCKET_NTP_FALLBACK_SERVER
+	string "Second SNTP server"
+	default "time.cloudflare.com"
+	help
+	  Asked when the configured server (config::kNtpServer) did not
+	  answer twice. Empty: no second server.
+
+config POCKET_PERF_LOG
+	bool "Frame timing log"
+	select THREAD_RUNTIME_STATS
+	select SCHED_THREAD_USAGE_ALL
+	help
+	  Prints one "[perf]" line per second: LVGL frames, refresh, buffer
+	  sync, render, flush and vsync-wait times, the largest frame, the
+	  longest main-loop pass and CPU idle (src/perf.h). For tuning only.
+
+# Bands need a single RGB frame buffer: with two, every band write would
+# present a whole frame.
+configdefault DISPLAY_ESP32_RGB_FB_NUM
+	default 1 if !POCKET_PANEL_DIRECT
+
+endmenu
+
+source "Kconfig.zephyr"

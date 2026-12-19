@@ -1,0 +1,28 @@
+/*
+ * NOT FOR UPSTREAM: CrowPanel Advance 5" plus a MAX17048 fuel gauge
+ * module on the I2C-OUT connector (I2C0, 3.3 V), as fitted to Bambuddy
+ * Pocket units running on a LiPo cell.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * The base board's directory is not on the devicetree include path of an
+ * extension, so the board is included by its path in this repository.
+ */
+#include "../../../../boards/elecrow/crowpanel_advance/crowpanel_advance_5_procpu.dts"
+
+/ {
+	model = "Elecrow CrowPanel Advance 5\" with MAX17048 fuel gauge (Bambuddy Pocket)";
+
+	aliases {
+		fuel-gauge0 = &fuel_gauge;
+	};
+};
+
+&i2c0 {
+	fuel_gauge: fuel-gauge@36 {
+		compatible = "maxim,max17048";
+		reg = <0x36>;
+	};
+};

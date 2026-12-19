@@ -1,0 +1,32 @@
+[
+  {
+    "name": "Plastik-Pepi",
+    "serial_number": "00M00A000000000",
+    "ip_address": "192.0.2.10",
+    "model": "P2S",
+    "location": null,
+    "auto_archive": true,
+    "external_camera_url": null,
+    "external_camera_type": null,
+    "external_camera_enabled": false,
+    "external_camera_snapshot_url": null,
+    "camera_rotation": 0,
+    "camera_light_auto": false,
+    "wled_config": null,
+    "id": 1,
+    "is_active": true,
+    "nozzle_count": 1,
+    "supports_nozzle_flow_type": true,
+    "print_hours_offset": 0.0,
+    "wear_cost_per_hour": null,
+    "dispatch_priority": null,
+    "require_plate_clear": true,
+    "plate_detection_enabled": false,
+    "plate_detection_roi": null,
+    "plate_capacity": null,
+    "plates_remaining": null,
+    "plate_changer_show_count": true,
+    "created_at": "2026-12-12T17:01:13",
+    "updated_at": "2026-12-15T21:53:13"
+  }
+]
