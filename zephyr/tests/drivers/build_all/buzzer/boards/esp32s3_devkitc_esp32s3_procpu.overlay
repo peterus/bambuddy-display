@@ -1,0 +1,38 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Speaker on an I2S amplifier at I2S0, with the pins of the Elecrow
+ * CrowPanel Advance (NS4168: SDIN 4, BCLK 5, LRCLK 6) and an enable line.
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/ {
+	speaker: speaker {
+		compatible = "i2s-buzzer";
+		i2s = <&i2s0>;
+		enable-gpios = <&gpio0 7 GPIO_ACTIVE_HIGH>;
+		enable-delay-ms = <10>;
+	};
+};
+
+&pinctrl {
+	i2s0_default: i2s0_default {
+		group1 {
+			pinmux = <I2S0_O_SD_GPIO4>,
+				 <I2S0_O_BCK_GPIO5>,
+				 <I2S0_O_WS_GPIO6>;
+			output-low;
+		};
+	};
+};
+
+&dma {
+	status = "okay";
+};
+
+&i2s0 {
+	status = "okay";
+	pinctrl-0 = <&i2s0_default>;
+	pinctrl-names = "default";
+};

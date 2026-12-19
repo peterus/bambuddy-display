@@ -1,0 +1,59 @@
+# Copyright (c) 2026 Peter Buchegger
+# SPDX-License-Identifier: Apache-2.0
+
+config BUZZER_I2S
+	bool "Speaker on an I2S amplifier"
+	default y
+	depends on DT_HAS_I2S_BUZZER_ENABLED
+	select I2S
+	select GPIO if $(dt_compat_any_has_prop,$(DT_COMPAT_I2S_BUZZER),enable-gpios)
+	help
+	  Enable the buzzer backend for a speaker behind an I2S amplifier.
+	  A feeder thread synthesizes the tone and streams it to the I2S
+	  controller while a tone plays.
+
+if BUZZER_I2S
+
+config BUZZER_I2S_THREAD_PRIORITY
+	int "Feeder thread priority"
+	default 5
+	help
+	  Priority of the thread that synthesizes and queues the samples. It
+	  must run before the I2S queue empties (see BUZZER_I2S_BLOCK_COUNT and
+	  BUZZER_I2S_BLOCK_FRAMES), so it should preempt long-running work
+	  such as display rendering.
+
+config BUZZER_I2S_THREAD_STACK_SIZE
+	int "Feeder thread stack size"
+	default 1536
+	help
+	  Stack size of the feeder thread. It calls the I2S and GPIO drivers
+	  (the amplifier enable may sit behind an I2C expander).
+
+config BUZZER_I2S_BLOCK_FRAMES
+	int "Frames per I2S block"
+	default 128
+	range 16 1023
+	help
+	  Stereo frames of 16-bit samples per block (4 bytes each). Together
+	  with BUZZER_I2S_BLOCK_COUNT this sets the latency of tone changes
+	  and how long the feeder thread may be late.
+
+config BUZZER_I2S_BLOCK_COUNT
+	int "Number of I2S blocks"
+	default 4
+	range 2 16
+	help
+	  Blocks of the per-instance memory slab, in RAM the I2S DMA can
+	  access.
+
+config BUZZER_I2S_HOLD_MS
+	int "Stream hold time after a tone [ms]"
+	default 300
+	help
+	  Silence after a tone keeps the stream (and the amplifier) running
+	  this long, so the gaps of a beep pattern neither restart the stream
+	  nor toggle the amplifier. Then the stream is dropped and the
+	  amplifier disabled.
+
+endif # BUZZER_I2S

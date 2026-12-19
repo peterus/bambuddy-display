@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Out-of-tree stand-in for zephyr/drivers/buzzer/Kconfig: upstream, the
+# Kconfig.* files below are sourced inside its "if BUZZER" block.
+
+if BUZZER
+
+rsource "Kconfig.i2s"
+
+endif # BUZZER
