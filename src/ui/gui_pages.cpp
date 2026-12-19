@@ -1,7 +1,11 @@
 // The data pages of the main screen: Übersicht, Drucker, Warteschlange,
-// Heute. Rebuilt from UiData whenever it changes (Gui::rebuildPage()).
+// Heute. Übersicht and Drucker are built once per shape and filled in place
+// (ui/page_views.h); the others are rebuilt from UiData whenever it changes
+// (Gui::rebuildPage()).
 
 #include <string.h>
+
+#include <type_traits>
 
 #include "core/time_util.h"
 #include "ui/format.h"
@@ -40,11 +44,19 @@ lv_obj_t* tapCard(lv_obj_t* parent, const Metrics& m, lv_event_cb_t cb, void* ud
   return c;
 }
 
-/// Progress ring with the percentage inside; `big`: the printer page's
-/// (thicker stroke, room for "42 %").
-lv_obj_t* percentRing(lv_obj_t* parent, const Metrics& m, int16_t size, bool big, float percent,
-                      uint32_t toneHexValue, const lv_font_t* font) {
-  lv_obj_t* r = ring(parent, size, big ? m.ringWidth * 2 : m.ringWidth, percent, toneHexValue);
+/// Progress ring with the percentage inside, filled by fillRing().
+RingView makeRing(lv_obj_t* parent, const Metrics& m, int16_t size, bool big) {
+  RingView r;
+  r.arc = ring(parent, size, big ? m.ringWidth * 2 : m.ringWidth, -1.0f, palette::kGrey);
+  r.text = label(r.arc, m.fonts.bold, palette::kText, "");
+  lv_obj_center(r.text);
+  return r;
+}
+
+/// `big`: the printer page's ring (thicker stroke, room for "42 %").
+void fillRing(const RingView& r, const Metrics& m, bool big, float percent, uint32_t toneHexValue,
+              const lv_font_t* font) {
+  setRing(r.arc, percent, toneHexValue);
   char buf[12];
   formatPercent(percent, buf, sizeof buf);
   // "100 %" is too wide for the big ring's hero font.
@@ -54,9 +66,42 @@ lv_obj_t* percentRing(lv_obj_t* parent, const Metrics& m, int16_t size, bool big
     char* sp = strchr(buf, ' ');
     if (sp != nullptr) memmove(sp, sp + 1, strlen(sp));
   }
-  lv_obj_t* l = label(r, font, palette::kText, buf);
-  lv_obj_center(l);
-  return r;
+  setFont(r.text, font);
+  setText(r.text, buf);
+}
+
+/// A tray cell (swatch, material, remaining / "leer"), filled by fillTray().
+TrayView makeTray(lv_obj_t* parent, const Metrics& m) {
+  TrayView t;
+  lv_obj_t* cell = vbox(parent, 2);
+  lv_obj_set_flex_align(cell, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_width(cell, m.swatch + m.dim(40));
+  t.swatch = dot(cell, m.swatch, palette::kGrey, palette::kBorder, 1);
+  t.material = labelDots(cell, m.fonts.small, palette::kTextDim, "");
+  lv_obj_set_width(t.material, lv_pct(100));
+  lv_obj_set_style_text_align(t.material, LV_TEXT_ALIGN_CENTER, 0);
+  t.remain = label(cell, m.fonts.small, palette::kTextFaint, "");
+  return t;
+}
+
+void fillTray(const TrayView& t, const AmsTray& tr, bool active) {
+  setHidden(t.material, !tr.loaded);
+  setHidden(t.remain, tr.loaded && tr.remainPct < 0);
+  if (!tr.loaded) {
+    setText(t.remain, "leer");
+    setBgColor(t.swatch, palette::kSurface);
+    setBorder(t.swatch, palette::kBorder, 2);
+    return;
+  }
+  setBgColor(t.swatch, tr.hasColor ? tr.colorRgb : palette::kGrey);
+  setBorder(t.swatch, active ? palette::kText : palette::kBorder, active ? 3 : 1);
+  setText(t.material, tr.material[0] != '\0' ? tr.material : "?");
+  setTextColor(t.material, active ? palette::kText : palette::kTextDim);
+  if (tr.remainPct >= 0) {
+    char buf[12];
+    fmt(buf, sizeof buf, "%d %%", static_cast<int>(tr.remainPct));
+    setText(t.remain, buf);
+  }
 }
 
 /// Width of a content column for `columns` cards side by side.
@@ -70,12 +115,134 @@ uint32_t timeColor(bool stale) { return stale ? palette::kTextFaint : palette::k
 
 }  // namespace
 
+// --- In place ---------------------------------------------------------------------
+
+namespace {
+
+/// FNV-1a, 64 bit.
+struct Fingerprint {
+  uint64_t h = 0xcbf29ce484222325ull;
+  void add(const void* p, size_t n) {
+    const uint8_t* b = static_cast<const uint8_t*>(p);
+    for (size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 0x100000001b3ull;
+  }
+  /// Scalars only: a struct's padding bytes are not part of its value.
+  template <typename T>
+  void add(T v) {
+    static_assert(std::is_scalar<T>::value, "add the fields of a struct");
+    add(&v, sizeof v);
+  }
+  void addText(const char* s) { add(s, s != nullptr ? strlen(s) + 1 : 0); }
+};
+
+}  // namespace
+
+uint64_t Gui::pageInputs(Tab t) const {
+  const UiData& d = data_;
+  Fingerprint f;
+  f.add(t);
+  // Times on these pages: "--:--" without a valid clock, a date unless today.
+  f.add(d.clockValid());
+  f.add(d.tz.utcOffsetMin);
+  f.add(d.tz.euDst);
+  if (d.clockValid()) {
+    const CivilTime today = toLocal(d.now, d.tz);
+    f.add(today.year);
+    f.add(today.month);
+    f.add(today.day);
+  }
+  switch (t) {
+    case Tab::Queue:
+      f.add(d.queue != nullptr);
+      if (d.queue != nullptr) {
+        const QueueSnapshot& q = *d.queue;
+        f.add(q.count);
+        f.add(q.pendingTotal);
+        f.add(q.printingTotal);
+        for (uint8_t i = 0; i < q.count && i < kMaxQueueItems; ++i) {
+          const QueueItem& it = q.items[i];
+          f.addText(it.name);
+          f.addText(it.printerName);
+          f.add(it.printTimeSec);
+          f.add(it.manualStart);
+          f.add(it.scheduledEpoch);
+          f.addText(it.waitingReason);
+        }
+      }
+      break;
+    case Tab::Today:
+      f.add(d.history != nullptr);
+      if (d.history != nullptr) {
+        const HistorySnapshot& h = *d.history;
+        f.add(h.count);
+        f.add(h.total);
+        f.add(h.completed);
+        f.add(h.failed);
+        f.add(h.cancelled);
+        for (uint8_t i = 0; i < h.count && i < kMaxHistoryItems; ++i) {
+          const HistoryItem& it = h.items[i];
+          f.addText(it.name);
+          f.addText(it.printerName);
+          f.add(it.result);
+          f.add(it.endEpoch);
+          f.add(it.durationSec);
+        }
+      }
+      break;
+    case Tab::Settings: {
+      const Settings& s = settings();
+      f.add(s.autoBrightness);
+      f.add(s.brightness);
+      f.add(s.beepEnabled);
+      f.add(s.quietEnabled);
+      f.add(s.quietStartMin);
+      f.add(s.quietEndMin);
+      f.add(s.pollIntervalMin);
+      f.add(d.unacknowledgedAlerts());
+      f.add(d.alertCount());
+      f.addText(d.ota.announced);
+      f.addText(d.info.firmware);
+      break;
+    }
+    default:
+      break;
+  }
+  return f.h;
+}
+
+bool Gui::fillInPlace(Tab t) {
+  const size_t i = static_cast<size_t>(t);
+  if (t == Tab::Overview) {
+    if (overview_.shape.empty() || !(overview_.shape == overviewShape())) return false;
+    fillOverview();
+    return true;
+  }
+  if (t == Tab::Printer) {
+    if (printer_.shape.empty() || !(printer_.shape == printerShape())) return false;
+    fillPrinter();
+    return true;
+  }
+  const uint64_t inputs = pageInputs(t);
+  if ((inputsValid_ & (1u << i)) != 0 && inputs_[i] == inputs) return true;  // nothing new
+  // Rebuilt by the caller from these inputs.
+  inputs_[i] = inputs;
+  inputsValid_ = static_cast<uint8_t>(inputsValid_ | (1u << i));
+  return false;
+}
+
 // --- Übersicht ----------------------------------------------------------------------
+
+PageShape Gui::overviewShape() const {
+  const UiData& d = data_;
+  return {static_cast<uint8_t>(d.unacknowledgedAlerts() > 0 ? 1 : 0),
+          static_cast<uint8_t>(d.poll == nullptr ? 0xFF : d.printerCount())};
+}
 
 void Gui::buildOverview(lv_obj_t* page) {
   const UiData& d = data_;
-  const size_t unack = d.unacknowledgedAlerts();
-  if (unack > 0) {
+  OverviewView& v = overview_;
+  v = OverviewView{};
+  if (d.unacknowledgedAlerts() > 0) {
     lv_obj_t* b = tapCard(page, m_, onAlertBanner, nullptr);
     lv_obj_set_style_bg_color(b, col(palette::kAmber), 0);
     lv_obj_set_flex_flow(b, LV_FLEX_FLOW_ROW);
@@ -83,77 +250,136 @@ void Gui::buildOverview(lv_obj_t* page) {
     lv_obj_set_style_pad_gap(b, m_.gap, 0);
     lv_obj_set_style_pad_ver(b, m_.dim(12), 0);
     label(b, m_.fonts.body, palette::kOnColor, icon::kBell);
-    char buf[48];
-    fmt(buf, sizeof buf, "%u neue Meldung%s", static_cast<unsigned>(unack), unack == 1 ? "" : "en");
-    lv_obj_t* t = label(b, m_.fonts.bold, palette::kOnColor, buf);
-    lv_obj_set_flex_grow(t, 1);
+    v.bannerText = label(b, m_.fonts.bold, palette::kOnColor, "");
+    lv_obj_set_flex_grow(v.bannerText, 1);
     label(b, m_.fonts.body, palette::kOnColor, icon::kRight);
   }
+  v.shape = overviewShape();
   if (d.poll == nullptr) {
     emptyState(page, m_, icon::kData, "Noch keine Daten", "Warte auf die erste Abfrage …");
-    return;
-  }
-  if (d.printerCount() == 0) {
+  } else if (d.printerCount() == 0) {
     emptyState(page, m_, icon::kPrinter, "Keine Drucker",
                "In Bambuddy ist kein Drucker eingerichtet.");
-    return;
+  } else {
+    lv_obj_t* grid = box(page);
+    lv_obj_set_width(grid, lv_pct(100));
+    lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_style_pad_gap(grid, m_.gap, 0);
+    const int32_t w = columnWidth(m_, m_.cardColumns);
+    for (uint8_t i = 0; i < d.printerCount(); ++i) {
+      OverviewView::Card& c = v.cards[i];
+      c.card = tapCard(grid, m_, onPrinterCard, toUd(i));
+      lv_obj_set_width(c.card, w);
+      lv_obj_set_style_border_side(c.card, LV_BORDER_SIDE_LEFT, 0);
+
+      lv_obj_t* head = hbox(c.card, m_.gap);
+      lv_obj_set_width(head, lv_pct(100));
+      c.name = labelDots(head, m_.fonts.bold, palette::kText, "");
+      lv_obj_set_flex_grow(c.name, 1);
+      c.badge = badge(head, m_, "", palette::kGrey);
+
+      lv_obj_t* body = hbox(c.card, m_.gap * 2);
+      lv_obj_set_width(body, lv_pct(100));
+      c.ring = makeRing(body, m_, m_.ring, false);
+      lv_obj_t* info = vbox(body, m_.dim(4));
+      lv_obj_set_flex_grow(info, 1);
+      c.note = label(info, m_.fonts.small, palette::kTextDim, "");
+      c.job = labelDots(info, m_.fonts.body, palette::kText, "");
+      lv_obj_set_width(c.job, lv_pct(100));
+      c.remaining = label(info, m_.fonts.bold, palette::kText, "");
+      c.eta = label(info, m_.fonts.small, palette::kTextDim, "");
+    }
   }
-  const bool stale = dataStale(d);
-  lv_obj_t* grid = box(page);
-  lv_obj_set_width(grid, lv_pct(100));
-  lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
-  lv_obj_set_style_pad_gap(grid, m_.gap, 0);
-  const int32_t w = columnWidth(m_, m_.cardColumns);
+  fillOverview();
+}
+
+void Gui::fillOverview() {
+  const UiData& d = data_;
+  OverviewView& v = overview_;
   char buf[96];
+  if (v.bannerText != nullptr) {
+    const size_t unack = d.unacknowledgedAlerts();
+    fmt(buf, sizeof buf, "%u neue Meldung%s", static_cast<unsigned>(unack), unack == 1 ? "" : "en");
+    setText(v.bannerText, buf);
+  }
+  if (d.poll == nullptr) return;
+  const bool stale = dataStale(d);
   for (uint8_t i = 0; i < d.printerCount(); ++i) {
     const PrinterStatus& s = d.poll->printers[i];
+    const OverviewView::Card& c = v.cards[i];
     const uint32_t tone = toneHex(printerTone(s));
-    lv_obj_t* c = tapCard(grid, m_, onPrinterCard, toUd(i));
-    lv_obj_set_width(c, w);
-    lv_obj_set_style_border_side(c, LV_BORDER_SIDE_LEFT, 0);
-    lv_obj_set_style_border_width(c, m_.dim(5), 0);
-    lv_obj_set_style_border_color(c, col(tone), 0);
-
-    lv_obj_t* head = hbox(c, m_.gap);
-    lv_obj_set_width(head, lv_pct(100));
-    lv_obj_t* name = labelDots(head, m_.fonts.bold, palette::kText,
-                               s.name[0] != '\0' ? s.name : "Drucker");
-    lv_obj_set_flex_grow(name, 1);
-    badge(head, m_, printerStateLabel(s), tone);
-
-    lv_obj_t* body = hbox(c, m_.gap * 2);
-    lv_obj_set_width(body, lv_pct(100));
+    setBorder(c.card, tone, m_.dim(5));
+    setText(c.name, s.name[0] != '\0' ? s.name : "Drucker");
+    setText(c.badge, printerStateLabel(s));
+    setBgColor(c.badge, tone);
     const bool progress = showsProgress(s);
-    percentRing(body, m_, m_.ring, false, progress ? s.progress : -1.0f, tone,
-                m_.fonts.bold);
-    lv_obj_t* info = vbox(body, m_.dim(4));
-    lv_obj_set_flex_grow(info, 1);
+    fillRing(c.ring, m_, false, progress ? s.progress : -1.0f, tone, m_.fonts.bold);
+
+    const bool job = s.available && s.connected && progress && s.jobName[0] != '\0';
+    setHidden(c.note, job);
+    setHidden(c.job, !job);
     if (!s.available) {
-      label(info, m_.fonts.small, palette::kTextDim, "Status nicht abrufbar");
+      setText(c.note, "Status nicht abrufbar");
+      setFont(c.note, m_.fonts.small);
     } else if (!s.connected) {
-      label(info, m_.fonts.small, palette::kTextDim, "Nicht mit Bambuddy verbunden");
-    } else if (progress && s.jobName[0] != '\0') {
-      char name2[kFileNameLen];
-      lv_obj_t* job = labelDots(info, m_.fonts.body, palette::kText,
-                                displayName(s.jobName, name2, sizeof name2));
-      lv_obj_set_width(job, lv_pct(100));
-      remainingText(s, buf, sizeof buf);
-      if (buf[0] != '\0') label(info, m_.fonts.bold, timeColor(stale), buf);
-      etaText(d, s, d.poll->epoch, buf, sizeof buf);
-      if (buf[0] != '\0') {
-        label(info, m_.fonts.small, s.state == PrintState::Pause ? palette::kAmber : palette::kTextDim,
-              buf);
-      }
-    } else {
-      label(info, m_.fonts.body, palette::kTextDim, "Kein aktiver Druck");
+      setText(c.note, "Nicht mit Bambuddy verbunden");
+      setFont(c.note, m_.fonts.small);
+    } else if (!job) {
+      setText(c.note, "Kein aktiver Druck");
+      setFont(c.note, m_.fonts.body);
     }
+    buf[0] = '\0';
+    if (job) {
+      char name[kFileNameLen];
+      setText(c.job, displayName(s.jobName, name, sizeof name));
+      remainingText(s, buf, sizeof buf);
+    }
+    setHidden(c.remaining, buf[0] == '\0');
+    setText(c.remaining, buf);
+    setTextColor(c.remaining, timeColor(stale));
+    buf[0] = '\0';
+    if (job) etaText(d, s, d.poll->epoch, buf, sizeof buf);
+    setHidden(c.eta, buf[0] == '\0');
+    setText(c.eta, buf);
+    setTextColor(c.eta, s.state == PrintState::Pause ? palette::kAmber : palette::kTextDim);
   }
 }
 
 // --- Drucker ------------------------------------------------------------------------
 
+PageShape Gui::printerShape() const {
+  const UiData& d = data_;
+  if (d.poll == nullptr || d.printerCount() == 0) {
+    return {0xFF, static_cast<uint8_t>(d.poll == nullptr ? 1 : 0)};
+  }
+  const uint8_t idx = nav_.printer < d.printerCount() ? nav_.printer : 0;
+  const PrinterStatus& s = d.poll->printers[idx];
+  PageShape shape = {static_cast<uint8_t>(d.printerCount()), static_cast<uint8_t>(s.available)};
+  if (!s.available) return shape;
+  shape.push_back(s.connected && s.hmsCount > 0
+                      ? static_cast<uint8_t>(s.hmsCount < kMaxHmsErrors ? s.hmsCount : kMaxHmsErrors)
+                      : 0);
+  const AmsInfo* ams = d.amsOf(idx);
+  if (s.connected && ams != nullptr && (ams->unitCount > 0 || ams->externalCount > 0)) {
+    const uint8_t units = ams->unitCount < kMaxAmsUnits ? ams->unitCount : kMaxAmsUnits;
+    shape.push_back(units);
+    for (uint8_t u = 0; u < units; ++u) {
+      const uint8_t n = ams->units[u].trayCount;
+      shape.push_back(n < kAmsSlots ? n : kAmsSlots);
+    }
+    shape.push_back(ams->externalCount < kMaxExternalSpools ? ams->externalCount
+                                                            : kMaxExternalSpools);
+  } else {
+    shape.push_back(0xFF);  // no filament section
+  }
+  return shape;
+}
+
 void Gui::buildPrinter(lv_obj_t* page) {
   const UiData& d = data_;
+  PrinterView& v = printer_;
+  v = PrinterView{};
+  v.shape = printerShape();
   if (d.poll == nullptr || d.printerCount() == 0) {
     emptyState(page, m_, icon::kPrinter, d.poll == nullptr ? "Noch keine Daten" : "Keine Drucker",
                nullptr);
@@ -161,29 +387,25 @@ void Gui::buildPrinter(lv_obj_t* page) {
   }
   const uint8_t idx = nav_.printer < d.printerCount() ? nav_.printer : 0;
   const PrinterStatus& s = d.poll->printers[idx];
-  const uint32_t tone = toneHex(printerTone(s));
-  const bool stale = dataStale(d);
-  char buf[128];
 
   if (d.printerCount() > 1) {
     lv_obj_t* chips = hbox(page, m_.gap);
     lv_obj_set_width(chips, lv_pct(100));
     lv_obj_set_flex_flow(chips, LV_FLEX_FLOW_ROW_WRAP);
     for (uint8_t i = 0; i < d.printerCount(); ++i) {
-      const PrinterStatus& p = d.poll->printers[i];
-      const bool sel = i == idx;
-      lv_obj_t* b = button(chips, m_, nullptr, p.name[0] != '\0' ? p.name : "Drucker",
-                           onPrinterCard, toUd(i), sel ? palette::kAccent : palette::kSurface,
-                           sel ? palette::kOnColor : palette::kText);
-      lv_obj_set_style_pad_hor(b, m_.pad + 4, 0);
-      lv_obj_t* d0 = dot(b, m_.dim(12), toneHex(printerTone(p)), 0, 0);
-      lv_obj_move_to_index(d0, 0);
+      PrinterView::Chip& chip = v.chips[i];
+      chip.button = button(chips, m_, nullptr, "", onPrinterCard, toUd(i));
+      chip.name = lv_obj_get_child(chip.button, 0);
+      lv_obj_set_style_pad_hor(chip.button, m_.pad + 4, 0);
+      chip.dot = dot(chip.button, m_.dim(12), palette::kGrey, 0, 0);
+      lv_obj_move_to_index(chip.dot, 0);
     }
   }
 
   if (!s.available) {
     emptyState(page, m_, icon::kWarning, "Status nicht abrufbar",
                "Bambuddy hat für diesen Drucker keine Daten geliefert.");
+    fillPrinter();
     return;
   }
 
@@ -211,47 +433,23 @@ void Gui::buildPrinter(lv_obj_t* page) {
   lv_obj_t* hero = card(heroInColumn ? colA : page, m_);
   lv_obj_t* hrow = hbox(hero, m_.gap * 2);
   lv_obj_set_width(hrow, lv_pct(100));
-  const bool progress = showsProgress(s);
-  percentRing(hrow, m_, m_.heroRing, true, progress ? s.progress : -1.0f, tone, m_.fonts.hero);
+  v.ring = makeRing(hrow, m_, m_.heroRing, true);
   lv_obj_t* info = vbox(hrow, m_.dim(6));
   lv_obj_set_flex_grow(info, 1);
   lv_obj_t* badges = hbox(info, m_.gap);
-  badge(badges, m_, printerStateLabel(s), tone);
-  if (s.connected && s.doorOpen) badge(badges, m_, "Tür offen", palette::kAmber);
-  if (!s.connected) {
-    lv_obj_t* t = label(info, m_.fonts.body, palette::kTextDim, "Nicht mit Bambuddy verbunden");
-    lv_obj_set_width(t, lv_pct(100));
-    lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
-  } else if (progress && s.jobName[0] != '\0') {
-    char name[kFileNameLen];
-    lv_obj_t* job = label(info, m_.fonts.bold, palette::kText,
-                          displayName(s.jobName, name, sizeof name));
-    lv_obj_set_width(job, lv_pct(100));
-    lv_label_set_long_mode(job, LV_LABEL_LONG_WRAP);
-    remainingText(s, buf, sizeof buf);
-    if (buf[0] != '\0') label(info, m_.fonts.body, timeColor(stale), buf);
-    etaText(d, s, d.poll->epoch, buf, sizeof buf);
-    if (buf[0] != '\0') {
-      label(info, m_.fonts.body, s.state == PrintState::Pause ? palette::kAmber : palette::kTextDim,
-            buf);
-    }
-    if (s.state == PrintState::Finish) label(info, m_.fonts.small, palette::kGreen, "Druck abgeschlossen");
-    if (s.state == PrintState::Failed) label(info, m_.fonts.small, palette::kRed, "Druck abgebrochen");
-    if (s.totalLayers > 0) {
-      fmt(buf, sizeof buf, "%s Schicht %ld / %ld", icon::kLayers, static_cast<long>(s.layerNum),
-          static_cast<long>(s.totalLayers));
-      label(info, m_.fonts.small, palette::kTextDim, buf);
-    }
-  } else {
-    label(info, m_.fonts.body, palette::kTextDim, "Kein aktiver Druck");
-  }
-  if (s.connected && isPrintActive(s.state) && s.stageName[0] != '\0') {
-    lv_obj_t* st = label(hero, m_.fonts.small,
-                         s.state == PrintState::Pause ? palette::kAmber : palette::kTextDim,
-                         s.stageName);
-    lv_obj_set_width(st, lv_pct(100));
-    lv_label_set_long_mode(st, LV_LABEL_LONG_WRAP);
-  }
+  v.state = badge(badges, m_, "", palette::kGrey);
+  v.door = badge(badges, m_, "Tür offen", palette::kAmber);
+  // The job name, or why there is none.
+  v.job = label(info, m_.fonts.bold, palette::kText, "");
+  lv_obj_set_width(v.job, lv_pct(100));
+  lv_label_set_long_mode(v.job, LV_LABEL_LONG_WRAP);
+  v.remaining = label(info, m_.fonts.body, palette::kText, "");
+  v.eta = label(info, m_.fonts.body, palette::kTextDim, "");
+  v.result = label(info, m_.fonts.small, palette::kGreen, "");
+  v.layers = label(info, m_.fonts.small, palette::kTextDim, "");
+  v.stage = label(hero, m_.fonts.small, palette::kTextDim, "");
+  lv_obj_set_width(v.stage, lv_pct(100));
+  lv_label_set_long_mode(v.stage, LV_LABEL_LONG_WRAP);
   // Later: pause / resume / stop with a confirmation dialog. The row exists
   // so the layout is ready; nothing writes to Bambuddy today.
   lv_obj_t* actions = hbox(hero, m_.gap);
@@ -260,127 +458,216 @@ void Gui::buildPrinter(lv_obj_t* page) {
   if (!heroInColumn) columns();
 
   // Temperatures.
-  if (s.connected) {
-    const Temperatures& t = s.temps;
-    caption(colA, m_, "TEMPERATUREN");
-    lv_obj_t* tiles = hbox(colA, m_.gap);
-    lv_obj_set_width(tiles, lv_pct(100));
-    const int16_t n = t.hasChamber ? 3 : 2;
-    const int32_t tw = columnWidth(m_, twoColumns ? 2 : 1);
-    const int32_t tileW = (tw - (n - 1) * m_.gap) / n;
-    struct TempTile {
-      const char* name;
-      float v, target;
-    };
-    const TempTile list[] = {{"Düse", t.nozzle, t.nozzleTarget},
-                             {"Bett", t.bed, t.bedTarget},
-                             {"Kammer", t.chamber, t.chamberTarget}};
-    for (int16_t i = 0; i < n; ++i) {
-      lv_obj_t* tile = card(tiles, m_);
-      lv_obj_set_width(tile, tileW);
-      lv_obj_set_style_pad_gap(tile, 0, 0);
-      fmt(buf, sizeof buf, "%s %s", icon::kTemp, list[i].name);
-      label(tile, m_.fonts.small, palette::kTextDim, buf);
-      // Current value big, the target below (a tile is narrow on small panels).
-      formatTemp(list[i].v, 0, buf, sizeof buf);
-      label(tile, m_.fonts.bold, list[i].target > 0 ? palette::kText : palette::kTextDim, buf);
-      if (list[i].target > 0) {
-        fmt(buf, sizeof buf, "%s %d°", icon::kNext, static_cast<int>(list[i].target + 0.5f));
-        label(tile, m_.fonts.small, palette::kAmber, buf);
-      }
-    }
+  v.tempCaption = caption(colA, m_, "TEMPERATUREN");
+  v.tempRow = hbox(colA, m_.gap);
+  lv_obj_set_width(v.tempRow, lv_pct(100));
+  const char* const tileNames[] = {"Düse", "Bett", "Kammer"};
+  char buf[64];
+  for (size_t i = 0; i < 3; ++i) {
+    PrinterView::Tile& t = v.tiles[i];
+    t.tile = card(v.tempRow, m_);
+    lv_obj_set_style_pad_gap(t.tile, 0, 0);
+    fmt(buf, sizeof buf, "%s %s", icon::kTemp, tileNames[i]);
+    label(t.tile, m_.fonts.small, palette::kTextDim, buf);
+    // Current value big, the target below (a tile is narrow).
+    t.value = label(t.tile, m_.fonts.bold, palette::kText, "");
+    t.target = label(t.tile, m_.fonts.small, palette::kAmber, "");
   }
 
   // HMS errors.
-  if (s.connected && s.hmsCount > 0) {
+  const uint8_t hmsCount = v.shape[2];
+  if (hmsCount > 0) {
     caption(colA, m_, "MELDUNGEN DES DRUCKERS");
-    for (uint8_t i = 0; i < s.hmsCount && i < kMaxHmsErrors; ++i) {
-      const HmsError& e = s.hms[i];
-      const uint32_t ht = toneHex(hmsTone(e.severity));
-      lv_obj_t* c = card(colA, m_);
-      lv_obj_set_style_border_side(c, LV_BORDER_SIDE_LEFT, 0);
-      lv_obj_set_style_border_width(c, m_.dim(5), 0);
-      lv_obj_set_style_border_color(c, col(ht), 0);
-      char code[24];
-      formatHmsCode(e, code, sizeof code);
-      fmt(buf, sizeof buf, "%s %s", hmsSeverityLabel(e.severity), code);
-      label(c, m_.fonts.bold, ht, buf);
-      lv_obj_t* desc = label(c, m_.fonts.small,
-                             e.description[0] != '\0' ? palette::kText : palette::kTextFaint,
-                             e.description[0] != '\0' ? e.description : "Keine Beschreibung");
-      lv_obj_set_width(desc, lv_pct(100));
-      lv_label_set_long_mode(desc, LV_LABEL_LONG_WRAP);
+    for (uint8_t i = 0; i < hmsCount; ++i) {
+      PrinterView::Hms& h = v.hms[i];
+      h.card = card(colA, m_);
+      lv_obj_set_style_border_side(h.card, LV_BORDER_SIDE_LEFT, 0);
+      h.code = label(h.card, m_.fonts.bold, palette::kText, "");
+      h.text = label(h.card, m_.fonts.small, palette::kText, "");
+      lv_obj_set_width(h.text, lv_pct(100));
+      lv_label_set_long_mode(h.text, LV_LABEL_LONG_WRAP);
     }
-    if (s.hmsDropped > 0) {
-      fmt(buf, sizeof buf, "+ %u weitere", static_cast<unsigned>(s.hmsDropped));
-      label(colA, m_.fonts.small, palette::kTextDim, buf);
-    }
+    v.hmsMore = label(colA, m_.fonts.small, palette::kTextDim, "");
   }
 
   // AMS / filament.
-  const AmsInfo* ams = d.amsOf(idx);
-  if (s.connected && ams != nullptr && (ams->unitCount > 0 || ams->externalCount > 0)) {
+  if (v.shape[3] != 0xFF) {
     caption(colB, m_, "FILAMENT");
-    auto trayCell = [&](lv_obj_t* parent, const AmsTray& tr, bool active) {
-      lv_obj_t* cell = vbox(parent, 2);
-      lv_obj_set_flex_align(cell, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-      lv_obj_set_width(cell, m_.swatch + m_.dim(40));
-      if (tr.loaded) {
-        dot(cell, m_.swatch, tr.hasColor ? tr.colorRgb : palette::kGrey,
-            active ? palette::kText : palette::kBorder, active ? 3 : 1);
-        lv_obj_t* mat = labelDots(cell, m_.fonts.small, active ? palette::kText : palette::kTextDim,
-                                  tr.material[0] != '\0' ? tr.material : "?");
-        lv_obj_set_width(mat, lv_pct(100));
-        lv_obj_set_style_text_align(mat, LV_TEXT_ALIGN_CENTER, 0);
-        if (tr.remainPct >= 0) {
-          fmt(buf, sizeof buf, "%d %%", static_cast<int>(tr.remainPct));
-          label(cell, m_.fonts.small, palette::kTextFaint, buf);
-        }
-      } else {
-        lv_obj_t* empty = dot(cell, m_.swatch, palette::kSurface, palette::kBorder, 2);
-        (void)empty;
-        label(cell, m_.fonts.small, palette::kTextFaint, "leer");
-      }
-    };
-    for (uint8_t u = 0; u < ams->unitCount && u < kMaxAmsUnits; ++u) {
-      const AmsUnit& unit = ams->units[u];
+    for (uint8_t u = 0; u < v.shape[3]; ++u) {
+      PrinterView::Unit& unit = v.units[u];
       lv_obj_t* c = card(colB, m_);
       lv_obj_t* head = hbox(c, m_.gap);
       lv_obj_set_width(head, lv_pct(100));
-      amsUnitName(unit, buf, sizeof buf);
-      lv_obj_t* nm = label(head, m_.fonts.bold, palette::kText, buf);
-      lv_obj_set_flex_grow(nm, 1);
-      if (unit.humidityPct >= 0) {
-        fmt(buf, sizeof buf, "%d %% rF", static_cast<int>(unit.humidityPct));
-        label(head, m_.fonts.small, palette::kTextDim, buf);
-      }
-      if (unit.hasTemp) {
-        fmt(buf, sizeof buf, "%d°", static_cast<int>(unit.tempC + 0.5f));
-        label(head, m_.fonts.small, palette::kTextDim, buf);
-      }
+      unit.name = label(head, m_.fonts.bold, palette::kText, "");
+      lv_obj_set_flex_grow(unit.name, 1);
+      unit.humidity = label(head, m_.fonts.small, palette::kTextDim, "");
+      unit.temp = label(head, m_.fonts.small, palette::kTextDim, "");
       lv_obj_t* trays = hbox(c, m_.gap);
       lv_obj_set_width(trays, lv_pct(100));
       lv_obj_set_flex_align(trays, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_START,
                             LV_FLEX_ALIGN_START);
-      for (uint8_t t = 0; t < unit.trayCount && t < kAmsSlots; ++t) {
-        trayCell(trays, unit.trays[t], amsGlobalTray(unit, t) == ams->trayNow);
-      }
+      for (uint8_t t = 0; t < v.shape[4 + u]; ++t) unit.trays[t] = makeTray(trays, m_);
     }
-    if (ams->externalCount > 0) {
+    const uint8_t external = v.shape[4 + v.shape[3]];
+    if (external > 0) {
       lv_obj_t* c = card(colB, m_);
       label(c, m_.fonts.bold, palette::kText, "Externe Spule");
       lv_obj_t* trays = hbox(c, m_.gap);
-      for (uint8_t t = 0; t < ams->externalCount && t < kMaxExternalSpools; ++t) {
-        trayCell(trays, ams->external[t], ams->external[t].id == ams->trayNow);
+      for (uint8_t t = 0; t < external; ++t) v.external[t] = makeTray(trays, m_);
+    }
+  }
+  // Camera snapshot.
+  v.camera = button(colB, m_, icon::kCamera, "Kamerabild", onCamera, nullptr);
+  lv_obj_set_width(v.camera, lv_pct(100));
+
+  fillPrinter();
+}
+
+void Gui::fillPrinter() {
+  const UiData& d = data_;
+  const PrinterView& v = printer_;
+  if (d.poll == nullptr || d.printerCount() == 0) return;
+  const uint8_t idx = nav_.printer < d.printerCount() ? nav_.printer : 0;
+  const PrinterStatus& s = d.poll->printers[idx];
+  char buf[128];
+
+  if (d.printerCount() > 1) {
+    for (uint8_t i = 0; i < d.printerCount(); ++i) {
+      const PrinterStatus& p = d.poll->printers[i];
+      const PrinterView::Chip& chip = v.chips[i];
+      const bool sel = i == idx;
+      setBgColor(chip.button, sel ? palette::kAccent : palette::kSurface);
+      setText(chip.name, p.name[0] != '\0' ? p.name : "Drucker");
+      setTextColor(chip.name, sel ? palette::kOnColor : palette::kText);
+      setBgColor(chip.dot, toneHex(printerTone(p)));
+    }
+  }
+  if (!s.available) return;
+
+  const uint32_t tone = toneHex(printerTone(s));
+  const bool stale = dataStale(d);
+  const bool progress = showsProgress(s);
+  fillRing(v.ring, m_, true, progress ? s.progress : -1.0f, tone, m_.fonts.hero);
+  setText(v.state, printerStateLabel(s));
+  setBgColor(v.state, tone);
+  setHidden(v.door, !(s.connected && s.doorOpen));
+
+  const bool job = s.connected && progress && s.jobName[0] != '\0';
+  setFont(v.job, job ? m_.fonts.bold : m_.fonts.body);
+  setTextColor(v.job, job ? palette::kText : palette::kTextDim);
+  buf[0] = '\0';
+  if (job) {
+    char name[kFileNameLen];
+    setText(v.job, displayName(s.jobName, name, sizeof name));
+    remainingText(s, buf, sizeof buf);
+  } else {
+    setText(v.job, s.connected ? "Kein aktiver Druck" : "Nicht mit Bambuddy verbunden");
+  }
+  setHidden(v.remaining, buf[0] == '\0');
+  setText(v.remaining, buf);
+  setTextColor(v.remaining, timeColor(stale));
+  buf[0] = '\0';
+  if (job) etaText(d, s, d.poll->epoch, buf, sizeof buf);
+  setHidden(v.eta, buf[0] == '\0');
+  setText(v.eta, buf);
+  setTextColor(v.eta, s.state == PrintState::Pause ? palette::kAmber : palette::kTextDim);
+  const bool finished = job && s.state == PrintState::Finish;
+  const bool failed = job && s.state == PrintState::Failed;
+  setHidden(v.result, !finished && !failed);
+  setText(v.result, failed ? "Druck abgebrochen" : "Druck abgeschlossen");
+  setTextColor(v.result, failed ? palette::kRed : palette::kGreen);
+  setHidden(v.layers, !(job && s.totalLayers > 0));
+  if (job && s.totalLayers > 0) {
+    fmt(buf, sizeof buf, "%s Schicht %ld / %ld", icon::kLayers, static_cast<long>(s.layerNum),
+        static_cast<long>(s.totalLayers));
+    setText(v.layers, buf);
+  }
+  const bool stage = s.connected && isPrintActive(s.state) && s.stageName[0] != '\0';
+  setHidden(v.stage, !stage);
+  if (stage) {
+    setText(v.stage, s.stageName);
+    setTextColor(v.stage, s.state == PrintState::Pause ? palette::kAmber : palette::kTextDim);
+  }
+
+  // Temperatures.
+  setHidden(v.tempCaption, !s.connected);
+  setHidden(v.tempRow, !s.connected);
+  if (s.connected) {
+    const Temperatures& t = s.temps;
+    const int16_t n = t.hasChamber ? 3 : 2;
+    const int32_t tw = columnWidth(m_, m_.density != UiDensity::Large ? 2 : 1);
+    const int32_t tileW = (tw - (n - 1) * m_.gap) / n;
+    const float values[][2] = {{t.nozzle, t.nozzleTarget},
+                               {t.bed, t.bedTarget},
+                               {t.chamber, t.chamberTarget}};
+    for (int16_t i = 0; i < 3; ++i) {
+      const PrinterView::Tile& tile = v.tiles[i];
+      setHidden(tile.tile, i >= n);
+      if (i >= n) continue;
+      setWidth(tile.tile, tileW);
+      const float target = values[i][1];
+      formatTemp(values[i][0], 0, buf, sizeof buf);
+      setText(tile.value, buf);
+      setTextColor(tile.value, target > 0 ? palette::kText : palette::kTextDim);
+      setHidden(tile.target, target <= 0);
+      if (target > 0) {
+        fmt(buf, sizeof buf, "%s %d°", icon::kNext, static_cast<int>(target + 0.5f));
+        setText(tile.target, buf);
       }
     }
   }
 
-  // Camera snapshot.
-  if (s.connected) {
-    lv_obj_t* cam = button(colB, m_, icon::kCamera, "Kamerabild", onCamera, nullptr);
-    lv_obj_set_width(cam, lv_pct(100));
+  // HMS errors (the shape holds their number).
+  const uint8_t hmsCount = v.shape[2];
+  for (uint8_t i = 0; i < hmsCount; ++i) {
+    const HmsError& e = s.hms[i];
+    const PrinterView::Hms& h = v.hms[i];
+    const uint32_t ht = toneHex(hmsTone(e.severity));
+    setBorder(h.card, ht, m_.dim(5));
+    char code[24];
+    formatHmsCode(e, code, sizeof code);
+    fmt(buf, sizeof buf, "%s %s", hmsSeverityLabel(e.severity), code);
+    setText(h.code, buf);
+    setTextColor(h.code, ht);
+    const bool known = e.description[0] != '\0';
+    setText(h.text, known ? e.description : "Keine Beschreibung");
+    setTextColor(h.text, known ? palette::kText : palette::kTextFaint);
   }
+  if (v.hmsMore != nullptr) {
+    setHidden(v.hmsMore, s.hmsDropped == 0);
+    fmt(buf, sizeof buf, "+ %u weitere", static_cast<unsigned>(s.hmsDropped));
+    setText(v.hmsMore, buf);
+  }
+
+  // AMS / filament.
+  const AmsInfo* ams = d.amsOf(idx);
+  if (v.shape[3] != 0xFF && ams != nullptr) {
+    for (uint8_t u = 0; u < v.shape[3]; ++u) {
+      const AmsUnit& unit = ams->units[u];
+      const PrinterView::Unit& uv = v.units[u];
+      amsUnitName(unit, buf, sizeof buf);
+      setText(uv.name, buf);
+      setHidden(uv.humidity, unit.humidityPct < 0);
+      if (unit.humidityPct >= 0) {
+        fmt(buf, sizeof buf, "%d %% rF", static_cast<int>(unit.humidityPct));
+        setText(uv.humidity, buf);
+      }
+      setHidden(uv.temp, !unit.hasTemp);
+      if (unit.hasTemp) {
+        fmt(buf, sizeof buf, "%d°", static_cast<int>(unit.tempC + 0.5f));
+        setText(uv.temp, buf);
+      }
+      for (uint8_t t = 0; t < v.shape[4 + u]; ++t) {
+        fillTray(uv.trays[t], unit.trays[t], amsGlobalTray(unit, t) == ams->trayNow);
+      }
+    }
+    const uint8_t external = v.shape[4 + v.shape[3]];
+    for (uint8_t t = 0; t < external; ++t) {
+      fillTray(v.external[t], ams->external[t], ams->external[t].id == ams->trayNow);
+    }
+  }
+
+  setHidden(v.camera, !s.connected);
 }
 
 // --- Warteschlange ------------------------------------------------------------------

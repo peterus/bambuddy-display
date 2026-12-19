@@ -359,14 +359,14 @@ void Gui::updateChrome() {
   chromeMinute_ = data_.now / 60;
   char buf[48];
   clockText(data_, data_.now, buf, sizeof buf);
-  lv_label_set_text(railClock_, buf);
+  setText(railClock_, buf);
 
   const char* title = kTabs[static_cast<size_t>(nav_.tab)].name;
   if (nav_.tab == Tab::Printer && nav_.printer < data_.printerCount() &&
       data_.poll->printers[nav_.printer].name[0] != '\0') {
     title = data_.poll->printers[nav_.printer].name;
   }
-  lv_label_set_text(statusTitle_, title);
+  setText(statusTitle_, title);
 
   bool warn = false;
   freshnessText(data_, buf, sizeof buf, warn);
@@ -377,15 +377,14 @@ void Gui::updateChrome() {
         data_.lastOutcome == PollOutcome::Unreachable ? "offline" : "Fehler");
     warn = true;
   }
-  lv_label_set_text(statusFresh_, buf);
-  lv_obj_set_style_text_color(statusFresh_, col(warn ? palette::kAmber : palette::kTextDim), 0);
+  setText(statusFresh_, buf);
+  setTextColor(statusFresh_, warn ? palette::kAmber : palette::kTextDim);
 
   const size_t unack = data_.unacknowledgedAlerts();
+  setHidden(statusBell_, unack == 0);
   if (unack > 0) {
-    lv_obj_remove_flag(statusBell_, LV_OBJ_FLAG_HIDDEN);
-    lv_label_set_text_fmt(statusBellCount_, "%u", static_cast<unsigned>(unack));
-  } else {
-    lv_obj_add_flag(statusBell_, LV_OBJ_FLAG_HIDDEN);
+    fmt(buf, sizeof buf, "%u", static_cast<unsigned>(unack));
+    setText(statusBellCount_, buf);
   }
 }
 
@@ -434,6 +433,7 @@ void Gui::refreshVisible(bool all) {
 
 void Gui::rebuildPage(Tab t) {
   stale_ = static_cast<uint8_t>(stale_ & ~(1u << static_cast<uint8_t>(t)));
+  if (fillInPlace(t)) return;
   lv_obj_t* page = pages_[static_cast<size_t>(t)];
   const int32_t y = lv_obj_get_scroll_y(page);
   lv_obj_scroll_to_y(page, 0, LV_ANIM_OFF);

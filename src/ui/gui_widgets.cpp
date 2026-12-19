@@ -1,5 +1,7 @@
 #include "ui/gui_widgets.h"
 
+#include <string.h>
+
 namespace pocket {
 namespace ui {
 
@@ -83,9 +85,21 @@ lv_obj_t* label(lv_obj_t* parent, const lv_font_t* font, uint32_t colorHex, cons
   return l;
 }
 
+namespace {
+
+/// Frees the full text setText() keeps for a shortened label.
+void freeFullText(lv_event_t* e) {
+  lv_obj_t* o = static_cast<lv_obj_t*>(lv_event_get_target(e));
+  lv_free(lv_obj_get_user_data(o));
+  lv_obj_set_user_data(o, nullptr);
+}
+
+}  // namespace
+
 lv_obj_t* labelDots(lv_obj_t* parent, const lv_font_t* font, uint32_t colorHex, const char* text) {
   lv_obj_t* l = label(parent, font, colorHex, text);
   lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+  lv_obj_add_event_cb(l, freeFullText, LV_EVENT_DELETE, nullptr);  // setText()'s copy
   // One line: a label of content height would wrap instead of shortening.
   lv_obj_set_height(l, lv_font_get_line_height(font));
   return l;
@@ -101,15 +115,22 @@ lv_obj_t* badge(lv_obj_t* parent, const Metrics& m, const char* text, uint32_t b
   return l;
 }
 
+namespace {
+
+int32_t ringValue(float percent) {
+  const int32_t v = percent < 0 ? 0 : static_cast<int32_t>(percent * 10.0f + 0.5f);
+  return v > 1000 ? 1000 : v;
+}
+
+}  // namespace
+
 lv_obj_t* ring(lv_obj_t* parent, int16_t size, int16_t width, float percent, uint32_t colorHex) {
   lv_obj_t* a = lv_arc_create(parent);
   lv_obj_set_size(a, size, size);
   lv_arc_set_rotation(a, 270);
   lv_arc_set_bg_angles(a, 0, 360);
   lv_arc_set_range(a, 0, 1000);
-  int32_t v = percent < 0 ? 0 : static_cast<int32_t>(percent * 10.0f + 0.5f);
-  if (v > 1000) v = 1000;
-  lv_arc_set_value(a, v);
+  lv_arc_set_value(a, ringValue(percent));
   lv_obj_remove_style(a, nullptr, LV_PART_KNOB);
   lv_obj_remove_flag(a, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_flag(a, LV_OBJ_FLAG_EVENT_BUBBLE);
@@ -126,9 +147,7 @@ lv_obj_t* bar(lv_obj_t* parent, int16_t height, float percent, uint32_t colorHex
   lv_obj_t* b = lv_bar_create(parent);
   lv_obj_set_size(b, lv_pct(100), height);
   lv_bar_set_range(b, 0, 1000);
-  int32_t v = percent < 0 ? 0 : static_cast<int32_t>(percent * 10.0f + 0.5f);
-  if (v > 1000) v = 1000;
-  lv_bar_set_value(b, v, LV_ANIM_OFF);
+  lv_bar_set_value(b, ringValue(percent), LV_ANIM_OFF);
   lv_obj_set_style_bg_color(b, col(palette::kSurfaceHigh), LV_PART_MAIN);
   lv_obj_set_style_bg_color(b, col(colorHex), LV_PART_INDICATOR);
   lv_obj_add_flag(b, LV_OBJ_FLAG_EVENT_BUBBLE);
@@ -213,6 +232,71 @@ void pageLayout(lv_obj_t* page, const Metrics& m) {
   lv_obj_set_style_pad_gap(page, m.gap, 0);
   lv_obj_set_scroll_dir(page, LV_DIR_VER);
   lv_obj_set_scrollbar_mode(page, LV_SCROLLBAR_MODE_ACTIVE);
+}
+
+void setText(lv_obj_t* label, const char* text) {
+  if (text == nullptr) text = "";
+  if (lv_label_get_long_mode(label) != LV_LABEL_LONG_DOT) {
+    const char* now = lv_label_get_text(label);
+    if (now == nullptr || strcmp(now, text) != 0) lv_label_set_text(label, text);
+    return;
+  }
+  // A shortened label holds "…" in its own text: keep the full text (in the
+  // user data, which no other code uses on labels) to compare against.
+  // labelDots() registered freeFullText() for it.
+  char* full = static_cast<char*>(lv_obj_get_user_data(label));
+  if (full != nullptr && strcmp(full, text) == 0) return;
+  lv_free(full);
+  lv_obj_set_user_data(label, lv_strdup(text));  // nullptr if out of memory: no shortcut
+  lv_label_set_text(label, text);
+}
+
+void setTextColor(lv_obj_t* o, uint32_t hex) {
+  const lv_color_t c = col(hex);
+  if (!lv_color_eq(lv_obj_get_style_text_color(o, LV_PART_MAIN), c)) {
+    lv_obj_set_style_text_color(o, c, 0);
+  }
+}
+
+void setFont(lv_obj_t* o, const lv_font_t* font) {
+  if (lv_obj_get_style_text_font(o, LV_PART_MAIN) != font) lv_obj_set_style_text_font(o, font, 0);
+}
+
+void setBgColor(lv_obj_t* o, uint32_t hex) {
+  const lv_color_t c = col(hex);
+  if (!lv_color_eq(lv_obj_get_style_bg_color(o, LV_PART_MAIN), c)) lv_obj_set_style_bg_color(o, c, 0);
+}
+
+void setBorder(lv_obj_t* o, uint32_t hex, int32_t width) {
+  const lv_color_t c = col(hex);
+  if (!lv_color_eq(lv_obj_get_style_border_color(o, LV_PART_MAIN), c)) {
+    lv_obj_set_style_border_color(o, c, 0);
+  }
+  if (lv_obj_get_style_border_width(o, LV_PART_MAIN) != width) {
+    lv_obj_set_style_border_width(o, width, 0);
+  }
+}
+
+void setWidth(lv_obj_t* o, int32_t width) {
+  if (lv_obj_get_style_width(o, LV_PART_MAIN) != width) lv_obj_set_width(o, width);
+}
+
+void setHidden(lv_obj_t* o, bool hidden) {
+  if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN) == hidden) return;
+  if (hidden) {
+    lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+  } else {
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+  }
+}
+
+void setRing(lv_obj_t* arc, float percent, uint32_t colorHex) {
+  const int32_t v = ringValue(percent);
+  if (lv_arc_get_value(arc) != v) lv_arc_set_value(arc, v);
+  const lv_color_t c = col(colorHex);
+  if (!lv_color_eq(lv_obj_get_style_arc_color(arc, LV_PART_INDICATOR), c)) {
+    lv_obj_set_style_arc_color(arc, c, LV_PART_INDICATOR);
+  }
 }
 
 }  // namespace ui
