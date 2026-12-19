@@ -2,7 +2,7 @@
 // Non-blocking beep patterns, hardware independent.
 //
 // A pattern is a short list of (frequency, duration) steps; frequency 0 is a
-// pause. ToneSequencer walks it by time; the Wio buzzer drives tone()/noTone()
+// pause. ToneSequencer walks it by time; the buzzer driver starts/stops the tone
 // whenever frequency() changes.
 
 #include <stddef.h>

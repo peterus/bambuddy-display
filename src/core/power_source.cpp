@@ -3,9 +3,9 @@
 namespace pocket {
 
 bool looksLikeMains(const PowerSample& s, bool onMains, const PowerSourceConfig& cfg) {
-  // A USB host is no evidence: with the Battery Chassis attached, the Wio's
-  // own USB-C port neither powers the device nor charges the battery (only
-  // the chassis port does) — measured on the device, the battery discharged.
+  // A USB host is no evidence: with the Battery Chassis attached, the former
+  // Wio Terminal's own USB-C port neither powered the device nor charged the
+  // battery (only the chassis port did) — measured on the device.
   if (!s.batteryPresent || s.charging) return true;
   return onMains ? s.currentMa >= cfg.exitMa : s.currentMa >= cfg.enterMa;
 }

@@ -1,6 +1,11 @@
 Bambuddy Pocket
 Copyright (C) 2026 Peter Buchegger
-Licensed under the GNU Affero General Public License v3.0 (see LICENSE).
+Licensed under the GNU Affero General Public License v3.0 (see LICENSE),
+except the Zephyr module in zephyr/ (boards, drivers, devicetree bindings,
+samples and tests; zephyr/app excluded), which is licensed under the Apache
+License 2.0 (LICENSES/Apache-2.0.txt), as marked by the SPDX headers of its
+files. The RGB display driver (zephyr/drivers/display/display_esp32_rgb.c)
+is a backport of an Apache-2.0 contribution to the Zephyr Project.
 
 This project includes third-party material:
 
@@ -21,8 +26,8 @@ This project includes third-party material:
    are rasterised, from the copy shipped with LVGL, by
    tools/gen_lv_fonts.sh; no font software is redistributed.
 
-3. LVGL v9.2.2 (graphics library, PlatformIO dependency; linked into the
-   firmware)
+3. LVGL (graphics library; the firmware links Zephyr's LVGL module, the
+   host tests fetch v9.2.2)
    Copyright (c) 2021 LVGL Kft
    (https://github.com/lvgl/lvgl)
    Licensed under the MIT licence.

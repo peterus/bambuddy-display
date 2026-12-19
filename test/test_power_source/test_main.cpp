@@ -82,7 +82,7 @@ void test_raw_current_hysteresis() {
 }
 
 void test_raw_usb_host_is_mains() {
-  // Measured on the device: with the Battery Chassis attached, the Wio's own
+  // Measured on the device: with the Battery Chassis attached, the former Wio Terminal's own
   // USB-C port (the PC/flashing port) does NOT power the device or charge the
   // battery — it keeps discharging. A USB host alone is therefore no mains
   // evidence; only charging / current / missing chassis are.

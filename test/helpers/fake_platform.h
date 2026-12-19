@@ -215,7 +215,7 @@ class FakeBattery : public IBattery {
     return b;
   }
   /// Charger on the Battery Chassis port: the only "on the cable" signal
-  /// that counts with a chassis (the Wio's own USB-C does not charge).
+  /// that counts with a chassis (a USB host alone does not charge).
   static BatteryInfo charging() {
     BatteryInfo b = onCable();
     b.charging = true;

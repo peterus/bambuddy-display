@@ -1,5 +1,5 @@
 #pragma once
-// Gui — the touch GUI on LVGL 9 (docs/superpowers/specs/2026-12-17-touch-gui-design.md).
+// Gui — the touch GUI on LVGL 9.
 //
 // Screens:
 //   main        navigation rail (left) + status bar + five pages in a tab

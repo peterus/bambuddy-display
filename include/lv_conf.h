@@ -1,5 +1,5 @@
 // LVGL 9.2 configuration of Bambuddy Pocket (included by LVGL through
-// LV_CONF_INCLUDE_SIMPLE, see platformio.ini). Everything not set here keeps
+// LV_CONF_INCLUDE_SIMPLE). Everything not set here keeps
 // LVGL's default (lv_conf_internal.h). Only the widgets the GUI uses are
 // enabled: every widget costs flash on the CYD.
 #ifndef LV_CONF_H

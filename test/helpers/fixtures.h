@@ -1,7 +1,7 @@
 #pragma once
 // Host-test helper: loads a fixture file from test/fixtures/.
 //
-// FIXTURE_DIR is defined by the `native` env in platformio.ini as the absolute
+// FIXTURE_DIR is defined by test/CMakeLists.txt as the absolute
 // path of test/fixtures. A missing or unreadable fixture fails the current
 // Unity test (and returns an empty string).
 
@@ -11,7 +11,7 @@
 #include <string>
 
 #ifndef FIXTURE_DIR
-#error "FIXTURE_DIR must be defined (see [env:native] in platformio.ini)"
+#error "FIXTURE_DIR must be defined (see test/CMakeLists.txt)"
 #endif
 
 /// Reads FIXTURE_DIR "/" relPath, e.g. loadFixture("bambuddy-1.4.0/printers.json").

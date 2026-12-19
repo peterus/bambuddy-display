@@ -6,7 +6,6 @@
 #include <unity.h>
 
 #include "core/settings.h"
-#include "platform/lis3dh.h"
 #include "platform/flash_log.h"
 
 using namespace pocket;
@@ -258,96 +257,6 @@ void test_motion_wake_streak_limit() {
   TEST_ASSERT_FALSE(motionWakeFor(false, MotionSensitivity::High, 0, 4).enabled);
 }
 
-// --- LIS3DH register values ----------------------------------------------------------
-
-void test_lis3dh_thresholds_ordered_by_sensitivity() {
-  using namespace lis3dh;
-  const Int1Threshold lo = thresholdFor(MotionSensitivity::Low);
-  const Int1Threshold mid = thresholdFor(MotionSensitivity::Medium);
-  const Int1Threshold hi = thresholdFor(MotionSensitivity::High);
-  TEST_ASSERT_TRUE(lo.ths > mid.ths && mid.ths > hi.ths);
-  TEST_ASSERT_TRUE(lo.duration >= mid.duration && mid.duration >= hi.duration);
-  // Above hand tremor / desk vibration, below a deliberate lift (docs/power.md).
-  TEST_ASSERT_EQUAL_UINT16(128, mid.ths * kThsLsbMg);
-  TEST_ASSERT_TRUE(hi.ths * kThsLsbMg >= 48);
-  TEST_ASSERT_TRUE(lo.ths * kThsLsbMg <= 320);
-  // INT1_THS and INT1_DURATION are 7-bit registers.
-  const Int1Threshold all[] = {lo, mid, hi};
-  for (Int1Threshold t : all) {
-    TEST_ASSERT_TRUE(t.ths > 0 && t.ths < 0x80);
-    TEST_ASSERT_TRUE(t.duration < 0x80);
-  }
-  // Unknown values behave like Medium.
-  TEST_ASSERT_EQUAL_UINT8(mid.ths, thresholdFor(MotionSensitivity::End).ths);
-  TEST_ASSERT_EQUAL_UINT8(mid.ths, thresholdFor(static_cast<MotionSensitivity>(0)).ths);
-}
-
-void test_lis3dh_motion_setup_sequence() {
-  using namespace lis3dh;
-  RegWrite w[kMotionSetupCount];
-  motionSetup(MotionSensitivity::Low, w);
-  // The interrupt is disabled before anything else changes.
-  TEST_ASSERT_EQUAL_HEX8(kInt1Cfg, w[0].reg);
-  TEST_ASSERT_EQUAL_HEX8(0, w[0].value);
-  auto valueOf = [&w](uint8_t reg) -> int {
-    for (const RegWrite& x : w) {
-      if (x.reg == reg) return x.value;
-    }
-    return -1;
-  };
-  TEST_ASSERT_EQUAL_HEX8(0x3F, valueOf(kCtrlReg1));  // 25 Hz, low-power, XYZ
-  TEST_ASSERT_EQUAL_HEX8(0x01, valueOf(kCtrlReg2));  // HP filter on IA1
-  TEST_ASSERT_EQUAL_HEX8(0x40, valueOf(kCtrlReg3));  // IA1 -> INT1
-  TEST_ASSERT_EQUAL_HEX8(0x00, valueOf(kCtrlReg4));  // ±2 g
-  TEST_ASSERT_EQUAL_HEX8(0x08, valueOf(kCtrlReg5));  // latch INT1
-  TEST_ASSERT_EQUAL_HEX8(0x00, valueOf(kCtrlReg6));  // active high
-  TEST_ASSERT_EQUAL_HEX8(16, valueOf(kInt1Ths));
-  TEST_ASSERT_EQUAL_HEX8(3, valueOf(kInt1Duration));
-  // INT1_CFG is enabled by the driver only after the filter reset.
-  for (size_t i = 1; i < kMotionSetupCount; ++i) TEST_ASSERT_NOT_EQUAL(kInt1Cfg, w[i].reg);
-  TEST_ASSERT_EQUAL_HEX8(0x2A, kInt1CfgMotion);  // XHIE | YHIE | ZHIE, OR
-}
-
-void test_lis3dh_power_down_releases_int1() {
-  using namespace lis3dh;
-  bool cfgOff = false, intOff = false, odrOff = false;
-  for (const RegWrite& w : kPowerDown) {
-    cfgOff = cfgOff || (w.reg == kInt1Cfg && w.value == 0);
-    intOff = intOff || (w.reg == kCtrlReg3 && w.value == 0);
-    odrOff = odrOff || (w.reg == kCtrlReg1 && (w.value & 0xF0) == 0);
-  }
-  TEST_ASSERT_TRUE(cfgOff && intOff && odrOff);
-}
-
-void test_lis3dh_state_after_reset() {
-  using namespace lis3dh;
-  // A watchdog reset during I2C latches Failed (keeps On: it may run).
-  TEST_ASSERT_EQUAL_HEX8(kStateOn | kStateFailed,
-                         stateAfterReset(kStateOn | kStateBusy, ResetKind::Watchdog));
-  // A watchdog reset elsewhere changes nothing.
-  TEST_ASSERT_EQUAL_HEX8(kStateOn, stateAfterReset(kStateOn, ResetKind::Watchdog));
-  TEST_ASSERT_EQUAL_HEX8(kStateOn | kStateFailed,
-                         stateAfterReset(kStateOn | kStateFailed, ResetKind::Watchdog));
-  // Any other reset drops a stale Busy, keeps Failed.
-  TEST_ASSERT_EQUAL_HEX8(kStateOn, stateAfterReset(kStateOn | kStateBusy, ResetKind::Other));
-  TEST_ASSERT_EQUAL_HEX8(kStateOn | kStateFailed,
-                         stateAfterReset(kStateOn | kStateFailed | kStateBusy, ResetKind::Other));
-  // Power-on: try again, but remember a sensor that may still run.
-  TEST_ASSERT_EQUAL_HEX8(kStateOn,
-                         stateAfterReset(kStateOn | kStateFailed | kStateBusy, ResetKind::PowerOn));
-  TEST_ASSERT_EQUAL_HEX8(0, stateAfterReset(kStateFailed, ResetKind::PowerOn));
-}
-
-void test_lis3dh_action_before_sleep() {
-  using namespace lis3dh;
-  TEST_ASSERT_EQUAL(Action::None, actionFor(0, false));  // never used: no I2C
-  TEST_ASSERT_EQUAL(Action::Arm, actionFor(0, true));
-  TEST_ASSERT_EQUAL(Action::Arm, actionFor(kStateOn, true));
-  TEST_ASSERT_EQUAL(Action::PowerDown, actionFor(kStateOn, false));
-  TEST_ASSERT_EQUAL(Action::None, actionFor(kStateOn | kStateFailed, true));
-  TEST_ASSERT_EQUAL(Action::None, actionFor(kStateOn | kStateFailed, false));
-}
-
 // --- Flash log ---------------------------------------------------------------------
 
 void test_flash_empty_then_roundtrip() {
@@ -505,11 +414,6 @@ int main(int, char**) {
   RUN_TEST(test_motion_settings);
   RUN_TEST(test_settings_roundtrip_through_flash);
   RUN_TEST(test_motion_wake_streak_limit);
-  RUN_TEST(test_lis3dh_thresholds_ordered_by_sensitivity);
-  RUN_TEST(test_lis3dh_motion_setup_sequence);
-  RUN_TEST(test_lis3dh_power_down_releases_int1);
-  RUN_TEST(test_lis3dh_state_after_reset);
-  RUN_TEST(test_lis3dh_action_before_sleep);
   RUN_TEST(test_flash_empty_then_roundtrip);
   RUN_TEST(test_flash_newest_wins_and_wear_spreads);
   RUN_TEST(test_flash_version_and_size_mismatch);

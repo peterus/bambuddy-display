@@ -1,12 +1,12 @@
 # Power strategy (Wio Terminal)
 
-> **Note (2026-12-17):** the Wio Terminal was dropped on 2026-12-17; the
-> only board now is the ESP32 Cheap Yellow Display ([cyd.md](cyd.md)), with
-> the battery-powered CrowPanel Advance 5" planned. This document is kept as
-> the design record of the battery logic, which stays in the core
-> (`src/core/`, `src/app/app.cpp`). The Wio drivers it names
-> (`src/platform/wio/`), the `wio*` envs, the keys and the settings menu
-> no longer exist; on the CYD the "device page" is Einstellungen → Info.
+> **Design record.** This page was written for the former Wio Terminal
+> build. The battery logic it describes stays in the shared core
+> (`src/core/`, `src/app/app.cpp`) and is host-tested; it is meant for the
+> battery-powered CrowPanel Advance 5" (MAX17048 fuel gauge, deep sleep
+> with touch and timer wake — not implemented in the Zephyr firmware yet,
+> see [zephyr.md](zephyr.md)). The Wio drivers, envs, keys and menus it
+> names no longer exist.
 
 Status: **implemented but not yet verified on hardware.** The firmware was
 built in CI (`pio run -e wio`) and its logic is host-tested

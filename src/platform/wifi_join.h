@@ -2,7 +2,7 @@
 // Wi-Fi join strategy on top of IWifi (one attempt per IWifi::join call).
 //
 // A full join scans every channel for the network before associating, which
-// dominates the wake time on the Wio (docs/power.md). The channel of the
+// dominates the wake time on a slow radio (docs/power.md). The channel of the
 // last successful join is therefore cached in the persisted state and the
 // next wake tries it first:
 //
@@ -44,7 +44,7 @@ struct WifiJoinPolicy {
   /// Full attempts when the first one times out (1 = no retry). A failed
   /// fast attempt uses up one of them; at least one full join always runs.
   uint8_t fullAttempts = config::kWifiJoinAttempts;
-  /// Try the cached AP first. Off on the Wio (config::kWifiFastJoin).
+  /// Try the cached AP first. Off by default (config::kWifiFastJoin).
   bool fastJoin = config::kWifiFastJoin;
 };
 

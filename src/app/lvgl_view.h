@@ -1,10 +1,10 @@
 #pragma once
 // LvglView — the IView of the device: the LVGL GUI (src/ui/gui.h) on a
-// ui::Panel (TFT_eSPI on the CYD, a framebuffer in host tests).
+// ui::Panel (the Zephyr display on the device, a framebuffer in host tests).
 //
 // Rendering: LVGL draws in partial mode into one band buffer of
-// width x height/8 pixels (CYD: 320 x 30 x 2 bytes = 19 KB; fewer rows if
-// the heap has no such block; the TFT_eSPI push is synchronous, so a second
+// width x height/8 pixels (320 x 30 x 2 bytes = 19 KB; fewer rows if
+// the heap has no such block; the push is synchronous, so a second
 // buffer would not overlap anything) and flushes each band to the panel.
 // A panel with frame buffers (ui::Panel::frameBuffers(), the CrowPanel's RGB
 // panel: two 750 KB buffers in PSRAM) gets direct mode instead: LVGL draws

@@ -1,7 +1,7 @@
 #pragma once
 // External power ("mains mode") detection.
 //
-// The Wio cannot sense VBUS directly. The platform hands over raw readings
+// The device cannot sense VBUS directly. The platform hands over raw readings
 // (Battery Chassis fuel gauge + USB host activity, see IBattery / IPower);
 // this decides whether the device runs from a cable. Signals, any of them
 // means mains:

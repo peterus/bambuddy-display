@@ -1,5 +1,5 @@
 #pragma once
-// Automatic backlight brightness from the Wio Terminal light sensor.
+// Automatic backlight brightness from an ambient light sensor.
 //
 // The sensor reads 0..1023, larger = brighter, and perception is roughly
 // logarithmic, so the map is a piecewise-linear table that spends most of

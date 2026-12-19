@@ -73,7 +73,7 @@ struct Settings {
   bool alertEnabled(AlertKind k) const;
 };
 
-/// 2: touch GUI (calibration added, Wio page/header options removed).
+/// 2: touch GUI (calibration added, legacy page/header options removed).
 /// 3: uiDensity appended.
 constexpr uint16_t kSettingsVersion = 3;
 

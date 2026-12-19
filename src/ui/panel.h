@@ -1,8 +1,7 @@
 #pragma once
-// The physical display as the GUI drives it: TftPanel (ILI9341 over
-// TFT_eSPI) on the CYD, a framebuffer in host tests. A CrowPanel port adds
-// one more implementation (RGB parallel panel); the GUI only sees this
-// interface and the panel's size.
+// The physical display as the GUI drives it: ZephyrPanel (the CrowPanel's RGB
+// parallel panel) on the device, a framebuffer in host tests; the GUI only
+// sees this interface and the panel's size.
 
 #include <stdint.h>
 

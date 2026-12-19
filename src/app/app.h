@@ -14,7 +14,7 @@
 //          IPower::sleep(); if that returns (host fakes), the next loop()
 //          pass calls wake(cause).
 //
-// On the Wio, IPower::sleep() never returns: the MCU resets on wake (see
+// On boards where the MCU resets on wake, IPower::sleep() never returns (see
 // docs/power.md) and the next boot calls begin() with the stored cause. All
 // state that must survive lives in PersistentState and is saved before every
 // sleep and after every poll.
@@ -59,7 +59,7 @@
 // into RTC ticks: the ULP oscillator that clocks the RTC may be off by tens
 // of percent (docs/power.md, timer wake).
 //
-// Firmware update (docs/ota.md, AppExtras::ota): the settings entry
+// Firmware update (AppExtras::ota): the settings entry
 // "Firmware-Update" asks for the manifest (ViewAction::OtaCheck, joining
 // Wi-Fi if needed); its install button (OtaInstall) checks
 // the battery (>= otaMinBatteryPercent or a USB host right now; a fuel

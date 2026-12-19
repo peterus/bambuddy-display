@@ -1,12 +1,12 @@
 # Firmware update over Wi-Fi (OTA)
 
-> **Note (2026-12-17):** the Wio Terminal was dropped on 2026-12-17. The
-> manifest, signature and download parts below apply to the ESP32 boards
-> unchanged; the apply step there is described in
-> [cyd.md](cyd.md#firmware-update). The Wio apply path
-> (`src/platform/wio/wio_ota.cpp`, QSPI staging, UF2 bootloader) and the
-> PRESS key no longer exist: the update is started with "Installieren" on
-> Einstellungen → Firmware-Update.
+> **Status:** firmware update is **not available in the Zephyr firmware
+> yet**; an MCUboot-based update is planned. This page is the design record
+> of the shared update logic that is kept and host-tested
+> (`src/net/ota_manifest.*`, `src/net/ota_updater.*`, `src/core/sha256.*`:
+> manifest, version check, streamed download with SHA-256 and optional
+> ECDSA signature). It was written for the former Wio Terminal / ESP32
+> Arduino builds; their apply paths and `tools/make_ota.py` no longer exist.
 
 This page describes the Wio Terminal. On the ESP32 boards the flow is the
 same up to the download; the image is staged in the inactive app slot and

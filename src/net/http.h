@@ -7,7 +7,7 @@
 //   - HTTP/1.0 means the server must not use chunked transfer encoding; the
 //     body ends at Content-Length or when the server closes the connection.
 //   - Everything here works on ByteSource / plain buffers, so it is unit
-//     tested on the host; the Wio layer only provides the TCP socket.
+//     tested on the host; the platform layer only provides the TCP socket.
 //
 // Hardening: every input is bounded (URL parts, header line length, header
 // count, total head size) and values that end up in the request (host, path,

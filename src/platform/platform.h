@@ -1,11 +1,10 @@
 #pragma once
 // Board abstraction: small interfaces the app talks to, so the state machine
 // in src/app/ is unit tested on the host with fakes (test/helpers/
-// fake_platform.h) and only the board directories know the hardware:
-// src/platform/esp32/ (ESP32 boards, e.g. the CYD); src/platform/board.h
-// picks one for src/main.cpp.
+// fake_platform.h) and only the Zephyr layer (zephyr/app/src/) knows the
+// hardware.
 //
-// All calls are made from the single Arduino loop; nothing here is
+// All calls are made from the single main thread; nothing here is
 // thread-safe or reentrant.
 
 #include <stddef.h>

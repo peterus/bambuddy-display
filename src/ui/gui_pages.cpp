@@ -282,7 +282,7 @@ void Gui::buildPrinter(lv_obj_t* page) {
       lv_obj_set_style_pad_gap(tile, 0, 0);
       fmt(buf, sizeof buf, "%s %s", icon::kTemp, list[i].name);
       label(tile, m_.fonts.small, palette::kTextDim, buf);
-      // Current value big, the target below (a tile is narrow on the CYD).
+      // Current value big, the target below (a tile is narrow on small panels).
       formatTemp(list[i].v, 0, buf, sizeof buf);
       label(tile, m_.fonts.bold, list[i].target > 0 ? palette::kText : palette::kTextDim, buf);
       if (list[i].target > 0) {

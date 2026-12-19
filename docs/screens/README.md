@@ -3,7 +3,8 @@
 Rendered by the real LVGL GUI from the Bambuddy 1.4.0 fixtures
 (`test/fixtures/`) at both resolutions:
 
-- [`320x240/`](320x240/) — compact layout (CYD)
+- [`320x240/`](320x240/) — compact layout (no supported board any more;
+  to be removed)
 - [`800x480/`](800x480/) — wide layout, size Normal (CrowPanel Advance 5")
 - [`800x480-compact/`](800x480-compact/) — wide layout, size Kompakt
   (CrowPanel Advance 7", 133 dpi)
@@ -16,7 +17,8 @@ Anzeigegröße; the board's default comes from `POCKET_UI_DENSITY`
 Regenerate with
 
 ```sh
-pio test -e native -f test_gui
+cmake -S test -B build/test && cmake --build build/test -j --target test_gui
+build/test/test_gui
 ```
 
 (`test_render_all_screens` in `test/test_gui/test_main.cpp`; the list is

@@ -18,7 +18,7 @@
 #include "ui/format.h"
 
 /// The board's own density (the "Auto" of the setting): a build sets
-/// -D POCKET_UI_DENSITY=Compact|Normal|Large (platformio.ini; Zephyr:
+/// -D POCKET_UI_DENSITY=Compact|Normal|Large (Zephyr:
 /// Kconfig POCKET_UI_DENSITY_*, set per board in zephyr/app/boards/).
 #ifndef POCKET_UI_DENSITY
 #define POCKET_UI_DENSITY Normal

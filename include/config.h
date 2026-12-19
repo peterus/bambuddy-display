@@ -91,12 +91,12 @@ constexpr const char* kTimeZoneName = "Europe/Vienna";
 /// many poll intervals.
 constexpr uint8_t kStaleAfterPollIntervals = 2;
 
-// --- Touch screen (platform/touch.h, docs/cyd.md) ----------------------------
+// --- Touch screen (platform/touch.h) -----------------------------------------
 
 /// Default XPT2046 raw readings (12 bit) at the edges of the landscape
 /// picture, until the panel is calibrated (Einstellungen > Anzeige > Touch
-/// kalibrieren; stored in the settings). CYD values as used with TFT_eSPI
-/// rotation 1 by Random Nerd Tutorials' "ESP32 Cheap Yellow Display" guide.
+/// kalibrieren; stored in the settings). Only used by resistive controllers
+/// (XPT2046-style); capacitive panels such as the CrowPanel's GT911 need none.
 constexpr int16_t kTouchRawXLeft = 200;
 constexpr int16_t kTouchRawXRight = 3700;
 constexpr int16_t kTouchRawYTop = 240;
@@ -148,16 +148,16 @@ constexpr bool kSerialLogView = true;
 
 // --- Battery ---------------------------------------------------------------
 
-/// Capacity of the Wio Terminal Battery Chassis cell (written to the BQ27441
-/// fuel gauge when it differs).
+/// Capacity of the Battery Chassis cell (written to the BQ27441 fuel gauge
+/// when it differs).
 constexpr uint16_t kBatteryCapacityMah = 650;
 
 // --- Network ---------------------------------------------------------------
 
 // Wi-Fi join (platform/wifi_join.h). Every value must stay well below the
 // 16 s watchdog: the driver's join call blocks without feeding it.
-/// Fast reconnect on the cached channel. Off: measured on the Wio (RTL8720
-/// eRPC fw 2.1.3), WiFi.begin(ssid, pass, channel) is rejected within ~190 ms
+/// Fast reconnect on the cached channel. Off: measured on the former Wio
+/// Terminal port (RTL8720 eRPC fw 2.1.3), WiFi.begin(ssid, pass, channel) is rejected within ~190 ms
 /// every time, and the failed attempt would use up the retry of the full
 /// join. The channel is still learned (cheap) should a firmware fix it.
 constexpr bool kWifiFastJoin = false;
@@ -192,7 +192,7 @@ constexpr uint32_t kMaxHistoryBodyBytes = 64 * 1024;
 /// the newest are missing; the "Heute" summary then says the list is cut.
 constexpr int kHistoryFetchLimit = 40;
 
-// Firmware update over Wi-Fi (docs/ota.md). The manifest URL is
+// Firmware update over Wi-Fi. The manifest URL is
 // POCKET_OTA_URL in secrets.h.
 /// Whole-request budget of the image download (~500 KB at worst). The
 /// connection feeds the watchdog while it waits within this deadline.
@@ -207,9 +207,9 @@ constexpr uint8_t kOtaBlockAttempts = 3;
 
 // Camera (snapshot page): a stream token, then one JPEG frame.
 /// Whole-request budget of the snapshot request (the token request uses
-/// kHttpTimeoutMs). WioTcpConnection::waitForData feeds the watchdog while
+/// kHttpTimeoutMs). The TCP connection's waitForData feeds the watchdog while
 /// data arrives, so this may exceed the 16 s watchdog period. 10 s was too
-/// short for a P2S frame over rpcWiFi (deadline hit halfway on the device).
+/// short for a P2S frame over the Wio's rpcWiFi (deadline hit halfway).
 constexpr uint32_t kCameraTimeoutMs = 25000;
 /// Snapshot body cap. The decoder streams straight to the panel (no JPEG
 /// buffer) and stops reading after the last visible row, so the cap only

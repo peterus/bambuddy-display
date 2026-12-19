@@ -514,7 +514,7 @@ void test_state_from_other_source_discarded() {
 }
 
 void test_persistent_state_fits_backup_ram() {
-  // The Wio keeps the record in the SAMD51's 8 KB backup RAM (docs/power.md);
+  // The record lives in the platform's retained memory (docs/power.md);
   // 64 bytes at the start are reserved for the wake marker.
   TEST_ASSERT_TRUE(sizeof(PersistentState) + sizeof(RecordHeader) <= 8192 - 64);
 }
@@ -2218,7 +2218,7 @@ void test_ota_refused_while_leaving_mains() {
 }
 
 void test_ota_low_battery_needs_usb_host_now() {
-  // Below the limit no cable counts any more (the Wio's USB-C does not
+  // Below the limit no cable counts any more (a USB host alone does not
   // power the device with a chassis; a charger's flag lags an unplug).
   Rig r;
   FakeOta ota;

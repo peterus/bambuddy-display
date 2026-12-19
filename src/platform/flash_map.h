@@ -1,5 +1,5 @@
 #pragma once
-// Flash map of the Wio Terminal (docs/ota.md, "Flash map").
+// Flash map of the Wio Terminal (historical; the firmware is Zephyr-only now).
 //
 // Internal flash (ATSAMD51P19): UF2 bootloader in the first 16 KB, the
 // application from 0x4000 to the end. Erase unit: 8 KB block.

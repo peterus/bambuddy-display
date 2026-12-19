@@ -1,7 +1,6 @@
 /*
  * Font declarations for LVGL (CONFIG_LV_FONT_CUSTOM_INCLUDE): the GUI's
- * own fonts (src/ui/fonts/), like LV_FONT_DEFAULT in include/lv_conf.h of
- * the Arduino build.
+ * own fonts (src/ui/fonts/), like LV_FONT_DEFAULT in include/lv_conf.h.
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
