@@ -1661,12 +1661,15 @@ void test_settings_v2_record_of_wrong_size_loads_defaults() {
 void test_settings_v3_record_migrates() {
   FlashRig r;
   FlashLog log(r.nor, 0, kFlashLogSectors, kFlashSlotBytes);
-  // A record of the firmware before toneOutput / volume: the prefix of
-  // Settings.
+  // A record of the firmware before toneOutput / volume: its whole struct
+  // (40 bytes), whose tail padding byte is where toneOutput is now.
   Settings old;
   old.pollIntervalMin = 30;
   old.uiDensity = UiDensity::Large;
-  TEST_ASSERT_TRUE(log.save(kSettingsV3, &old, kSettingsV3Bytes));
+  uint8_t record[kSettingsV3RecordBytes];
+  memcpy(record, &old, kSettingsV3Bytes);
+  record[kSettingsV3Bytes] = 0xA5;  // padding: garbage
+  TEST_ASSERT_TRUE(log.save(kSettingsV3, record, sizeof record));
   App& app = r.boot(WakeCause::PowerOn);
   TEST_ASSERT_EQUAL(LoadResult::Ok, app.settingsLoadResult());
   TEST_ASSERT_EQUAL_UINT16(30, app.settings().pollIntervalMin);

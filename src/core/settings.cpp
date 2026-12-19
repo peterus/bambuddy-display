@@ -9,6 +9,12 @@ static_assert(offsetof(Settings, uiDensity) == kSettingsV2Bytes,
               "version 2 records must stay a prefix of Settings");
 static_assert(offsetof(Settings, toneOutput) == kSettingsV3Bytes,
               "version 3 records must stay a prefix of Settings");
+// sizeof the old structs: their fields rounded up to the alignment of
+// Settings (2), which is what FlashLog saved.
+static_assert(kSettingsV2Bytes % alignof(Settings) == 0, "version 2 had no tail padding");
+static_assert(kSettingsV3RecordBytes ==
+                  (kSettingsV3Bytes + alignof(Settings) - 1) / alignof(Settings) * alignof(Settings),
+              "version 3 record size is sizeof its Settings");
 
 namespace {
 

@@ -270,11 +270,15 @@ void test_settings_v3_prefix_layout() {
   Settings old;
   old.brightness = 40;
   old.uiDensity = UiDensity::Compact;
-  TEST_ASSERT_TRUE(log.save(kSettingsV3, &old, kSettingsV3Bytes));
+  // The version 3 firmware saved its whole struct, tail padding included.
+  TEST_ASSERT_TRUE(log.save(kSettingsV3, &old, kSettingsV3RecordBytes));
+  uint8_t record[kSettingsV3RecordBytes];
+  TEST_ASSERT_EQUAL(LoadResult::BadSize, log.load(kSettingsV3, record, kSettingsV3Bytes));
+  TEST_ASSERT_EQUAL(LoadResult::Ok, log.load(kSettingsV3, record, sizeof record));
   Settings back;
   back.toneOutput = ToneOutput::Speaker;  // untouched by the old record
   back.volume = 20;
-  TEST_ASSERT_EQUAL(LoadResult::Ok, log.load(kSettingsV3, &back, kSettingsV3Bytes));
+  memcpy(static_cast<void*>(&back), record, kSettingsV3Bytes);
   TEST_ASSERT_EQUAL_UINT8(40, back.brightness);
   TEST_ASSERT_EQUAL(UiDensity::Compact, back.uiDensity);
   TEST_ASSERT_EQUAL(ToneOutput::Speaker, back.toneOutput);

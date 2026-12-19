@@ -422,6 +422,9 @@ static DEVICE_API(buzzer, buzzer_i2s_api) = {
 
 #define BUZZER_I2S_INIT(inst)                                                                      \
 	BUILD_ASSERT(DT_INST_PROP(inst, sample_rate) > 0, "sample-rate must not be 0");            \
+	BUILD_ASSERT(DT_INST_PROP(inst, sample_rate) * CONFIG_BUZZER_I2S_HOLD_MS / 1000 >          \
+			     CONFIG_BUZZER_I2S_BLOCK_COUNT * CONFIG_BUZZER_I2S_BLOCK_FRAMES,       \
+		     "the hold must outlast the queue, or dropping the stream cuts the tone");     \
 	K_MEM_SLAB_DEFINE_STATIC(buzzer_i2s_slab_##inst, BUZZER_I2S_BLOCK_BYTES,                   \
 				 CONFIG_BUZZER_I2S_BLOCK_COUNT, 4);                                \
 	K_KERNEL_STACK_DEFINE(buzzer_i2s_stack_##inst, CONFIG_BUZZER_I2S_THREAD_STACK_SIZE);       \

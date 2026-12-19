@@ -86,11 +86,14 @@ constexpr uint16_t kSettingsVersion = 4;
 
 /// Version 2 records load as the fields before uiDensity, version 3 records
 /// as the fields before toneOutput (the rest keeps its default): the same
-/// layout on every target (no field wider than 2 bytes).
+/// layout on every target (no field wider than 2 bytes). A record is the
+/// whole struct of its firmware, tail padding included: version 3 saved 40
+/// bytes (kSettingsV3RecordBytes) of which the first 39 are fields.
 constexpr uint16_t kSettingsV2 = 2;
 constexpr size_t kSettingsV2Bytes = 38;
 constexpr uint16_t kSettingsV3 = 3;
 constexpr size_t kSettingsV3Bytes = 39;
+constexpr size_t kSettingsV3RecordBytes = 40;
 
 /// Settings the GUI edits one at a time (ViewAction::EditSetting).
 enum class SettingId : uint8_t {

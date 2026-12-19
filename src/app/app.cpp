@@ -1,6 +1,7 @@
 #include "app/app.h"
 
 #include <stdio.h>
+#include <string.h>
 
 #include "core/version.h"
 
@@ -146,9 +147,17 @@ void App::begin() {
     if (settingsLoad_ == LoadResult::BadVersion) {
       // A record of an earlier firmware: its fields are a prefix of
       // Settings, the ones added since keep their defaults.
+      // Version 3 saved a padding byte where toneOutput is now: only its
+      // fields are copied.
       Settings old = settings_;
-      if (settingsLog_.load(kSettingsV3, &old, kSettingsV3Bytes) == LoadResult::Ok ||
-          settingsLog_.load(kSettingsV2, &old, kSettingsV2Bytes) == LoadResult::Ok) {
+      uint8_t v3[kSettingsV3RecordBytes];
+      bool ok = settingsLog_.load(kSettingsV3, v3, sizeof v3) == LoadResult::Ok;
+      if (ok) {
+        memcpy(static_cast<void*>(&old), v3, kSettingsV3Bytes);
+      } else {
+        ok = settingsLog_.load(kSettingsV2, &old, kSettingsV2Bytes) == LoadResult::Ok;
+      }
+      if (ok) {
         stored = old;
         settingsLoad_ = LoadResult::Ok;
       }

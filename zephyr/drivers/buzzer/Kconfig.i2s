@@ -50,10 +50,13 @@ config BUZZER_I2S_BLOCK_COUNT
 config BUZZER_I2S_HOLD_MS
 	int "Stream hold time after a tone [ms]"
 	default 300
+	range 50 10000
 	help
 	  Silence after a tone keeps the stream (and the amplifier) running
 	  this long, so the gaps of a beep pattern neither restart the stream
 	  nor toggle the amplifier. Then the stream is dropped and the
-	  amplifier disabled.
+	  amplifier disabled. It must be longer than the queue of
+	  BUZZER_I2S_BLOCK_COUNT blocks takes to play (checked at build time),
+	  or dropping the stream cuts off the end of the tone.
 
 endif # BUZZER_I2S
