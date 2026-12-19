@@ -33,6 +33,7 @@ namespace {
 /// Pause before an SNTP retry (ZephyrTimeSync::sync()).
 constexpr int32_t kNtpRetryPauseMs = 300;
 
+#ifdef CONFIG_SNTP
 /// The longest sntp_simple() timeout within `budgetMs` that it keeps: it
 /// queries with a backoff of 100, 200, 400, 800, 1600, 1600, ... ms and
 /// checks its deadline only between queries, so a timeout ends on the next
@@ -46,6 +47,7 @@ uint32_t sntpTryMs(uint32_t budgetMs) {
   }
   return sum;
 }
+#endif
 
 bool hasIpv4(struct net_if* iface) {
 #ifdef CONFIG_NET_IPV4
