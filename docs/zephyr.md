@@ -166,8 +166,10 @@ The serial console (UART0, 115200 Bd) logs:
   the default fast scan, it took the first AP of a mesh at -84 dBm;
 - SNTP: an unanswered request is retried once after 0.3 s, then
   `CONFIG_POCKET_NTP_FALLBACK_SERVER` is asked (time.cloudflare.com by
-  default; set it to "" to ask only `config::kNtpServer`). All of this stays
-  within `config::kNtpTimeoutMs`, a third of it per try. Right after the DHCP lease, the first request
+  default; set it to "" to ask only `config::kNtpServer`). The queries stay
+  within `config::kNtpTimeoutMs`, at most a third of it per try (rounded
+  down to the end of a query of Zephyr's SNTP backoff: 3 s gives 0.7 s per
+  try); DNS lookups come on top. Right after the DHCP lease, the first request
   timed out on the CrowPanel (`SNTP pool.ntp.org failed (-116)`);
 - one line per screen update, as on Arduino (`src/app/log_view.cpp`):
   - `[conn] wifi=…(<SSID> …) server=… key=… data=…`, with the SSID masked
