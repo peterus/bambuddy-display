@@ -61,6 +61,11 @@ bool observe(BatteryEstimate& s, const BatteryEstimateConfig& cfg, int64_t epoch
   return true;
 }
 
+uint16_t chargeUnits(uint16_t remainingMah, uint8_t percent) {
+  if (remainingMah > 0) return remainingMah;
+  return static_cast<uint16_t>((percent > 100 ? 100 : percent) * 100u);
+}
+
 int32_t minutesToEmpty(const BatteryEstimate& s, uint16_t remainingMah) {
   if (s.rateMilliMahPerHour == 0 || remainingMah == 0) return -1;
   // remaining [mAh] * 60 min/h * 1000 / rate [milli-mAh/h]

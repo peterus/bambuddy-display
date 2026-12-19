@@ -7,6 +7,7 @@
 #include "config.h"
 #include "core/scheduler.h"
 #include "core/time_util.h"
+#include "ui/icons.h"
 
 namespace pocket {
 namespace ui {
@@ -427,6 +428,56 @@ const char* otaErrorText(const OtaInfo& o, char* buf, size_t size) {
     case OtaError::InstallFailed: break;
   }
   return "Installation fehlgeschlagen";
+}
+
+// --- Battery ------------------------------------------------------------------------
+
+const char* batteryIcon(uint8_t percent) {
+  if (percent >= 75) return icon::kBatteryFull;
+  if (percent >= 40) return icon::kBatteryHalf;
+  if (percent >= 15) return icon::kBatteryLow;
+  return icon::kBatteryEmpty;
+}
+
+Tone batteryTone(const BatteryInfo& b) {
+  if (b.charging) return Tone::Ok;
+  if (b.external) return Tone::Neutral;
+  if (b.percent <= 10) return Tone::Error;
+  if (b.percent <= 20) return Tone::Warn;
+  return Tone::Neutral;
+}
+
+void batteryStatusText(const BatteryInfo& b, char* buf, size_t size) {
+  const char* lead = b.charging ? icon::kBolt : (b.external ? icon::kPlug : nullptr);
+  fmt(buf, size, "%s%s%s %u %%", lead != nullptr ? lead : "", lead != nullptr ? " " : "",
+      batteryIcon(b.percent), static_cast<unsigned>(b.percent));
+}
+
+const char* batteryStateLabel(const BatteryInfo& b) {
+  if (b.charging) return "lädt";
+  if (b.external) return "Netzbetrieb";
+  if (b.onCable) return "am Kabel";
+  return "Akkubetrieb";
+}
+
+void batteryLeftText(const BatteryInfo& b, char* buf, size_t size) {
+  if (b.charging) {
+    fmt(buf, size, "– (lädt)");
+  } else if (b.external || b.onCable) {
+    fmt(buf, size, "– (Netz)");
+  } else if (b.minutesLeft < 0) {
+    fmt(buf, size, "–");
+  } else {
+    char t[24];
+    uptimeText(static_cast<uint32_t>(b.minutesLeft) * 60000u, t, sizeof t);
+    fmt(buf, size, "ca. %s", t);
+  }
+}
+
+void batteryRateText(int16_t deciPctPerHour, char* buf, size_t size) {
+  const int v = deciPctPerHour;
+  const unsigned a = static_cast<unsigned>(v < 0 ? -v : v);
+  fmt(buf, size, "%s%u,%u %%/h", v < 0 ? "-" : (v > 0 ? "+" : ""), a / 10, a % 10);
 }
 
 void uptimeText(uint32_t ms, char* buf, size_t size) {

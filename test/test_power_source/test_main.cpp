@@ -54,6 +54,26 @@ void test_raw_no_chassis_is_mains() {
   TEST_ASSERT_TRUE(looksLikeMains(noChassis(), true, kCfg));
 }
 
+void test_raw_gauge_without_current_sense() {
+  // MAX17048: currentMa is always 0, which would read as "full on the
+  // cable"; only charging counts.
+  PowerSample s = onBattery(0);
+  s.currentKnown = false;
+  TEST_ASSERT_FALSE(looksLikeMains(s, false, kCfg));
+  TEST_ASSERT_FALSE(looksLikeMains(s, true, kCfg));
+  s.charging = true;
+  TEST_ASSERT_TRUE(looksLikeMains(s, false, kCfg));
+}
+
+void test_filter_gauge_without_current_sense_stays_on_battery() {
+  PowerSourceFilter f(kCfg);
+  PowerSample s = onBattery(0);
+  s.currentKnown = false;
+  for (uint32_t t = 0; t <= 60000; t += 1000) TEST_ASSERT_FALSE(f.update(s, t));
+  TEST_ASSERT_FALSE(f.mains());
+  TEST_ASSERT_FALSE(f.pending());
+}
+
 void test_raw_discharging_is_battery() {
   TEST_ASSERT_FALSE(looksLikeMains(onBattery(), false, kCfg));
   TEST_ASSERT_FALSE(looksLikeMains(onBattery(), true, kCfg));
@@ -293,6 +313,8 @@ void test_filter_zero_debounce_switches_at_once() {
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_raw_no_chassis_is_mains);
+  RUN_TEST(test_raw_gauge_without_current_sense);
+  RUN_TEST(test_filter_gauge_without_current_sense_stays_on_battery);
   RUN_TEST(test_raw_discharging_is_battery);
   RUN_TEST(test_raw_charging_is_mains);
   RUN_TEST(test_raw_full_battery_on_cable_is_mains);

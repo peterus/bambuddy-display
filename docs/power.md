@@ -8,6 +8,11 @@
 > see [zephyr.md](zephyr.md)). The Wio drivers, envs, keys and menus it
 > names no longer exist, nor do the SNTP and LIS3DH helpers
 > (`src/platform/sntp.*`, `lis3dh.*`) and their host tests.
+>
+> The CrowPanel's MAX17048 differs from the BQ27441 described below. It has
+> no current sense and reports no mAh. Charging comes from its charge rate,
+> mains is detected only while it charges, and the countdown learns in
+> percent: see "Battery variant" in [zephyr.md](zephyr.md).
 
 Status: **implemented but not yet verified on hardware.** The firmware was
 built in CI (`pio run -e wio`) and its logic is host-tested

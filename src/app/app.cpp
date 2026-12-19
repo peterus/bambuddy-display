@@ -276,7 +276,7 @@ void App::updateBrightness(uint32_t ms, bool immediate) {
 
 int32_t App::minutesLeft() const {
   if (!lastBattery_.present || lastExternal_) return -1;
-  return minutesToEmpty(state_.battery, lastBattery_.remainingMah);
+  return minutesToEmpty(state_.battery, chargeUnits(lastBattery_.remainingMah, lastBattery_.percent));
 }
 
 void App::wake(WakeCause cause) {
@@ -384,13 +384,15 @@ void App::samplePower() {
   s.batteryPresent = b.present;
   s.charging = b.charging;
   s.currentMa = b.currentMa;
+  s.currentKnown = b.currentKnown;
   s.usbHost = d_.power.usbHostActive();
   if (b.present) {
     // Charging or on the cable (also with mains mode switched off, e.g. a
     // full battery on a PC port): not a consumption window.
-    const bool external = mains_ || b.charging || b.currentMa > 0;
+    const bool external = mains_ || b.charging || (b.currentKnown && b.currentMa > 0);
     lastExternal_ = external;
-    observe(state_.battery, BatteryEstimateConfig{}, now(), b.remainingMah, external);
+    observe(state_.battery, BatteryEstimateConfig{}, now(), chargeUnits(b.remainingMah, b.percent),
+            external);
   }
   lastPowerSampleMs_ = d_.clock.millis();
   if (cfg_.mainsMode) powerFilter_.update(s, lastPowerSampleMs_);

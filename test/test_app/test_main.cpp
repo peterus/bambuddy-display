@@ -751,6 +751,33 @@ void test_wall_charger_full_battery_detected_while_in_use() {
   TEST_ASSERT_TRUE(r.view.displayOn);
 }
 
+void test_gauge_without_current_sense_keeps_battery_rules() {
+  Rig r;
+  // MAX17048 at rest (rate 0): its missing current must not read as "full
+  // on the cable" (0 mA >= kMainsEnterCurrentMa), or the device would
+  // never sleep again.
+  r.battery.info = FakeBattery::voltageGauge(0, false);
+  App& app = r.boot(WakeCause::Button);
+  r.run(config::kIdleTimeoutSec * 1000 - 2000);
+  TEST_ASSERT_FALSE(app.onMains());
+  TEST_ASSERT_TRUE(r.power.sleeps.empty());
+  // Asleep after the idle timeout, although the weak debounce would have
+  // passed by now.
+  r.run(config::kPowerWeakDebounceMs);
+  TEST_ASSERT_FALSE(app.onMains());
+  TEST_ASSERT_FALSE(r.power.sleeps.empty());
+}
+
+void test_gauge_without_current_sense_charging_is_mains() {
+  Rig r;
+  r.battery.info = FakeBattery::voltageGauge(150, true);
+  App& app = r.boot(WakeCause::Button);
+  r.run(kDebounceMs + 1000);
+  TEST_ASSERT_TRUE(app.onMains());
+  r.run(config::kIdleTimeoutSec * 2000);
+  TEST_ASSERT_TRUE(r.power.sleeps.empty());
+}
+
 void test_battery_timer_wake_slow_poll_does_not_confirm_mains() {
   Rig r;
   // The poll blocks longer than the debounce; the lagging average reads
@@ -2565,6 +2592,8 @@ int main() {
   RUN_TEST(test_battery_timer_wake_with_lagging_current_sleeps);
   RUN_TEST(test_battery_timer_wake_with_stale_current_never_lights_display);
   RUN_TEST(test_wall_charger_full_battery_detected_while_in_use);
+  RUN_TEST(test_gauge_without_current_sense_keeps_battery_rules);
+  RUN_TEST(test_gauge_without_current_sense_charging_is_mains);
   RUN_TEST(test_battery_timer_wake_slow_poll_does_not_confirm_mains);
   RUN_TEST(test_plug_in_while_awake_switches_to_mains);
   RUN_TEST(test_unplug_falls_back_to_battery);

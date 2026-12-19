@@ -54,6 +54,13 @@ constexpr int32_t kMaxMinutesToEmpty = 60 * 24 * 60;
 bool observe(BatteryEstimate& state, const BatteryEstimateConfig& cfg, int64_t epoch,
              uint16_t remainingMah, bool external);
 
+/// The quantity the learner works on: the remaining capacity in mAh, or for
+/// gauges without one (MAX17048: state of charge only) the charge in
+/// 0.01 % steps. The countdown is a ratio of remaining charge and learned
+/// rate, so it does not depend on the unit; a build uses one unit for good
+/// (a gauge either reports mAh or it does not). 0 = unknown.
+uint16_t chargeUnits(uint16_t remainingMah, uint8_t percent);
+
 /// Minutes until empty at the learned rate, capped at kMaxMinutesToEmpty;
 /// -1 while unknown (no rate learned yet or `remainingMah` == 0).
 int32_t minutesToEmpty(const BatteryEstimate& state, uint16_t remainingMah);

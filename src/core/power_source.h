@@ -11,7 +11,9 @@
 //     `enterMa` (a full battery on the cable rests at ~0 mA, while the awake
 //     device on battery draws 70+ mA). Once on mains the current must fall
 //     below `exitMa` to count as battery again (hysteresis: a charger
-//     topping off may let the cell supply a few mA);
+//     topping off may let the cell supply a few mA). The current rule
+//     needs a gauge with current sense; with the MAX17048 only its
+//     charging flag (core/charge_rate.h) counts;
 //   - a USB host is sending start-of-frame packets (a PC, not a charger).
 // After a cold boot (armColdBoot()), a first sample without a fuel gauge
 // decides mains at once: nothing to debounce against, and a gauge glitch
@@ -37,6 +39,9 @@ struct PowerSample {
   bool batteryPresent = false;  ///< fuel gauge answered
   bool charging = false;        ///< gauge reports charging
   int16_t currentMa = 0;        ///< average battery current, > 0 charging
+  /// false: the gauge measures no current (MAX17048); only `charging` and
+  /// the presence of the gauge count.
+  bool currentKnown = true;
   bool usbHost = false;         ///< USB host sends SOF packets (diagnostic only: no mains evidence with a chassis)
 };
 

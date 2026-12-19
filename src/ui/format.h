@@ -93,6 +93,24 @@ Tone printResultTone(PrintResult r);
 
 /// Error text of a failed update step.
 const char* otaErrorText(const OtaInfo& o, char* buf, size_t size);
+// --- Battery ------------------------------------------------------------------------
+
+/// Battery glyph for a charge level (full / half / quarter / empty).
+const char* batteryIcon(uint8_t percent);
+/// Colour of the battery: Ok while charging, Error at 10 % or less, Warn at
+/// 20 % or less, else Neutral.
+Tone batteryTone(const BatteryInfo& b);
+/// Status bar: "76 %", with the bolt in front while charging and the plug
+/// on external power.
+void batteryStatusText(const BatteryInfo& b, char* buf, size_t size);
+/// "lädt", "Netzbetrieb", "am Kabel" or "Akkubetrieb".
+const char* batteryStateLabel(const BatteryInfo& b);
+/// Countdown: "ca. 2 T 5 h", "ca. 3 h 20 min"; "– (lädt)" / "– (Netz)" on
+/// the cable, "–" while not learned yet.
+void batteryLeftText(const BatteryInfo& b, char* buf, size_t size);
+/// Charge rate: "+12,5 %/h", "-3,1 %/h" (German decimal comma).
+void batteryRateText(int16_t deciPctPerHour, char* buf, size_t size);
+
 /// "3 h 12 min" from milliseconds.
 void uptimeText(uint32_t ms, char* buf, size_t size);
 /// Quiet-hours minute of the day as "22:30".
