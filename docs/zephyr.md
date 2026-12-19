@@ -470,9 +470,8 @@ code as `POCKET_UI_DENSITY=Compact|Normal|Large`. 800x480 is 133 dpi on the
 7" and 187 dpi on the 5", so `zephyr/app/boards/crowpanel_advance_7_*.conf`
 selects Kompakt and the 5" Normal (the Kconfig default, also for
 native_sim). The user can change it in Einstellungen → Anzeige; the setting
-is stored with the others and the GUI is rebuilt at once. Every 800x480
-build links all three font sets (`CONFIG_POCKET_UI_COMPACT` links the
-320x240 one only).
+is stored with the others and the GUI is rebuilt at once. Every build
+links all three font sets.
 
 ### Application features
 

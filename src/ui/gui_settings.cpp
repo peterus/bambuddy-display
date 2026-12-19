@@ -167,7 +167,7 @@ lv_obj_t* settingRow(lv_obj_t* parent, const Metrics& m, const char* ic, const c
   lv_obj_set_style_pad_gap(row, m.gap * 2, 0);
   if (ic != nullptr) {
     lv_obj_t* i = label(row, m.fonts.body, palette::kAccent, ic);
-    lv_obj_set_width(i, m.dim(18, 30));
+    lv_obj_set_width(i, m.dim(30));
   }
   lv_obj_t* text = vbox(row, 0);
   lv_obj_set_flex_grow(text, 1);
@@ -241,10 +241,8 @@ void Gui::buildSettings(lv_obj_t* page) {
   lv_obj_t* g = group(page, m_);
   fmt(buf, sizeof buf, "%s%u %%", s.autoBrightness && caps_.lightSensor ? "auto · " : "",
       static_cast<unsigned>(s.brightness));
-  if (m_.wide) {
-    const size_t n = strlen(buf);
-    fmt(buf + n, sizeof buf - n, " · %s", densityName(m_.density));
-  }
+  const size_t n = strlen(buf);
+  fmt(buf + n, sizeof buf - n, " · %s", densityName(m_.density));
   navRow(g, m_, icon::kSun, "Anzeige", buf, onOpenSub, toUd(static_cast<intptr_t>(SubPage::Display)));
   divider(g);
   navRow(g, m_, icon::kSound, "Alarme", s.beepEnabled ? "Töne an" : "Töne aus",
@@ -328,12 +326,10 @@ void Gui::openSubPage(SubPage p) {
   lv_obj_set_flex_grow(subContent_, 1);
   lv_obj_add_flag(subContent_, LV_OBJ_FLAG_SCROLLABLE);
   pageLayout(subContent_, m_);
-  if (m_.wide) {
-    // A centred column: 640 px, wider for Groß.
-    int16_t content = m_.dim(0, 640) > 640 ? m_.dim(0, 640) : 640;
-    if (content > m_.width - 2 * m_.pad) content = static_cast<int16_t>(m_.width - 2 * m_.pad);
-    lv_obj_set_style_pad_hor(subContent_, (m_.width - content) / 2, 0);
-  }
+  // A centred column: 640 px, wider for Groß.
+  int16_t content = m_.dim(640) > 640 ? m_.dim(640) : 640;
+  if (content > m_.width - 2 * m_.pad) content = static_cast<int16_t>(m_.width - 2 * m_.pad);
+  lv_obj_set_style_pad_hor(subContent_, (m_.width - content) / 2, 0);
   buildSubPageContent();
   loadScreen(subScreen_);
   if (p == SubPage::Update) push(Action::OtaCheck);
@@ -373,12 +369,10 @@ void Gui::buildSubPageContent() {
     lv_obj_t* slot = nullptr;
     settingRow(g, m_, ic, title, sub, &slot);
     lv_obj_t* sw = lv_switch_create(slot);
-    if (m_.wide) {
-      const int16_t h = m_.dim(0, 44);
-      lv_obj_set_size(sw, m_.dim(0, 84), h);
-      // A small switch still takes a finger-sized tap.
-      if (h < m_.touchMin) lv_obj_set_ext_click_area(sw, (m_.touchMin - h) / 2);
-    }
+    const int16_t h = m_.dim(44);
+    lv_obj_set_size(sw, m_.dim(84), h);
+    // A small switch still takes a finger-sized tap.
+    if (h < m_.touchMin) lv_obj_set_ext_click_area(sw, (m_.touchMin - h) / 2);
     if (settingValue(s, id) != 0) lv_obj_add_state(sw, LV_STATE_CHECKED);
     lv_obj_add_event_cb(sw, onSwitch, LV_EVENT_VALUE_CHANGED, toUd(static_cast<intptr_t>(id)));
     bind(sw, id);
@@ -390,7 +384,7 @@ void Gui::buildSubPageContent() {
     lv_obj_t* dd = lv_dropdown_create(slot);
     lv_dropdown_set_options_static(dd, c->options);
     lv_dropdown_set_selected(dd, static_cast<uint32_t>(choiceIndex(*c, shownValue(id))));
-    lv_obj_set_width(dd, m_.dim(124, 240));
+    lv_obj_set_width(dd, m_.dim(240));
     lv_obj_set_style_text_font(dd, m_.fonts.small, 0);
     lv_obj_set_style_min_height(dd, m_.touchMin - 6, 0);
     lv_obj_t* list = lv_dropdown_get_list(dd);
@@ -422,8 +416,8 @@ void Gui::buildSubPageContent() {
       lv_obj_t* sl = lv_slider_create(slot);
       lv_slider_set_range(sl, 1, 10);
       lv_slider_set_value(sl, s.brightness / 10, LV_ANIM_OFF);
-      lv_obj_set_width(sl, m_.dim(110, 300));
-      lv_obj_set_style_pad_all(sl, m_.dim(3, 6), LV_PART_KNOB);
+      lv_obj_set_width(sl, m_.dim(300));
+      lv_obj_set_style_pad_all(sl, m_.dim(6), LV_PART_KNOB);
       // A drag to the right is the slider's, not the page's "back" swipe.
       lv_obj_remove_flag(sl, LV_OBJ_FLAG_GESTURE_BUBBLE);
       lv_obj_add_event_cb(sl, onBrightness, LV_EVENT_RELEASED, nullptr);
@@ -436,10 +430,8 @@ void Gui::buildSubPageContent() {
         divider(g);
         switchRow(g, nullptr, "Display drehen", "um 180°", SettingId::Flip);
       }
-      if (m_.wide) {
-        divider(g);
-        dropdownRow(g, nullptr, "Anzeigegröße", SettingId::UiDensityId);
-      }
+      divider(g);
+      dropdownRow(g, nullptr, "Anzeigegröße", SettingId::UiDensityId);
       divider(g);
       dropdownRow(g, nullptr, "Startseite", SettingId::StartPageId);
       divider(g);
@@ -521,7 +513,7 @@ void Gui::buildSubPageContent() {
         const uint32_t tone = toneHex(alertToneOf(en.event.kind));
         lv_obj_t* c = card(parent, m_);
         lv_obj_set_style_border_side(c, LV_BORDER_SIDE_LEFT, 0);
-        lv_obj_set_style_border_width(c, en.acknowledged ? 0 : m_.dim(3, 5), 0);
+        lv_obj_set_style_border_width(c, en.acknowledged ? 0 : m_.dim(5), 0);
         lv_obj_set_style_border_color(c, col(tone), 0);
         lv_obj_t* head = hbox(c, m_.gap);
         lv_obj_set_width(head, lv_pct(100));
@@ -583,7 +575,7 @@ void Gui::buildSubPageContent() {
       lv_obj_t* st = label(c, m_.fonts.bold, statusHex, status);
       lv_obj_set_width(st, lv_pct(100));
       lv_label_set_long_mode(st, LV_LABEL_LONG_WRAP);
-      if (o.phase == OtaPhase::Downloading) bar(c, m_.dim(8, 14), o.percent, palette::kBlue);
+      if (o.phase == OtaPhase::Downloading) bar(c, m_.dim(14), o.percent, palette::kBlue);
       if (o.phase == OtaPhase::Available) {
         lv_obj_t* b = button(parent, m_, icon::kDownload, "Installieren", onOta,
                              toUd(static_cast<intptr_t>(Action::OtaInstall)), palette::kAccent,
@@ -699,7 +691,7 @@ lv_obj_t* dialog(const Metrics& m, lv_obj_t** body) {
   lv_obj_add_flag(bd, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_remove_flag(bd, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_t* c = card(bd, m);
-  const int16_t width = m.wide ? m.dim(0, 480) : m.width - 4 * m.pad;
+  const int16_t width = m.dim(480);
   lv_obj_set_width(c, width < m.width - 2 * m.pad ? width : m.width - 2 * m.pad);
   lv_obj_center(c);
   lv_obj_set_style_pad_all(c, m.pad * 2, 0);

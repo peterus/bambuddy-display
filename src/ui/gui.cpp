@@ -26,16 +26,16 @@ constexpr TabInfo kTabs[] = {
 static_assert(sizeof kTabs / sizeof kTabs[0] == static_cast<size_t>(Tab::Count), "rail items");
 
 /// Inset of the calibration crosshairs from the screen edges.
-int16_t calibInset(const Metrics& m) { return m.dim(24, 40); }
+int16_t calibInset(const Metrics& m) { return m.dim(40); }
 
 intptr_t udInt(lv_event_t* e) { return reinterpret_cast<intptr_t>(lv_event_get_user_data(e)); }
 void* toUd(intptr_t v) { return reinterpret_cast<void*>(v); }
 
 void onRail(lv_event_t* e) {
   Gui* g = Gui::instance();
-  // Wide panels switch at once: an animated slide redraws most of the
-  // 800x480 screen for every frame of it.
-  if (g != nullptr) g->selectTab(static_cast<Tab>(udInt(e)), !g->m().wide);
+  // Switch at once: an animated slide redraws most of the 800x480 screen
+  // for every frame of it.
+  if (g != nullptr) g->selectTab(static_cast<Tab>(udInt(e)), false);
 }
 
 void onTabview(lv_event_t* e) {
@@ -160,16 +160,16 @@ void Gui::buildRail(lv_obj_t* parent) {
   lv_obj_set_style_bg_opa(rail, LV_OPA_COVER, 0);
   lv_obj_set_flex_flow(rail, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(rail, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_ver(rail, m_.dim(4, 10), 0);
-  lv_obj_set_style_pad_gap(rail, m_.dim(2, 6), 0);
+  lv_obj_set_style_pad_ver(rail, m_.dim(10), 0);
+  lv_obj_set_style_pad_gap(rail, m_.dim(6), 0);
   lv_obj_remove_flag(rail, LV_OBJ_FLAG_EVENT_BUBBLE);
 
-  railClock_ = label(rail, m_.wide ? m_.fonts.bold : m_.fonts.small, palette::kText, "--:--");
-  lv_obj_set_style_pad_bottom(railClock_, m_.dim(2, 6), 0);
+  railClock_ = label(rail, m_.fonts.bold, palette::kText, "--:--");
+  lv_obj_set_style_pad_bottom(railClock_, m_.dim(6), 0);
 
   for (size_t i = 0; i < static_cast<size_t>(Tab::Count); ++i) {
     lv_obj_t* b = lv_button_create(rail);
-    lv_obj_set_width(b, m_.railWidth - m_.dim(8, 16));
+    lv_obj_set_width(b, m_.railWidth - m_.dim(16));
     lv_obj_set_flex_grow(b, 1);
     lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_STATE_CHECKED);
@@ -184,12 +184,10 @@ void Gui::buildRail(lv_obj_t* parent) {
     lv_obj_set_style_pad_gap(b, 2, 0);
     lv_obj_t* ic = label(b, m_.fonts.title, palette::kTextDim, kTabs[i].icon);
     lv_obj_set_style_text_color(ic, col(palette::kAccent), LV_STATE_CHECKED);
-    if (m_.wide) {
-      const char* name = i == static_cast<size_t>(Tab::Queue) ? "Warteliste" : kTabs[i].name;
-      if (i == static_cast<size_t>(Tab::Settings)) name = "Optionen";
-      lv_obj_t* tl = label(b, m_.fonts.small, palette::kTextDim, name);
-      lv_obj_set_style_text_color(tl, col(palette::kText), LV_STATE_CHECKED);
-    }
+    const char* name = i == static_cast<size_t>(Tab::Queue) ? "Warteliste" : kTabs[i].name;
+    if (i == static_cast<size_t>(Tab::Settings)) name = "Optionen";
+    lv_obj_t* tl = label(b, m_.fonts.small, palette::kTextDim, name);
+    lv_obj_set_style_text_color(tl, col(palette::kText), LV_STATE_CHECKED);
     lv_obj_add_event_cb(b, onRail, LV_EVENT_CLICKED, toUd(static_cast<intptr_t>(i)));
     railButtons_[i] = b;
   }
@@ -213,7 +211,7 @@ void Gui::buildStatusBar(lv_obj_t* parent) {
 
   statusBell_ = iconButton(bar, m_, icon::kBell, onBell, nullptr, palette::kAmber);
   statusBellCount_ = badge(statusBell_, m_, "0", palette::kRed);
-  lv_obj_align(statusBellCount_, LV_ALIGN_TOP_RIGHT, 2, m_.dim(0, 4));
+  lv_obj_align(statusBellCount_, LV_ALIGN_TOP_RIGHT, 2, m_.dim(4));
   lv_obj_add_flag(statusBell_, LV_OBJ_FLAG_HIDDEN);
   iconButton(bar, m_, icon::kRefresh, onRefresh, nullptr, palette::kTextDim);
 }
@@ -394,12 +392,8 @@ void Gui::updateChrome() {
 void Gui::refreshVisible(bool all) {
   dirty_ = false;
   if (lv_display_get_screen_active(display_) == main_) {
-    // Small panels: only what can be seen; pages a swipe away are built,
-    // the others are emptied (heap) and catch up when they come close
-    // (selectTab()). Wide panels keep every page: a page switch then
-    // builds nothing, and stale pages are rebuilt ahead, one at a time.
-    const bool keep = m_.wide;
-    const bool step = keep && !all;
+    // Every page is kept: a page switch then builds nothing, and stale
+    // pages are rebuilt ahead, one at a time (`all`: the visible ones now).
     const int active = static_cast<int>(nav_.tab);
     const int n = static_cast<int>(Tab::Count);
     bool rebuiltOther = false;
@@ -409,19 +403,12 @@ void Gui::refreshVisible(bool all) {
       if (i < 0 || i >= n) continue;
       const Tab t = static_cast<Tab>(i);
       const bool stale = (stale_ & (1u << i)) != 0;
-      if (!visible(t) && !keep) {
-        if (lv_obj_get_child_count(pages_[i]) > 0) {
-          lv_obj_clean(pages_[i]);
-          markStale(t);
-        }
-        continue;
-      }
       if (!stale) continue;
-      if (keep && all && !visible(t)) {
+      if (all && !visible(t)) {
         dirty_ = true;  // out of sight: tick() builds it later
         continue;
       }
-      if (step && rebuiltOther) {
+      if (!all && rebuiltOther) {
         dirty_ = true;  // tick() goes on with the next page
         continue;
       }
@@ -503,14 +490,14 @@ void Gui::buildConnection(const UiData& d) {
     lv_obj_t* row = hbox(steps, m_.gap * 2);
     lv_obj_set_width(row, lv_pct(100));
     lv_obj_t* slot = box(row);
-    const int16_t slotSize = m_.dim(22, 36);
+    const int16_t slotSize = m_.dim(36);
     lv_obj_set_size(slot, slotSize, slotSize);
     switch (st) {
       case StepState::Active: {
         lv_obj_t* sp = lv_spinner_create(slot);
         lv_obj_set_size(sp, slotSize, slotSize);
-        lv_obj_set_style_arc_width(sp, m_.dim(3, 5), LV_PART_MAIN);
-        lv_obj_set_style_arc_width(sp, m_.dim(3, 5), LV_PART_INDICATOR);
+        lv_obj_set_style_arc_width(sp, m_.dim(5), LV_PART_MAIN);
+        lv_obj_set_style_arc_width(sp, m_.dim(5), LV_PART_INDICATOR);
         lv_obj_set_style_arc_color(sp, col(palette::kBlue), LV_PART_INDICATOR);
         break;
       }
@@ -522,7 +509,7 @@ void Gui::buildConnection(const UiData& d) {
         lv_obj_center(label(slot, m_.fonts.title, palette::kRed, icon::kFailed));
         break;
       case StepState::Pending:
-        lv_obj_center(dot(slot, m_.dim(8, 12), palette::kSurfaceHigh, 0, 0));
+        lv_obj_center(dot(slot, m_.dim(12), palette::kSurfaceHigh, 0, 0));
         break;
     }
     label(row, m_.fonts.body, palette::kTextDim, kStepIcons[i]);
@@ -605,8 +592,8 @@ void Gui::showAlerts(const UiData& d) {
 
   alertModal_ = modalBackdrop();
   lv_obj_t* c = card(alertModal_, m_, palette::kSurface);
-  // Wide: as wide as the density's text needs, never past the screen.
-  const int16_t width = m_.wide ? m_.dim(0, 560) : m_.width - 4 * m_.pad;
+  // As wide as the density's text needs, never past the screen.
+  const int16_t width = m_.dim(560);
   lv_obj_set_width(c, width < m_.width - 2 * m_.pad ? width : m_.width - 2 * m_.pad);
   lv_obj_set_style_max_height(c, m_.height - 2 * m_.pad, 0);
   lv_obj_center(c);
@@ -652,7 +639,7 @@ void Gui::showAlerts(const UiData& d) {
   lv_obj_t* ok = button(c, m_, icon::kCheck, more > 0 ? "Alle bestätigen" : "OK", onAck,
                         nullptr, palette::kAccent, palette::kOnColor);
   lv_obj_set_width(ok, lv_pct(100));
-  lv_obj_set_height(ok, m_.touchMin + m_.dim(8, 16));
+  lv_obj_set_height(ok, m_.touchMin + m_.dim(16));
 }
 
 void Gui::acknowledge() {
@@ -755,7 +742,7 @@ void Gui::openCalibration() {
   lv_obj_t* cancel = button(calibScreen_, m_, nullptr, "Abbrechen", onCalibCancel, nullptr);
   lv_obj_align(cancel, LV_ALIGN_CENTER, 0, m_.touchMin);
   // Crosshair: two bars and a ring, centred on the target.
-  const int16_t size = m_.dim(30, 48);
+  const int16_t size = m_.dim(48);
   calibCross_ = box(calibScreen_);
   lv_obj_set_size(calibCross_, size, size);
   lv_obj_t* h = box(calibCross_);

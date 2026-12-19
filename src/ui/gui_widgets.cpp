@@ -96,8 +96,8 @@ lv_obj_t* badge(lv_obj_t* parent, const Metrics& m, const char* text, uint32_t b
   lv_obj_set_style_bg_color(l, col(bgHex), 0);
   lv_obj_set_style_bg_opa(l, LV_OPA_COVER, 0);
   lv_obj_set_style_radius(l, LV_RADIUS_CIRCLE, 0);
-  lv_obj_set_style_pad_hor(l, m.dim(7, 12), 0);
-  lv_obj_set_style_pad_ver(l, m.dim(2, 4), 0);
+  lv_obj_set_style_pad_hor(l, m.dim(12), 0);
+  lv_obj_set_style_pad_ver(l, m.dim(4), 0);
   return l;
 }
 
@@ -194,7 +194,7 @@ lv_obj_t* emptyState(lv_obj_t* parent, const Metrics& m, const char* icon, const
   lv_obj_t* c = vbox(parent, m.gap);
   lv_obj_set_width(c, lv_pct(100));
   lv_obj_set_flex_align(c, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_top(c, m.dim(20, 60), 0);
+  lv_obj_set_style_pad_top(c, m.dim(60), 0);
   label(c, m.fonts.hero, palette::kTextFaint, icon);
   label(c, m.fonts.bold, palette::kText, title);
   if (sub != nullptr) {

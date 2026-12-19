@@ -42,13 +42,9 @@ file(GLOB POCKET_SHARED_SOURCES CONFIGURE_DEPENDS
   ${SRC}/ui/*.cpp
   ${SRC}/third_party/tjpgd/*.c
 )
-# The font sets of the resolution: 320x240, or all three densities of
-# 800x480 (pocket_wide_*, pocket_wide_compact_*, pocket_wide_large_*).
-if(CONFIG_POCKET_UI_COMPACT)
-  file(GLOB POCKET_FONTS ${SRC}/ui/fonts/pocket_compact_*.c)
-else()
-  file(GLOB POCKET_FONTS ${SRC}/ui/fonts/pocket_wide_*.c)
-endif()
+# The font sets of all three densities (pocket_wide_*,
+# pocket_wide_compact_*, pocket_wide_large_*).
+file(GLOB POCKET_FONTS ${SRC}/ui/fonts/pocket_wide_*.c)
 
 target_sources(app PRIVATE
   src/main.cpp
@@ -71,7 +67,6 @@ target_include_directories(app PRIVATE
 )
 target_compile_definitions(app PRIVATE
   $<$<BOOL:${CONFIG_POCKET_DEMO}>:POCKET_DEMO>
-  $<IF:$<BOOL:${CONFIG_POCKET_UI_COMPACT}>,POCKET_UI_COMPACT,POCKET_UI_WIDE>
   # No Arduino: ArduinoJson must not look for Arduino.h / String.
   ARDUINOJSON_ENABLE_ARDUINO_STRING=0
   ARDUINOJSON_ENABLE_ARDUINO_STREAM=0

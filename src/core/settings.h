@@ -32,7 +32,6 @@ enum class BeepStyle : uint8_t { Normal = 0, Gentle, Count };
 
 /// Size of the GUI on the 800x480 panels ("Anzeigegröße"). Auto = the
 /// board's own (ui::GuiCaps::density: Compact on the 7", Normal on the 5").
-/// The 320x240 layout has one size only.
 enum class UiDensity : uint8_t { Auto = 0, Compact, Normal, Large, Count };
 
 struct Settings {

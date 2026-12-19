@@ -1,10 +1,5 @@
 #include "ui/theme.h"
 
-LV_FONT_DECLARE(pocket_compact_small)
-LV_FONT_DECLARE(pocket_compact_body)
-LV_FONT_DECLARE(pocket_compact_bold)
-LV_FONT_DECLARE(pocket_compact_title)
-LV_FONT_DECLARE(pocket_compact_hero)
 LV_FONT_DECLARE(pocket_wide_small)
 LV_FONT_DECLARE(pocket_wide_body)
 LV_FONT_DECLARE(pocket_wide_bold)
@@ -38,24 +33,7 @@ uint32_t toneHex(Tone t) {
 
 namespace {
 
-#ifdef POCKET_UI_COMPACT
-constexpr bool kHaveCompact = true;
-Fonts compactFonts() {
-  Fonts f;
-  f.small = &pocket_compact_small;
-  f.body = &pocket_compact_body;
-  f.bold = &pocket_compact_bold;
-  f.title = &pocket_compact_title;
-  f.hero = &pocket_compact_hero;
-  return f;
-}
-#else
-constexpr bool kHaveCompact = false;
-#endif
-
-#ifdef POCKET_UI_WIDE
-constexpr bool kHaveWide = true;
-Fonts wideFonts(UiDensity d) {
+Fonts densityFonts(UiDensity d) {
   Fonts f;
   switch (d) {
     case UiDensity::Compact:
@@ -82,12 +60,8 @@ Fonts wideFonts(UiDensity d) {
   }
   return f;
 }
-#else
-constexpr bool kHaveWide = false;
-#endif
-
-/// The wide layout in `d` (fonts aside).
-void wideMetrics(Metrics& m, UiDensity d) {
+/// The layout in `d` (fonts aside).
+void densityMetrics(Metrics& m, UiDensity d) {
   m.density = d;
   switch (d) {
     case UiDensity::Compact:
@@ -153,20 +127,8 @@ Metrics metricsFor(int16_t width, int16_t height, UiDensity density) {
   Metrics m;
   m.width = width;
   m.height = height;
-  // A board links only the font sets of its resolution; a build with both
-  // (host tests) picks by width.
-  m.wide = kHaveWide && (width >= 640 || !kHaveCompact);
-  if (m.wide) {
-    const UiDensity d = effectiveDensity(density, kBoardDensity);
-    wideMetrics(m, d);
-#ifdef POCKET_UI_WIDE
-    m.fonts = wideFonts(m.density);
-#endif
-  } else {
-#ifdef POCKET_UI_COMPACT
-    m.fonts = compactFonts();
-#endif
-  }
+  densityMetrics(m, effectiveDensity(density, kBoardDensity));
+  m.fonts = densityFonts(m.density);
   return m;
 }
 

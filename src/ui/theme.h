@@ -1,15 +1,13 @@
 #pragma once
-// Look of the GUI: colours, fonts and the layout metrics derived from the
-// panel size. One code path for every board: the CYD (320x240) gets the
-// compact metrics, panels from 640 px width (CrowPanel 800x480) the wide
-// ones — larger fonts and touch targets, overview cards side by side, the
-// printer page in two columns, labels in the navigation rail.
+// Look of the GUI: colours, fonts and the layout metrics of the 800x480
+// panel: overview cards side by side, the printer page in two columns,
+// labels in the navigation rail.
 //
-// The wide layout comes in three densities (UiDensity, "Anzeigegröße"):
-// the same 800x480 pixels are 133 dpi on the 7" and 187 dpi on the 5", so
-// the 7" defaults to Kompakt (body 17 px, low cards, 48 px = 9 mm touch
-// targets), the 5" to Normal; Groß is for reading from afar. Each
-// density has its own font set; the 800x480 builds link all three.
+// The layout comes in three densities (UiDensity, "Anzeigegröße"): the
+// same 800x480 pixels are 133 dpi on the 7" and 187 dpi on the 5", so the
+// 7" defaults to Kompakt (body 17 px, low cards, 48 px = 9 mm touch
+// targets), the 5" to Normal; Groß is for reading from afar. Each density
+// has its own font set; the firmware links all three.
 
 #include <lvgl.h>
 #include <stdint.h>
@@ -65,36 +63,35 @@ struct Fonts {
   const lv_font_t* hero = nullptr;   ///< big digits + icons
 };
 
+/// Set by metricsFor(); the defaults are Normal.
 struct Metrics {
-  int16_t width = 320;
-  int16_t height = 240;
-  bool wide = false;
-  /// Density of the wide layout (the 320x240 one has a single size).
+  int16_t width = 800;
+  int16_t height = 480;
   UiDensity density = UiDensity::Normal;
-  int16_t scalePct = 100;    ///< wide sizes relative to Normal (dim())
-  int16_t pad = 8;           ///< outer padding of pages and cards
-  int16_t gap = 6;           ///< between cards / rows
-  int16_t radius = 10;       ///< card corners
-  int16_t railWidth = 56;    ///< navigation rail
-  int16_t statusHeight = 40; ///< status bar of the main screen
-  int16_t touchMin = 40;     ///< smallest touch target
-  int16_t rowHeight = 44;    ///< settings rows
-  int16_t ring = 58;         ///< progress ring of an overview card
-  int16_t heroRing = 96;     ///< progress ring of the printer page
-  int16_t ringWidth = 6;     ///< arc stroke
-  int16_t cardColumns = 1;   ///< overview cards per row
-  int16_t swatch = 22;       ///< AMS colour swatch
+  int16_t scalePct = 100;    ///< sizes relative to Normal (dim())
+  int16_t pad = 14;          ///< outer padding of pages and cards
+  int16_t gap = 12;          ///< between cards / rows
+  int16_t radius = 16;       ///< card corners
+  int16_t railWidth = 104;   ///< navigation rail
+  int16_t statusHeight = 64; ///< status bar of the main screen
+  int16_t touchMin = 64;     ///< smallest touch target
+  int16_t rowHeight = 68;    ///< settings rows
+  int16_t ring = 96;         ///< progress ring of an overview card
+  int16_t heroRing = 160;    ///< progress ring of the printer page
+  int16_t ringWidth = 10;    ///< arc stroke
+  int16_t cardColumns = 2;   ///< overview cards per row
+  int16_t swatch = 40;       ///< AMS colour swatch
   Fonts fonts;
 
-  /// A size without a field of its own: `cydPx` in the 320x240 layout,
-  /// `widePx` (Normal) scaled to the density in the wide one.
-  int16_t dim(int16_t cydPx, int16_t widePx) const {
-    return wide ? static_cast<int16_t>((widePx * scalePct + 50) / 100) : cydPx;
+  /// A size without a field of its own: `normalPx` (Normal) scaled to the
+  /// density.
+  int16_t dim(int16_t normalPx) const {
+    return static_cast<int16_t>((normalPx * scalePct + 50) / 100);
   }
 };
 
-/// Metrics for a `width` x `height` landscape panel. Wide from 640 px, in
-/// `density` (Auto = kBoardDensity).
+/// Metrics for a `width` x `height` landscape panel (laid out for 800x480)
+/// in `density` (Auto = kBoardDensity).
 Metrics metricsFor(int16_t width, int16_t height, UiDensity density = UiDensity::Auto);
 
 /// Applies the dark theme to `display` (LVGL default theme + our fonts).
