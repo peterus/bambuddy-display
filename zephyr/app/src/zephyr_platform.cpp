@@ -150,15 +150,19 @@ void ZephyrPower::sleep(uint32_t seconds) {
   deepSleep(seconds);
 #else
   // Mains boards: the app sleeps only when a board without a fuel gauge
-  // is forced to the battery rules (mains mode off). Waiting in slices
-  // keeps the watchdog fed.
+  // is forced to the battery rules (mains mode off).
+  awakeWait(seconds);
+#endif
+}
+
+void ZephyrPower::awakeWait(uint32_t seconds) {
+  // Waiting in slices keeps the watchdog fed.
   const int64_t end = k_uptime_get() + static_cast<int64_t>(seconds) * 1000;
   while (k_uptime_get() < end) {
     feedWatchdog();
     k_msleep(1000);
   }
   cause_ = WakeCause::Timer;
-#endif
 }
 
 void ZephyrPower::stopWatchdog() {

@@ -595,8 +595,20 @@ name. It selects `CONFIG_POWEROFF`.
   through the STC8), and its controller-less interface just stops in deep
   sleep. The GT911 keeps scanning (it must, to see the wake touch). Its
   own sleep mode can only be left through INT driven by the host, so it is
-  not used. Nothing of this has been measured yet: see the hardware check
-  list in the PR.
+  not used. Nothing of this has been measured yet.
+- **To check on the device** (5" battery variant with the gauge):
+  - after the idle timeout on battery, the line `deep sleep <s>s, wake on
+    timer or touch`, then silence;
+  - after the poll interval a boot with `wake=timer`, display and
+    backlight staying dark, `[dev] pwr=batt`, then the next `deep sleep`;
+  - a touch during the sleep: a boot with `wake=button`, the display on,
+    and touch working (the GT911 found at 0x5D);
+  - `touch INT set to high level` only once (the first sleep after
+    flashing a fresh GT911 configuration);
+  - a finger held on the panel while the device falls asleep: `deep sleep
+    … wake on timer` without "or touch", after about 2 s;
+  - the sleep current at the battery. Expect the panel and the GT911,
+    which stay powered, to dominate it, not the ESP32-S3.
 
 On mains boards (no gauge) `sleep()` keeps waiting awake with the display
 off. The app only calls it there when mains mode is switched off.

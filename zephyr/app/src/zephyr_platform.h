@@ -131,8 +131,10 @@ class ZephyrPower : public IPower {
   bool usbHostActive() override { return false; }
 
  private:
+  /// Waits `seconds` with the watchdog fed; then a timer wake.
+  void awakeWait(uint32_t seconds);
 #ifdef CONFIG_POCKET_DEEP_SLEEP
-  // zephyr_sleep.cpp
+  // zephyr_sleep.cpp; returns only if the timer wake could not be set.
   void deepSleep(uint32_t seconds);
   /// Timer or touch (Button) after a wake from deep sleep.
   static WakeCause deepSleepWakeCause();

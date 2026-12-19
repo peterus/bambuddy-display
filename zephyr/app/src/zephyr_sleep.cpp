@@ -20,6 +20,7 @@
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/logging/log_ctrl.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/poweroff.h>
 
@@ -102,12 +103,20 @@ bool armTouchWake(ZephyrPower& power) {
 
 void ZephyrPower::deepSleep(uint32_t seconds) {
   feedWatchdog();
-  const bool touch = armTouchWake(*this);
   if (seconds == 0) seconds = 1;
-  esp_sleep_enable_timer_wakeup(static_cast<uint64_t>(seconds) * 1000000u);
-  // printk: synchronous, so the line is out before the chip powers down.
+  if (esp_sleep_enable_timer_wakeup(static_cast<uint64_t>(seconds) * 1000000u) != ESP_OK) {
+    // Without the timer only a touch could end the sleep: stay awake.
+    LOG_ERR("timer wake not set (%us): waiting awake", static_cast<unsigned>(seconds));
+    awakeWait(seconds);
+    return;
+  }
+  const bool touch = armTouchWake(*this);
   printk("deep sleep %us, wake on timer%s\n", static_cast<unsigned>(seconds),
          touch ? " or touch" : "");
+  // Flush the deferred log, and give the UART FIFO time to drain (128
+  // bytes at 115200 baud take 11 ms) before the chip powers down.
+  LOG_PANIC();
+  k_busy_wait(15 * 1000);
   // The watchdog (a TIMG timer) powers down with the digital domain; the
   // next boot starts it again.
   sys_poweroff();
