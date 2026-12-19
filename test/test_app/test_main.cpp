@@ -1128,6 +1128,18 @@ void test_log_view_runs_end_to_end() {
   TEST_ASSERT_NOT_EQUAL(std::string::npos, g_log.find("[data]  P1S FAILED"));
   TEST_ASSERT_NOT_EQUAL(std::string::npos, g_log.find("[dev]  pwr=batt bat=76% 3912mV cur=-110mA"));
   TEST_ASSERT_EQUAL(ViewAction::None, view.tick(app.model()));  // no input of its own
+
+  // A gauge without current sense: the charge rate instead of a current.
+  battery.info = FakeBattery::voltageGauge(-31, false);
+  clock.advanceMs(config::kPowerSampleMs);
+  app.loop();
+  view.showData(app.model());
+  TEST_ASSERT_NOT_EQUAL(std::string::npos, g_log.find("bat=76% 3912mV cur=-3.1%/h "));
+  battery.info = FakeBattery::voltageGauge(182, true);
+  clock.advanceMs(config::kPowerSampleMs);
+  app.loop();
+  view.showData(app.model());
+  TEST_ASSERT_NOT_EQUAL(std::string::npos, g_log.find("bat=76% 3912mV chg cur=+18.2%/h "));
 }
 
 

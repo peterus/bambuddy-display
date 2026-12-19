@@ -55,11 +55,19 @@ bool observe(BatteryEstimate& state, const BatteryEstimateConfig& cfg, int64_t e
              uint16_t remainingMah, bool external);
 
 /// The quantity the learner works on: the remaining capacity in mAh, or for
-/// gauges without one (MAX17048: state of charge only) the charge in
-/// 0.01 % steps. The countdown is a ratio of remaining charge and learned
-/// rate, so it does not depend on the unit; a build uses one unit for good
-/// (a gauge either reports mAh or it does not). 0 = unknown.
-uint16_t chargeUnits(uint16_t remainingMah, uint8_t percent);
+/// gauges without one (`mahKnown` false; MAX17048: state of charge only)
+/// the charge in 0.01 % steps. The countdown is a ratio of remaining charge
+/// and learned rate, so it does not depend on the unit; the unit follows
+/// what the gauge supports, not single failed reads. 0 = unknown.
+uint16_t chargeUnits(uint16_t remainingMah, uint8_t percent, bool mahKnown);
+
+/// Learner settings for the unit of chargeUnits(). In percent units the
+/// gauge reports whole percent (steps of 100): a window needs a drop of at
+/// least 2 % and may run up to 48 h before a smaller drop counts, so one
+/// step more or less (the anchor sits anywhere within a step) is at most
+/// half the measured drop, and a slowly sleeping device still shows a drop
+/// instead of the floor rate.
+BatteryEstimateConfig estimateConfigFor(bool mahKnown);
 
 /// Minutes until empty at the learned rate, capped at kMaxMinutesToEmpty;
 /// -1 while unknown (no rate learned yet or `remainingMah` == 0).

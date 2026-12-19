@@ -232,6 +232,7 @@ class FakeBattery : public IBattery {
     b.currentKnown = false;
     b.remainingMah = 0;
     b.fullMah = 0;
+    b.mahKnown = false;
     b.rateKnown = true;
     b.rateDeciPctPerHour = rate;
     b.charging = charging;

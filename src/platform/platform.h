@@ -176,6 +176,8 @@ struct BatteryInfo {
   bool rateKnown = false;
   bool charging = false;
   uint16_t remainingMah = 0;  ///< fuel gauge RemainingCapacity (0 = unknown)
+  /// false: the gauge reports no capacity at all (MAX17048), only percent.
+  bool mahKnown = true;
   uint16_t fullMah = 0;       ///< fuel gauge FullChargeCapacity (0 = unknown)
 };
 

@@ -530,7 +530,9 @@ current sense, and Zephyr's driver reports no current, so:
 - **Countdown**: the learner (`core/battery_estimate.h`) normally works on
   the remaining mAh. The MAX17048 reports none, so it works on the charge
   in 0.01 % steps instead (`chargeUnits()`). The countdown is a ratio, so
-  the unit does not matter.
+  the unit does not matter. The gauge reports whole percent, so a window
+  needs a drop of at least 2 %, or 48 h before a single step counts
+  (`estimateConfigFor()`).
 - **GUI**: the status bar shows the level icon and the percentage, with a
   bolt while charging and a plug on external power. The colour is amber
   at 20 % and below, red at 10 % and below. Einstellungen → Info has an

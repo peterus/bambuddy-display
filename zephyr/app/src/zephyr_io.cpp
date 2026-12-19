@@ -205,11 +205,13 @@ BatteryInfo ZephyrBattery::read() {
   if (fuel_gauge_get_prop(kFuelGauge, FUEL_GAUGE_VOLTAGE_UV, &v) == 0) {
     b.millivolts = static_cast<uint16_t>(v.voltage_uv / 1000);
   }
-  // Optional on simple gauges (MAX17048 has no current sense).
-  if (fuel_gauge_get_prop(kFuelGauge, FUEL_GAUGE_CURRENT_UA, &v) == 0) {
+  // Optional on simple gauges (MAX17048: no current sense, no mAh). Only
+  // -ENOTSUP says the gauge lacks it; another error is a failed read.
+  int rc = fuel_gauge_get_prop(kFuelGauge, FUEL_GAUGE_CURRENT_UA, &v);
+  if (rc == 0) {
     b.currentMa = static_cast<int16_t>(v.current_ua / 1000);
     b.charging = b.currentMa > 0;
-  } else {
+  } else if (rc == -ENOTSUP) {
     b.currentKnown = false;
   }
 #ifdef POCKET_MAX17048_CRATE
@@ -218,11 +220,15 @@ BatteryInfo ZephyrBattery::read() {
     b.rateKnown = true;
     b.rateDeciPctPerHour = max17048RateDeciPctPerHour(static_cast<int16_t>(sys_get_be16(raw)));
     charging_ = chargingFromRate(b.rateDeciPctPerHour, charging_);
-    b.charging = charging_;
   }
+  // A failed read keeps the last decision.
+  if (!b.currentKnown) b.charging = charging_;
 #endif
-  if (fuel_gauge_get_prop(kFuelGauge, FUEL_GAUGE_REMAINING_CAPACITY_UAH, &v) == 0) {
+  rc = fuel_gauge_get_prop(kFuelGauge, FUEL_GAUGE_REMAINING_CAPACITY_UAH, &v);
+  if (rc == 0) {
     b.remainingMah = static_cast<uint16_t>(v.remaining_capacity_uah / 1000);
+  } else if (rc == -ENOTSUP) {
+    b.mahKnown = false;
   }
   if (fuel_gauge_get_prop(kFuelGauge, FUEL_GAUGE_FULL_CHARGE_CAPACITY_UAH, &v) == 0) {
     b.fullMah = static_cast<uint16_t>(v.full_charge_capacity_uah / 1000);
