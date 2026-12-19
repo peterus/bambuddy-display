@@ -60,6 +60,7 @@ Fonts densityFonts(UiDensity d) {
   }
   return f;
 }
+
 /// The layout in `d` (fonts aside).
 void densityMetrics(Metrics& m, UiDensity d) {
   m.density = d;

@@ -785,7 +785,7 @@ size_t builtPages() {
   return n;
 }
 
-void test_wide_pages_kept_and_rebuilt_one_at_a_time() {
+void test_pages_kept_and_rebuilt_one_at_a_time() {
   // 800x480 builds slowly: new data rebuilds the active page and at most
   // one more at once, the rest one per tick; a page switch builds nothing.
   GuiRig r(800, 480);
@@ -817,7 +817,7 @@ void test_wide_pages_kept_and_rebuilt_one_at_a_time() {
   TEST_ASSERT_TRUE(settingsFirst != lv_obj_get_child(tabPage(Tab::Settings), 0));
 }
 
-void test_wide_catch_up_builds_only_what_can_be_seen() {
+void test_catch_up_builds_only_what_can_be_seen() {
   // Closing a screen after new data: the visible pages at once, the far
   // ones later (each costs hundreds of ms on the device).
   GuiRig r(800, 480);
@@ -837,7 +837,7 @@ void test_wide_catch_up_builds_only_what_can_be_seen() {
   TEST_ASSERT_TRUE(todayFirst != lv_obj_get_child(tabPage(Tab::Today), 0));
 }
 
-void test_wide_rail_switches_without_animation() {
+void test_rail_switches_without_animation() {
   GuiRig r(800, 480);
   Data s = base();
   r.gui->update(s.bind());
@@ -1500,9 +1500,9 @@ int main(int, char**) {
   RUN_TEST(test_rebuild_waits_for_the_finger);
   RUN_TEST(test_hidden_pages_follow_when_shown);
   RUN_TEST(test_hidden_main_caught_up);
-  RUN_TEST(test_wide_pages_kept_and_rebuilt_one_at_a_time);
-  RUN_TEST(test_wide_catch_up_builds_only_what_can_be_seen);
-  RUN_TEST(test_wide_rail_switches_without_animation);
+  RUN_TEST(test_pages_kept_and_rebuilt_one_at_a_time);
+  RUN_TEST(test_catch_up_builds_only_what_can_be_seen);
+  RUN_TEST(test_rail_switches_without_animation);
   RUN_TEST(test_tap_closing_camera_shows_current_pages);
   RUN_TEST(test_display_page_follows_calibration);
   RUN_TEST(test_flip_row_follows_caps);
