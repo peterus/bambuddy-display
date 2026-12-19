@@ -159,13 +159,17 @@ The serial console (UART0, 115200 Bd) logs:
 - the boot line: `Bambuddy Pocket <version> (Zephyr) wake=PowerOn url=ok key=ok`;
 - `LVGL renders into the display's frame buffers`;
 - the Wi-Fi join: `Wi-Fi connect result 0 …`, `Wi-Fi up, IPv4 a.b.c.d after N ms`
-  and `Wi-Fi AP <bssid> channel C rssi R dBm`. The driver scans all
+  and `Wi-Fi AP xx:xx:xx:dd:ee:ff channel C rssi R dBm` (only the end of
+  the BSSID, not enough to look the AP up in a location database). The driver scans all
   channels and joins the strongest access point of the network
   (`CONFIG_ESP32_WIFI_STA_SCAN_ALL`, as the Arduino build since #18). With
   the default fast scan, it took the first AP of a mesh at -84 dBm;
-- SNTP: an unanswered request is retried once after 1 s, then
-  `CONFIG_POCKET_NTP_FALLBACK_SERVER` is asked. Each try gets half of
-  `config::kNtpTimeoutMs`. Right after the DHCP lease, the first request
+- SNTP: an unanswered request is retried once after 0.3 s, then
+  `CONFIG_POCKET_NTP_FALLBACK_SERVER` is asked (time.cloudflare.com by
+  default; set it to "" to ask only `config::kNtpServer`). The queries stay
+  within `config::kNtpTimeoutMs`, at most a third of it per try (rounded
+  down to the end of a query of Zephyr's SNTP backoff: 3 s gives 0.7 s per
+  try); DNS lookups come on top. Right after the DHCP lease, the first request
   timed out on the CrowPanel (`SNTP pool.ntp.org failed (-116)`);
 - one line per screen update, as on Arduino (`src/app/log_view.cpp`):
   - `[conn] wifi=…(<SSID> …) server=… key=… data=…`, with the SSID masked

@@ -417,6 +417,10 @@ void Gui::refreshVisible(bool all) {
         continue;
       }
       if (!stale) continue;
+      if (keep && all && !visible(t)) {
+        dirty_ = true;  // out of sight: tick() builds it later
+        continue;
+      }
       if (step && rebuiltOther) {
         dirty_ = true;  // tick() goes on with the next page
         continue;

@@ -146,9 +146,9 @@ class Gui {
   void buildStatusBar(lv_obj_t* parent);
   void updateChrome();
   /// Rebuilds the stale pages that are visible or a swipe away, the active
-  /// one first. With `all` false, wide panels (slow to build, 800x480)
-  /// rebuild the active page and at most one more, and keep every page
-  /// built: the rest follows from tick(), one page per pass.
+  /// one first. Wide panels (slow to build, 800x480) keep every page built
+  /// and leave the far stale ones to tick(), one page per pass; with `all`
+  /// false they also rebuild at most one page besides the active one.
   void refreshVisible(bool all = true);
   void rebuildPage(Tab t);
   void markStale(Tab t);

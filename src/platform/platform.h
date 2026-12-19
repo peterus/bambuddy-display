@@ -84,7 +84,8 @@ class IWifi {
 class ITimeSync {
  public:
   virtual ~ITimeSync() = default;
-  /// One SNTP round trip. Returns true and the UTC time on success.
+  /// SNTP time within `timeoutMs` (a platform may retry within it).
+  /// Returns true and the UTC time on success.
   virtual bool sync(uint32_t timeoutMs, int64_t& epochOut) = 0;
 };
 
