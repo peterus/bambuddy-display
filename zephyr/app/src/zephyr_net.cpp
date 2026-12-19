@@ -31,7 +31,7 @@ namespace zp {
 namespace {
 
 /// Pause before an SNTP retry (ZephyrTimeSync::sync()).
-constexpr int32_t kNtpRetryPauseMs = 1000;
+constexpr int32_t kNtpRetryPauseMs = 300;
 
 bool hasIpv4(struct net_if* iface) {
 #ifdef CONFIG_NET_IPV4
@@ -140,8 +140,10 @@ WifiResult ZephyrWifi::join(const WifiAp* hint, uint32_t timeoutMs) {
     // driver picks the strongest (CONFIG_ESP32_WIFI_STA_SCAN_ALL).
     struct wifi_iface_status st = {};
     if (ifaceStatus(st)) {
-      LOG_INF("Wi-Fi AP %02x:%02x:%02x:%02x:%02x:%02x channel %d rssi %d dBm", st.bssid[0],
-              st.bssid[1], st.bssid[2], st.bssid[3], st.bssid[4], st.bssid[5], st.channel, st.rssi);
+      // Only the end of the BSSID: enough to tell the APs of a mesh apart,
+      // not to look the access point up in a Wi-Fi location database.
+      LOG_INF("Wi-Fi AP xx:xx:xx:%02x:%02x:%02x channel %d rssi %d dBm", st.bssid[3], st.bssid[4],
+              st.bssid[5], st.channel, st.rssi);
     }
   }
   return WifiResult::Connected;
@@ -224,15 +226,19 @@ bool ZephyrTimeSync::sync(uint32_t timeoutMs, int64_t& epochOut) {
 #ifdef CONFIG_SNTP
   // Right after the DHCP lease the first request may go unanswered (seen as
   // -ETIMEDOUT on the CrowPanel while DNS/ARP settle): retry once after a
-  // pause, then ask a second server. Each try gets half the budget; a
-  // reply on the LAN takes well under that.
+  // pause, then ask a second server. All within `timeoutMs`, a third of it
+  // per try; a reply on the LAN takes far less.
   const char* const servers[] = {server_, server_, CONFIG_POCKET_NTP_FALLBACK_SERVER};
-  const uint32_t tryMs = timeoutMs / 2 > 0 ? timeoutMs / 2 : 1;
+  const uint32_t t0 = k_uptime_get_32();
+  const uint32_t tryMs = timeoutMs / 3 > 0 ? timeoutMs / 3 : 1;
   for (size_t i = 0; i < ARRAY_SIZE(servers); ++i) {
     if (servers[i][0] == '\0') continue;
     if (i > 0) k_msleep(kNtpRetryPauseMs);
+    const uint32_t used = k_uptime_get_32() - t0;
+    if (used >= timeoutMs) break;
+    const uint32_t left = timeoutMs - used;
     struct sntp_time t = {};
-    const int rc = sntp_simple(servers[i], tryMs, &t);
+    const int rc = sntp_simple(servers[i], left < tryMs ? left : tryMs, &t);
     if (rc == 0) {
       if (i > 0) LOG_INF("SNTP %s answered (try %u)", servers[i], static_cast<unsigned>(i + 1));
       epochOut = static_cast<int64_t>(t.seconds);

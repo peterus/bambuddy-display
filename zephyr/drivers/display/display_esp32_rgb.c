@@ -477,8 +477,10 @@ static int display_esp32_rgb_present(const struct display_esp32_rgb_config *conf
 
 	memset(config->rows_done, 0, DIV_ROUND_UP(config->height, 32U) * sizeof(uint32_t));
 
-	/* The refill DMA reads the frame from PSRAM, past the data cache */
-	if (data->refill_dev != NULL) {
+	/* The refill DMA reads the frame from PSRAM, past the data cache, and so
+	 * does a write DMA copying rows of it into the next frame
+	 */
+	if (data->refill_dev != NULL || config->write_dev != NULL) {
 		(void)sys_cache_data_flush_range(data->fb[data->back], data->fb_size);
 	}
 
