@@ -1,5 +1,5 @@
 #pragma once
-// Copies a verified, staged firmware image into the application flash
+// Copies a verified, staged firmware image into the application flash.
 // Header-only and hardware independent:
 //
 //   - on the device it is instantiated inside the RAM routine of

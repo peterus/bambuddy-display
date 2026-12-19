@@ -21,8 +21,9 @@
 /// Bambuddy API key (Settings → API keys). Read-only permissions suffice.
 #define POCKET_BAMBUDDY_API_KEY "bb_xxxxxxxxxxxxxxxxxxxxxxxx"
 
-/// Optional: firmware update over Wi-Fi. URL of the update manifest, plain HTTP
-/// on the LAN.
+/// Firmware update over Wi-Fi: NOT used by the Zephyr firmware yet (an
+/// MCUboot-based update is planned; docs/ota.md). URL of the update
+/// manifest, plain HTTP on the LAN.
 // #define POCKET_OTA_URL "http://192.168.1.10:8080/pocket/manifest.json"
 /// Public key for signed updates (recommended; ECDSA P-256, PEM). With it,
 /// only manifests signed with the matching private key are installed.

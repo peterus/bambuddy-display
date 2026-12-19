@@ -56,20 +56,21 @@ endforeach()
 
 # Our code: both sanitizers, no recovery. Third-party code keeps ASan but
 # not UBSan (LVGL left-shifts negative coordinates, fine with gcc) and is
-# not held to -Werror.
+# not held to -Werror (its headers are SYSTEM includes).
 set(SAN_FULL -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer)
 set(SAN_ASAN -fsanitize=address -fno-omit-frame-pointer)
 add_link_options(-fsanitize=address,undefined)
 
 # --- third party ------------------------------------------------------------
 add_library(unity STATIC ${unity_SOURCE_DIR}/src/unity.c)
-target_include_directories(unity PUBLIC ${unity_SOURCE_DIR}/src)
+target_include_directories(unity SYSTEM PUBLIC ${unity_SOURCE_DIR}/src)
 target_compile_options(unity PRIVATE ${SAN_ASAN})
 
 # include/lv_conf.h configures LVGL; both font sets (320x240 and 800x480).
 file(GLOB_RECURSE LVGL_SOURCES CONFIGURE_DEPENDS ${lvgl_SOURCE_DIR}/src/*.c)
 add_library(lvgl STATIC ${LVGL_SOURCES})
-target_include_directories(lvgl PUBLIC ${lvgl_SOURCE_DIR} ${ROOT}/include)
+target_include_directories(lvgl SYSTEM PUBLIC ${lvgl_SOURCE_DIR})
+target_include_directories(lvgl PUBLIC ${ROOT}/include)
 target_compile_definitions(lvgl PUBLIC LV_CONF_INCLUDE_SIMPLE POCKET_UI_COMPACT POCKET_UI_WIDE)
 target_compile_options(lvgl PRIVATE ${SAN_ASAN} -w)
 
@@ -79,7 +80,8 @@ file(GLOB POCKET_SOURCES CONFIGURE_DEPENDS
   ${SRC}/core/*.cpp ${SRC}/net/*.cpp ${SRC}/platform/*.cpp ${SRC}/app/*.cpp
   ${SRC}/ui/*.cpp ${SRC}/ui/fonts/*.c ${SRC}/third_party/tjpgd/*.c)
 add_library(pocket STATIC ${POCKET_SOURCES})
-target_include_directories(pocket PUBLIC ${ROOT}/include ${SRC} ${arduinojson_SOURCE_DIR}/src)
+target_include_directories(pocket PUBLIC ${ROOT}/include ${SRC})
+target_include_directories(pocket SYSTEM PUBLIC ${arduinojson_SOURCE_DIR}/src)
 target_link_libraries(pocket PUBLIC lvgl)
 target_compile_options(pocket PUBLIC -Wall -Wextra -Werror ${SAN_FULL})
 

@@ -8,14 +8,14 @@
 > ECDSA signature). It was written for the former Wio Terminal / ESP32
 > Arduino builds; their apply paths and `tools/make_ota.py` no longer exist.
 
-This page describes the Wio Terminal. On the ESP32 boards the flow is the
-same up to the download; the image is staged in the inactive app slot and
-activated by switching slots instead of copying: [cyd.md](cyd.md#firmware-update).
+This page describes the Wio Terminal. On the former ESP32 Arduino builds the
+flow was the same up to the download; the image was staged in the inactive
+app slot and activated by switching slots instead of copying.
 
 The Wio Terminal can fetch a new firmware over Wi-Fi from a plain HTTP server
 on the LAN, stage it in the QSPI flash, verify it and copy it into the
 internal flash. The UF2 bootloader (first 16 KB of the internal flash) is
-never touched, so USB flashing (docs/flashing.md) always stays the recovery
+never touched, so USB flashing always stays the recovery
 path.
 
 ## Overview
@@ -43,8 +43,7 @@ press.
 ## Where updates come from
 
 GitHub release assets of the (private) repository are not reachable without
-a token, and HTTPS on the RTL8720 is slow and memory hungry (see
-docs/flashing.md). The firmware therefore fetches updates from a **plain
+a token, and HTTPS on the RTL8720 is slow and memory hungry. The firmware therefore fetches updates from a **plain
 HTTP URL on the LAN**, e.g. a static directory served next to Bambuddy:
 
 ```
@@ -158,8 +157,7 @@ QSPI driver (SFUD, in flash) cannot be called either. So:
    removed with the Wio Terminal.)
 4. Success: reset (`NVIC_SystemReset`) into the new firmware. A block that
    fails three times leaves block 0 erased and resets: the device then
-   stays in the UF2 bootloader (blue LED pulsing), recover by USB
-   (docs/flashing.md, step 4).
+   stays in the UF2 bootloader (blue LED pulsing), recover by USB.
 
 SAMD51 references: NVMCTRL chapter of the SAM D5x/E5x datasheet (DS60001507:
 block erase `EB`, page buffer clear `PBC`, write quad word `WQW`, manual
@@ -227,6 +225,9 @@ listing, ideally restricted to the device's address (`make_ota.py` prints
 this warning).
 
 ## Publishing
+
+> Historical: `tools/make_ota.py` and the `pio` builds were removed with the
+> Arduino builds; the MCUboot update will bring its own tooling.
 
 ```sh
 pio run -e cyd

@@ -29,7 +29,7 @@ zephyr/                        out-of-tree Zephyr module (Apache-2.0),
   samples/, tests/drivers/build_all/...
   app/                         the application (AGPL-3.0), NOT part of the module
     boards/pocket/             battery variants of the boards (MAX17048), not for upstream
-    src/main.cpp               Zephyr entry point (counterpart of src/main.cpp)
+    src/main.cpp               Zephyr entry point
     src/zephyr_*.cpp           platform layer on standard Zephyr APIs
     tests/platform/            ztest suites (native_sim)
 ```
@@ -215,7 +215,7 @@ Once per second:
 
 ### Tests: host tests and twister
 
-About 20 Unity suites test the shared code on the host: parsers, the app
+18 Unity suites (one per `test/test_*/`) test the shared code on the host: parsers, the app
 state machine, scheduler, alerts, HTTP, OTA logic and GUI screenshot tests.
 They are portable C++, touch no Zephyr API, and build with plain CMake
 (`test/CMakeLists.txt`, ASan + UBSan); porting them to ztest would only

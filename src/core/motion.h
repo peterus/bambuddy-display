@@ -1,10 +1,10 @@
 #pragma once
 // Wake by motion (picking the device up), hardware-independent part.
 //
-// The on-board LIS3DH runs in low-power mode while the MCU sleeps and
-// raises INT1 on a high-pass filtered acceleration above a threshold; the
-// register values live in platform/lis3dh.h, the reasoning in docs/power.md
-// ("Wake by motion").
+// Written for the former Wio Terminal, whose LIS3DH ran in low-power mode
+// while the MCU slept and raised INT1 on a high-pass filtered acceleration
+// above a threshold (docs/power.md, "Wake by motion"). No supported board
+// has an accelerometer at the moment.
 //
 // A device carried in a bag or pocket would wake on every step. Each motion
 // wake without a key press in between counts towards a streak; at

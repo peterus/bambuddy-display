@@ -136,8 +136,9 @@ docs/           hardware notes, Zephyr port, design records, screenshots
 
 The application is licensed under the **GNU Affero General Public License
 v3.0** ([LICENSE](LICENSE)). The Zephyr module in `zephyr/` (boards,
-drivers, bindings, samples and tests, not `zephyr/app`) is licensed under
-the **Apache License 2.0** ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt))
+drivers, bindings, samples and tests, not `zephyr/app`) and the board
+variants in `zephyr/app/boards/pocket/` are licensed under the
+**Apache License 2.0** ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt))
 so it can be contributed to Zephyr; each file carries an SPDX header.
 Third-party material (LVGL, Noto Sans and Font Awesome glyphs, TJpgDec,
 stb_image_write) is listed in [NOTICE](NOTICE).
