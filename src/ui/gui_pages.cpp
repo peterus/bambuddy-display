@@ -40,8 +40,8 @@ lv_obj_t* tapCard(lv_obj_t* parent, const Metrics& m, lv_event_cb_t cb, void* ud
   return c;
 }
 
-/// Progress ring with the percentage inside; `big`: the printer page's on a
-/// wide panel (thicker stroke, room for "42 %").
+/// Progress ring with the percentage inside; `big`: the printer page's
+/// (thicker stroke, room for "42 %").
 lv_obj_t* percentRing(lv_obj_t* parent, const Metrics& m, int16_t size, bool big, float percent,
                       uint32_t toneHexValue, const lv_font_t* font) {
   lv_obj_t* r = ring(parent, size, big ? m.ringWidth * 2 : m.ringWidth, percent, toneHexValue);
@@ -81,7 +81,7 @@ void Gui::buildOverview(lv_obj_t* page) {
     lv_obj_set_flex_flow(b, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(b, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_gap(b, m_.gap, 0);
-    lv_obj_set_style_pad_ver(b, m_.dim(6, 12), 0);
+    lv_obj_set_style_pad_ver(b, m_.dim(12), 0);
     label(b, m_.fonts.body, palette::kOnColor, icon::kBell);
     char buf[48];
     fmt(buf, sizeof buf, "%u neue Meldung%s", static_cast<unsigned>(unack), unack == 1 ? "" : "en");
@@ -111,7 +111,7 @@ void Gui::buildOverview(lv_obj_t* page) {
     lv_obj_t* c = tapCard(grid, m_, onPrinterCard, toUd(i));
     lv_obj_set_width(c, w);
     lv_obj_set_style_border_side(c, LV_BORDER_SIDE_LEFT, 0);
-    lv_obj_set_style_border_width(c, m_.dim(3, 5), 0);
+    lv_obj_set_style_border_width(c, m_.dim(5), 0);
     lv_obj_set_style_border_color(c, col(tone), 0);
 
     lv_obj_t* head = hbox(c, m_.gap);
@@ -125,8 +125,8 @@ void Gui::buildOverview(lv_obj_t* page) {
     lv_obj_set_width(body, lv_pct(100));
     const bool progress = showsProgress(s);
     percentRing(body, m_, m_.ring, false, progress ? s.progress : -1.0f, tone,
-                m_.wide ? m_.fonts.bold : m_.fonts.small);
-    lv_obj_t* info = vbox(body, m_.dim(1, 4));
+                m_.fonts.bold);
+    lv_obj_t* info = vbox(body, m_.dim(4));
     lv_obj_set_flex_grow(info, 1);
     if (!s.available) {
       label(info, m_.fonts.small, palette::kTextDim, "Status nicht abrufbar");
@@ -176,7 +176,7 @@ void Gui::buildPrinter(lv_obj_t* page) {
                            onPrinterCard, toUd(i), sel ? palette::kAccent : palette::kSurface,
                            sel ? palette::kOnColor : palette::kText);
       lv_obj_set_style_pad_hor(b, m_.pad + 4, 0);
-      lv_obj_t* d0 = dot(b, m_.dim(8, 12), toneHex(printerTone(p)), 0, 0);
+      lv_obj_t* d0 = dot(b, m_.dim(12), toneHex(printerTone(p)), 0, 0);
       lv_obj_move_to_index(d0, 0);
     }
   }
@@ -187,10 +187,10 @@ void Gui::buildPrinter(lv_obj_t* page) {
     return;
   }
 
-  // Two columns on wide panels: temperatures + errors | filament + camera
+  // Two columns: temperatures + errors | filament + camera
   // (Groß: one, its text needs the width). Kompakt puts the hero into the
   // left one: temperatures and two AMS units fit on the screen.
-  const bool twoColumns = m_.wide && m_.density != UiDensity::Large;
+  const bool twoColumns = m_.density != UiDensity::Large;
   const bool heroInColumn = twoColumns && m_.density == UiDensity::Compact;
   lv_obj_t* colA = page;
   lv_obj_t* colB = page;
@@ -212,9 +212,8 @@ void Gui::buildPrinter(lv_obj_t* page) {
   lv_obj_t* hrow = hbox(hero, m_.gap * 2);
   lv_obj_set_width(hrow, lv_pct(100));
   const bool progress = showsProgress(s);
-  percentRing(hrow, m_, m_.heroRing, m_.wide, progress ? s.progress : -1.0f, tone,
-              m_.wide ? m_.fonts.hero : m_.fonts.title);
-  lv_obj_t* info = vbox(hrow, m_.dim(2, 6));
+  percentRing(hrow, m_, m_.heroRing, true, progress ? s.progress : -1.0f, tone, m_.fonts.hero);
+  lv_obj_t* info = vbox(hrow, m_.dim(6));
   lv_obj_set_flex_grow(info, 1);
   lv_obj_t* badges = hbox(info, m_.gap);
   badge(badges, m_, printerStateLabel(s), tone);
@@ -300,7 +299,7 @@ void Gui::buildPrinter(lv_obj_t* page) {
       const uint32_t ht = toneHex(hmsTone(e.severity));
       lv_obj_t* c = card(colA, m_);
       lv_obj_set_style_border_side(c, LV_BORDER_SIDE_LEFT, 0);
-      lv_obj_set_style_border_width(c, m_.dim(3, 5), 0);
+      lv_obj_set_style_border_width(c, m_.dim(5), 0);
       lv_obj_set_style_border_color(c, col(ht), 0);
       char code[24];
       formatHmsCode(e, code, sizeof code);
@@ -325,7 +324,7 @@ void Gui::buildPrinter(lv_obj_t* page) {
     auto trayCell = [&](lv_obj_t* parent, const AmsTray& tr, bool active) {
       lv_obj_t* cell = vbox(parent, 2);
       lv_obj_set_flex_align(cell, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-      lv_obj_set_width(cell, m_.swatch + m_.dim(22, 40));
+      lv_obj_set_width(cell, m_.swatch + m_.dim(40));
       if (tr.loaded) {
         dot(cell, m_.swatch, tr.hasColor ? tr.colorRgb : palette::kGrey,
             active ? palette::kText : palette::kBorder, active ? 3 : 1);
@@ -470,7 +469,7 @@ void Gui::buildToday(lv_obj_t* page) {
     lv_obj_set_style_bg_opa(l, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(l, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_pad_hor(l, m_.pad + 2, 0);
-    lv_obj_set_style_pad_ver(l, m_.dim(3, 6), 0);
+    lv_obj_set_style_pad_ver(l, m_.dim(6), 0);
   }
   if (h.count == 0) {
     emptyState(page, m_, icon::kToday, "Heute noch nichts gedruckt", nullptr);

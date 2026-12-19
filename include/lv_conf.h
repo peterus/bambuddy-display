@@ -1,13 +1,14 @@
-// LVGL 9.2 configuration of Bambuddy Pocket (included by LVGL through
-// LV_CONF_INCLUDE_SIMPLE). Everything not set here keeps
-// LVGL's default (lv_conf_internal.h). Only the widgets the GUI uses are
-// enabled: every widget costs flash on the CYD.
+// LVGL 9.2 configuration of the host tests (test/CMakeLists.txt; included
+// by LVGL through LV_CONF_INCLUDE_SIMPLE). The firmware configures Zephyr's
+// LVGL module through Kconfig instead (zephyr/app/prj.conf mirrors this
+// file). Everything not set here keeps LVGL's default
+// (lv_conf_internal.h). Only the widgets the GUI uses are enabled.
 #ifndef LV_CONF_H
 #define LV_CONF_H
 
 #define LV_COLOR_DEPTH 16
 
-// Widgets live on the C heap next to Wi-Fi (no fixed LVGL pool to size).
+// Widgets live on the C heap (no fixed LVGL pool to size).
 #define LV_USE_STDLIB_MALLOC LV_STDLIB_CLIB
 #define LV_USE_STDLIB_STRING LV_STDLIB_CLIB
 #define LV_USE_STDLIB_SPRINTF LV_STDLIB_CLIB
@@ -35,13 +36,8 @@
 
 // Fonts: our own (src/ui/fonts/, Noto Sans + FontAwesome icons, Latin-1).
 #define LV_FONT_MONTSERRAT_14 0
-#ifdef POCKET_UI_COMPACT
-#define LV_FONT_CUSTOM_DECLARE LV_FONT_DECLARE(pocket_compact_body)
-#define LV_FONT_DEFAULT &pocket_compact_body
-#else
 #define LV_FONT_CUSTOM_DECLARE LV_FONT_DECLARE(pocket_wide_body)
 #define LV_FONT_DEFAULT &pocket_wide_body
-#endif
 #define LV_USE_FONT_PLACEHOLDER 0
 #define LV_TXT_ENC LV_TXT_ENC_UTF8
 

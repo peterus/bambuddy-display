@@ -9,11 +9,6 @@ config POCKET_DEMO
 	  No Wi-Fi and no server: a scripted demo story (src/app/demo.h)
 	  drives the app and the screens.
 
-config POCKET_UI_COMPACT
-	bool "Compact UI (320x240 fonts)"
-	help
-	  Links the 320x240 font set instead of the 800x480 ones.
-
 choice POCKET_UI_DENSITY
 	prompt "Default GUI size of an 800x480 panel"
 	default POCKET_UI_DENSITY_NORMAL

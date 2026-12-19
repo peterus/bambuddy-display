@@ -285,8 +285,7 @@ void LvglView::applySettings(const Settings& s) {
   const ui::Metrics m =
       ui::metricsFor(static_cast<int16_t>(panel_.width()), static_cast<int16_t>(panel_.height()),
                      ui::effectiveDensity(s.uiDensity, caps_.density));
-  // The 320x240 layout has one size: nothing to rebuild there.
-  if (!m.wide || m.density == metrics_.density) return;
+  if (m.density == metrics_.density) return;
   if (gui_ == nullptr) {
     metrics_ = m;  // not built yet: built in this size
   } else {

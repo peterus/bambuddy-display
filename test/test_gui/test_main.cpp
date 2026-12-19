@@ -1,5 +1,5 @@
 // Tests of the touch GUI (src/ui/): German formatting, interaction on the
-// real LVGL widgets with a simulated finger (at 320x240 and 800x480), the
+// real LVGL widgets with a simulated finger (at 800x480), the
 // LvglView glue, and the screenshot renderer that writes every screen to
 // docs/screens/<w>x<h>/ for review without hardware.
 
@@ -45,10 +45,9 @@ struct Size {
   UiDensity density;
   const char* suffix;  ///< of the screenshot directory
 };
-/// The screenshot layouts: 320x240, and 800x480 in each density (plain
-/// "800x480" is Normal, the layout before densities existed).
-constexpr Size kSizes[] = {{320, 240, UiDensity::Normal, ""},
-                           {800, 480, UiDensity::Normal, ""},
+/// The screenshot layouts: 800x480 in each density (plain "800x480" is
+/// Normal, the layout before densities existed).
+constexpr Size kSizes[] = {{800, 480, UiDensity::Normal, ""},
                            {800, 480, UiDensity::Compact, "-compact"},
                            {800, 480, UiDensity::Large, "-large"}};
 
@@ -508,7 +507,7 @@ void test_card_opens_printer_page() {
 }
 
 void test_refresh_button_and_camera() {
-  GuiRig r(320, 240);
+  GuiRig r(800, 480);
   Data s = base();
   r.gui->update(s.bind());
   r.render();
@@ -552,7 +551,7 @@ void test_switch_edits_setting() {
 }
 
 void test_dropdown_and_time_picker_edit_values() {
-  GuiRig r(320, 240);
+  GuiRig r(800, 480);
   Data s = base();
   r.gui->update(s.bind());
   r.gui->openSubPage(Gui::SubPage::Refresh);
@@ -600,7 +599,7 @@ void test_alert_modal_acknowledges_and_opens_printer() {
 }
 
 void test_connection_retry_and_continue() {
-  GuiRig r(320, 240);
+  GuiRig r(800, 480);
   Data s = base();
   s.d.connection.step(ConnStep::Server) = ui::StepState::Failed;
   s.d.connection.error = ConnError::ServerUnreachable;
@@ -615,19 +614,19 @@ void test_connection_retry_and_continue() {
 }
 
 void test_calibration_from_four_taps() {
-  GuiRig r(320, 240);
+  GuiRig r(800, 480);
   Data s = base();
   r.gui->update(s.bind());
   r.gui->openCalibration();
   TEST_ASSERT_TRUE(r.gui->calibrating());
-  // A panel whose raw axes are inverted: raw = 4000 - 12 * pixel.
+  // A panel whose raw axes are inverted: raw = 4000 - 4 (x) / 6 (y) * pixel.
   for (uint8_t i = 0; i < 4; ++i) {
-    const TouchPoint t = calibrationTarget(i, 320, 240, 24);
+    const TouchPoint t = calibrationTarget(i, 800, 480, 40);
     TouchSample down;
     down.pressed = true;
     down.point = t;
-    down.rawX = static_cast<int16_t>(4000 - 12 * t.x);
-    down.rawY = static_cast<int16_t>(4000 - 15 * t.y);
+    down.rawX = static_cast<int16_t>(4000 - 4 * t.x);
+    down.rawY = static_cast<int16_t>(4000 - 6 * t.y);
     r.gui->touchSample(down);
     r.gui->touchSample(TouchSample{});
   }
@@ -636,25 +635,25 @@ void test_calibration_from_four_taps() {
   const TouchCalibration& c = r.gui->calibration();
   TEST_ASSERT_FALSE(c.swapXY);
   TEST_ASSERT_INT16_WITHIN(3, 4000, c.rawXLeft);
-  TEST_ASSERT_INT16_WITHIN(3, 4000 - 12 * 319, c.rawXRight);
-  TEST_ASSERT_INT16_WITHIN(3, 4000 - 15 * 239, c.rawYBottom);
+  TEST_ASSERT_INT16_WITHIN(3, 4000 - 4 * 799, c.rawXRight);
+  TEST_ASSERT_INT16_WITHIN(3, 4000 - 6 * 479, c.rawYBottom);
 }
 
 void test_calibration_flipped_retry_and_cancel() {
-  GuiRig r(320, 240);
+  GuiRig r(800, 480);
   Data s = base();
   s.settings.flipped = true;
   r.gui->update(s.bind());
   r.gui->openCalibration();
   // Flipped: target i is drawn mirrored; the raw readings are physical and
-  // belong to the unflipped target. A panel with raw = 200 + 11 * pixel.
+  // belong to the unflipped target. A panel with raw = 200 + 4 * pixel.
   auto tapTarget = [&](uint8_t i, int16_t offRawX) {
-    const TouchPoint t = calibrationTarget(i, 320, 240, 24);
+    const TouchPoint t = calibrationTarget(i, 800, 480, 40);
     TouchSample down;
     down.pressed = true;
-    down.point = TouchPoint{static_cast<int16_t>(319 - t.x), static_cast<int16_t>(239 - t.y)};
-    down.rawX = static_cast<int16_t>(200 + 11 * t.x + offRawX);
-    down.rawY = static_cast<int16_t>(300 + 14 * t.y);
+    down.point = TouchPoint{static_cast<int16_t>(799 - t.x), static_cast<int16_t>(479 - t.y)};
+    down.rawX = static_cast<int16_t>(200 + 4 * t.x + offRawX);
+    down.rawY = static_cast<int16_t>(300 + 6 * t.y);
     r.gui->touchSample(down);
     r.gui->touchSample(TouchSample{});
   };
@@ -668,7 +667,7 @@ void test_calibration_flipped_retry_and_cancel() {
   TEST_ASSERT_FALSE(r.gui->calibrating());
   TEST_ASSERT_EQUAL(Action::SaveCalibration, r.gui->takeAction());
   TEST_ASSERT_INT16_WITHIN(3, 200, r.gui->calibration().rawXLeft);
-  TEST_ASSERT_INT16_WITHIN(3, 200 + 11 * 319, r.gui->calibration().rawXRight);
+  TEST_ASSERT_INT16_WITHIN(3, 200 + 4 * 799, r.gui->calibration().rawXRight);
   // Cancel leaves without saving.
   r.gui->openCalibration();
   r.render();
@@ -678,7 +677,7 @@ void test_calibration_flipped_retry_and_cancel() {
 }
 
 void test_alert_ends_calibration() {
-  GuiRig r(320, 240);
+  GuiRig r(800, 480);
   Data s = base();
   r.gui->update(s.bind());
   r.gui->openCalibration();
@@ -702,7 +701,7 @@ void test_alert_ends_calibration() {
 }
 
 void test_edit_queue_coalesces_and_is_bounded() {
-  GuiRig r(320, 240);
+  GuiRig r(800, 480);
   Data s = base();
   r.gui->update(s.bind());
   r.gui->editSetting(SettingId::Brightness, 40);
@@ -726,7 +725,7 @@ void test_edit_queue_coalesces_and_is_bounded() {
 }
 
 void test_rebuild_waits_for_the_finger() {
-  GuiRig r(320, 240);
+  GuiRig r(800, 480);
   Data s = base();
   r.gui->update(s.bind());
   r.render();
@@ -742,7 +741,7 @@ void test_rebuild_waits_for_the_finger() {
 }
 
 void test_hidden_pages_follow_when_shown() {
-  GuiRig r(320, 240);
+  GuiRig r(800, 480);
   Data s = base();
   r.gui->update(s.bind());
   r.render();
@@ -755,27 +754,11 @@ void test_hidden_pages_follow_when_shown() {
   TEST_ASSERT_NOT_NULL(r.find("Heute noch nichts gedruckt"));
 }
 
-void test_far_pages_emptied_and_hidden_main_caught_up() {
-  GuiRig r(320, 240);
+void test_hidden_main_caught_up() {
+  GuiRig r(800, 480);
   Data s = base();
   r.gui->update(s.bind());
   r.advance(40);
-  // On Übersicht: Heute and Einstellungen are two or more swipes away.
-  const size_t today = static_cast<size_t>(Tab::Today);
-  lv_obj_t* tv = GuiRig::findType(lv_screen_active(), &lv_tabview_class);
-  TEST_ASSERT_NOT_NULL(tv);
-  lv_obj_t* todayPage = lv_tabview_get_content(tv) != nullptr
-                            ? lv_obj_get_child(lv_tabview_get_content(tv), static_cast<int32_t>(today))
-                            : nullptr;
-  TEST_ASSERT_NOT_NULL(todayPage);
-  TEST_ASSERT_EQUAL_UINT32(0, lv_obj_get_child_count(todayPage));
-  r.gui->selectTab(Tab::Today, false);
-  r.advance(40);
-  TEST_ASSERT_TRUE(lv_obj_get_child_count(todayPage) > 0);
-  r.gui->selectTab(Tab::Overview, false);
-  r.advance(40);
-  TEST_ASSERT_EQUAL_UINT32(0, lv_obj_get_child_count(todayPage));  // freed again
-
   // New data while the connection screen is up: the main pages are not
   // rebuilt under it, but are current in the very frame it closes.
   ui::ConnectionInfo& c = s.d.connection;
@@ -802,7 +785,7 @@ size_t builtPages() {
   return n;
 }
 
-void test_wide_pages_kept_and_rebuilt_one_at_a_time() {
+void test_pages_kept_and_rebuilt_one_at_a_time() {
   // 800x480 builds slowly: new data rebuilds the active page and at most
   // one more at once, the rest one per tick; a page switch builds nothing.
   GuiRig r(800, 480);
@@ -834,7 +817,7 @@ void test_wide_pages_kept_and_rebuilt_one_at_a_time() {
   TEST_ASSERT_TRUE(settingsFirst != lv_obj_get_child(tabPage(Tab::Settings), 0));
 }
 
-void test_wide_catch_up_builds_only_what_can_be_seen() {
+void test_catch_up_builds_only_what_can_be_seen() {
   // Closing a screen after new data: the visible pages at once, the far
   // ones later (each costs hundreds of ms on the device).
   GuiRig r(800, 480);
@@ -854,7 +837,7 @@ void test_wide_catch_up_builds_only_what_can_be_seen() {
   TEST_ASSERT_TRUE(todayFirst != lv_obj_get_child(tabPage(Tab::Today), 0));
 }
 
-void test_wide_rail_switches_without_animation() {
+void test_rail_switches_without_animation() {
   GuiRig r(800, 480);
   Data s = base();
   r.gui->update(s.bind());
@@ -869,7 +852,7 @@ void test_wide_rail_switches_without_animation() {
 }
 
 void test_tap_closing_camera_shows_current_pages() {
-  GuiRig r(320, 240);
+  GuiRig r(800, 480);
   Data s = base();
   r.gui->update(s.bind());
   r.gui->openPrinter(0);
@@ -893,7 +876,7 @@ void test_tap_closing_camera_shows_current_pages() {
 }
 
 void test_display_page_follows_calibration() {
-  GuiRig r(320, 240);
+  GuiRig r(800, 480);
   Data s = base();
   r.gui->update(s.bind());
   r.gui->openSubPage(Gui::SubPage::Display);
@@ -906,7 +889,7 @@ void test_display_page_follows_calibration() {
 void test_flip_row_follows_caps() {
   Data s = base();
   {
-    GuiRig r(320, 240);
+    GuiRig r(800, 480);
     r.gui->update(s.bind());
     r.gui->openSubPage(Gui::SubPage::Display);
     TEST_ASSERT_NOT_NULL(r.find("Display drehen"));
@@ -914,7 +897,7 @@ void test_flip_row_follows_caps() {
   // A panel that cannot rotate (the Zephyr RGB panel in direct mode).
   GuiCaps caps = GuiRig::defaultCaps();
   caps.flip = false;
-  GuiRig r(320, 240, caps);
+  GuiRig r(800, 480, caps);
   r.gui->update(s.bind());
   r.gui->openSubPage(Gui::SubPage::Display);
   TEST_ASSERT_NULL(r.find("Display drehen"));
@@ -922,19 +905,11 @@ void test_flip_row_follows_caps() {
 }
 
 void test_metrics_per_density() {
-  // Auto is the board's (Normal in the host build); 320x240 has one size.
+  // Auto is the board's (Normal in the host build).
   TEST_ASSERT_EQUAL(UiDensity::Normal, kBoardDensity);
   TEST_ASSERT_EQUAL(UiDensity::Compact, effectiveDensity(UiDensity::Auto, UiDensity::Compact));
   TEST_ASSERT_EQUAL(UiDensity::Large, effectiveDensity(UiDensity::Large, UiDensity::Compact));
   TEST_ASSERT_EQUAL(UiDensity::Normal, effectiveDensity(UiDensity::Count, UiDensity::Auto));
-  const Metrics cyd = metricsFor(320, 240, UiDensity::Large);
-  const Metrics cydNormal = metricsFor(320, 240, UiDensity::Normal);
-  TEST_ASSERT_FALSE(cyd.wide);
-  TEST_ASSERT_EQUAL_INT16(40, cyd.touchMin);
-  TEST_ASSERT_EQUAL_INT16(56, cyd.railWidth);
-  TEST_ASSERT_EQUAL_PTR(cydNormal.fonts.body, cyd.fonts.body);
-  TEST_ASSERT_EQUAL_INT16(5, cyd.dim(5, 50));
-
   const Metrics c = metricsFor(800, 480, UiDensity::Compact);
   const Metrics n = metricsFor(800, 480, UiDensity::Normal);
   const Metrics l = metricsFor(800, 480, UiDensity::Large);
@@ -943,7 +918,6 @@ void test_metrics_per_density() {
   TEST_ASSERT_EQUAL_PTR(n.fonts.body, a.fonts.body);
   const Metrics* all[] = {&c, &n, &l};
   for (const Metrics* m : all) {
-    TEST_ASSERT_TRUE(m->wide);
     TEST_ASSERT_NOT_NULL(m->fonts.small);
     TEST_ASSERT_NOT_NULL(m->fonts.hero);
     // 9 mm on the 7" (133 dpi) is 47 px.
@@ -963,8 +937,8 @@ void test_metrics_per_density() {
   TEST_ASSERT_TRUE(l.fonts.body->line_height > n.fonts.body->line_height);
   TEST_ASSERT_TRUE(l.touchMin > n.touchMin && l.railWidth > n.railWidth && l.heroRing > n.heroRing);
   // dim() scales the Normal sizes.
-  TEST_ASSERT_EQUAL_INT16(40, n.dim(5, 40));
-  TEST_ASSERT_TRUE(c.dim(5, 40) < 40 && l.dim(5, 40) > 40);
+  TEST_ASSERT_EQUAL_INT16(40, n.dim(40));
+  TEST_ASSERT_TRUE(c.dim(40) < 40 && l.dim(40) > 40);
 }
 
 /// Kompakt on the 7": four printers and the alert banner on one screen,
@@ -1005,14 +979,8 @@ void test_compact_fits_more() {
   TEST_ASSERT_TRUE_MESSAGE(a.y2 < 480, "AMS 2 below the screen");
 }
 
-void test_density_row_on_wide_panels_only() {
+void test_density_row() {
   Data s = base();
-  {
-    GuiRig r(320, 240);
-    r.gui->update(s.bind());
-    r.gui->openSubPage(Gui::SubPage::Display);
-    TEST_ASSERT_NULL(r.find("Anzeigegröße"));
-  }
   GuiCaps caps = GuiRig::defaultCaps();
   caps.density = UiDensity::Compact;
   GuiRig r(800, 480, caps);
@@ -1039,7 +1007,7 @@ void test_density_row_on_wide_panels_only() {
 }
 
 void test_slider_drag_is_not_a_back_swipe() {
-  GuiRig r(320, 240);
+  GuiRig r(800, 480);
   Data s = base();
   s.settings.brightness = 30;
   r.gui->update(s.bind());
@@ -1058,7 +1026,7 @@ void test_slider_drag_is_not_a_back_swipe() {
 }
 
 void test_slider_disabled_while_auto_brightness() {
-  GuiRig r(320, 240);
+  GuiRig r(800, 480);
   Data s = base();
   s.settings.autoBrightness = true;
   r.gui->update(s.bind());
@@ -1069,7 +1037,7 @@ void test_slider_disabled_while_auto_brightness() {
 }
 
 void test_alert_modal_kept_across_refresh() {
-  GuiRig r(320, 240);
+  GuiRig r(800, 480);
   Data s = base();
   s.alerts.push(event(AlertKind::PrintFailed, 1, "Plastik-Pepi", "x", kNow - 60));
   r.gui->update(s.bind());
@@ -1188,20 +1156,8 @@ void test_stored_density_builds_gui_once() {
   TEST_ASSERT_EQUAL(UiDensity::Large, view.gui().m().density);
 }
 
-void test_density_ignored_on_cyd() {
-  FramebufferPanel panel(320, 240);
-  TestClock clock;
-  LvglView view(panel, clock, UiContext{}, GuiCaps{});
-  const Gui* g = &view.gui();
-  Settings st;
-  st.uiDensity = UiDensity::Large;
-  view.applySettings(st);
-  TEST_ASSERT_EQUAL_PTR(g, &view.gui());
-  TEST_ASSERT_FALSE(view.gui().m().wide);
-}
-
 void test_lvgl_view_backlight_after_first_frame_and_page() {
-  FramebufferPanel panel(320, 240);
+  FramebufferPanel panel(800, 480);
   TestClock clock;
   Data s = base();
   ViewModel m;
@@ -1349,7 +1305,7 @@ class DoubleBufferPanel : public FramebufferPanel {
 };
 
 void test_lvgl_view_direct_mode_double_buffers() {
-  DoubleBufferPanel panel(320, 240);
+  DoubleBufferPanel panel(800, 480);
   TestClock clock;
   Data s = base();
   ViewModel m;
@@ -1400,13 +1356,13 @@ void test_lvgl_view_direct_mode_double_buffers() {
 /// Heap the GUI holds with the largest data (four printers with AMS, a full
 /// queue, today's list, alerts) on every page, plus a settings sub page and
 /// the alert modal. Host pointers are 8 bytes (the ESP32's 4), so the device
-/// needs less; the limit keeps the CYD (no PSRAM, Wi-Fi on the same heap)
-/// from creeping up unnoticed.
+/// needs less; the limit keeps the GUI's share of the LVGL heap from
+/// creeping up unnoticed.
 void test_gui_heap_budget() {
   const size_t before = __sanitizer_get_current_allocated_bytes();
   size_t peak = 0;
   {
-    GuiRig r(320, 240);
+    GuiRig r(800, 480);
     // The rig's framebuffer stands in for the panel's own memory.
     const size_t panelBytes = r.panel.fb.capacity() * sizeof(Color);
     Data s = base();
@@ -1424,7 +1380,9 @@ void test_gui_heap_budget() {
     peak = __sanitizer_get_current_allocated_bytes() - before - panelBytes;
     printf("GUI heap incl. draw buffer (host, 64-bit pointers): %zu bytes\n", peak);
   }
-  TEST_ASSERT_TRUE_MESSAGE(peak < 140 * 1024, "GUI heap above budget");
+  // ~180 KB at 800x480 incl. the 94 KB band buffer; LVGL's heap on the
+  // device is 512 KB.
+  TEST_ASSERT_TRUE_MESSAGE(peak < 224 * 1024, "GUI heap above budget");
   // Everything is given back when the GUI goes away.
   TEST_ASSERT_TRUE(__sanitizer_get_current_allocated_bytes() - before < 4 * 1024);
 }
@@ -1541,19 +1499,18 @@ int main(int, char**) {
   RUN_TEST(test_edit_queue_coalesces_and_is_bounded);
   RUN_TEST(test_rebuild_waits_for_the_finger);
   RUN_TEST(test_hidden_pages_follow_when_shown);
-  RUN_TEST(test_far_pages_emptied_and_hidden_main_caught_up);
-  RUN_TEST(test_wide_pages_kept_and_rebuilt_one_at_a_time);
-  RUN_TEST(test_wide_catch_up_builds_only_what_can_be_seen);
-  RUN_TEST(test_wide_rail_switches_without_animation);
+  RUN_TEST(test_hidden_main_caught_up);
+  RUN_TEST(test_pages_kept_and_rebuilt_one_at_a_time);
+  RUN_TEST(test_catch_up_builds_only_what_can_be_seen);
+  RUN_TEST(test_rail_switches_without_animation);
   RUN_TEST(test_tap_closing_camera_shows_current_pages);
   RUN_TEST(test_display_page_follows_calibration);
   RUN_TEST(test_flip_row_follows_caps);
   RUN_TEST(test_metrics_per_density);
   RUN_TEST(test_compact_fits_more);
-  RUN_TEST(test_density_row_on_wide_panels_only);
+  RUN_TEST(test_density_row);
   RUN_TEST(test_density_change_rebuilds_gui);
   RUN_TEST(test_stored_density_builds_gui_once);
-  RUN_TEST(test_density_ignored_on_cyd);
   RUN_TEST(test_slider_drag_is_not_a_back_swipe);
   RUN_TEST(test_slider_disabled_while_auto_brightness);
   RUN_TEST(test_alert_modal_kept_across_refresh);

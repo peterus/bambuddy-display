@@ -66,12 +66,12 @@ add_library(unity STATIC ${unity_SOURCE_DIR}/src/unity.c)
 target_include_directories(unity SYSTEM PUBLIC ${unity_SOURCE_DIR}/src)
 target_compile_options(unity PRIVATE ${SAN_ASAN})
 
-# include/lv_conf.h configures LVGL; both font sets (320x240 and 800x480).
+# include/lv_conf.h configures LVGL.
 file(GLOB_RECURSE LVGL_SOURCES CONFIGURE_DEPENDS ${lvgl_SOURCE_DIR}/src/*.c)
 add_library(lvgl STATIC ${LVGL_SOURCES})
 target_include_directories(lvgl SYSTEM PUBLIC ${lvgl_SOURCE_DIR})
 target_include_directories(lvgl PUBLIC ${ROOT}/include)
-target_compile_definitions(lvgl PUBLIC LV_CONF_INCLUDE_SIMPLE POCKET_UI_COMPACT POCKET_UI_WIDE)
+target_compile_definitions(lvgl PUBLIC LV_CONF_INCLUDE_SIMPLE)
 target_compile_options(lvgl PRIVATE ${SAN_ASAN} -w)
 
 # --- the code under test ----------------------------------------------------

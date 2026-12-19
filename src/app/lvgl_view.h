@@ -3,7 +3,7 @@
 // ui::Panel (the Zephyr display on the device, a framebuffer in host tests).
 //
 // Rendering: LVGL draws in partial mode into one band buffer of
-// width x height/8 pixels (320 x 30 x 2 bytes = 19 KB; fewer rows if
+// width x height/8 pixels (800 x 60 x 2 bytes = 94 KB; fewer rows if
 // the heap has no such block; the push is synchronous, so a second
 // buffer would not overlap anything) and flushes each band to the panel.
 // A panel with frame buffers (ui::Panel::frameBuffers(), the CrowPanel's RGB

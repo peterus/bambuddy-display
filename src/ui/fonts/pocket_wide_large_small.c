@@ -1,4 +1,3 @@
-#ifdef POCKET_UI_WIDE
 /*******************************************************************************
  * Size: 21 px
  * Bpp: 4
@@ -4237,4 +4236,3 @@ lv_font_t pocket_wide_large_small = {
 
 #endif /*#if POCKET_WIDE_LARGE_SMALL*/
 
-#endif  // POCKET_UI_WIDE

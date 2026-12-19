@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Generates the LVGL fonts of the GUI (src/ui/fonts/*.c) with lv_font_conv:
-# pocket_compact_* for 320x240, pocket_wide_{compact_,,large_}* for the
-# densities Kompakt / Normal / Groß of 800x480 (src/ui/theme.h).
+# pocket_wide_{compact_,,large_}* for the densities Kompakt / Normal / Groß
+# of 800x480 (src/ui/theme.h).
 #
 # Text: Noto Sans (SIL Open Font License 1.1, LICENSES/OFL-1.1.txt),
 # Latin-1 plus a few typographic characters (umlauts, ß, °, –, …).
@@ -44,20 +44,9 @@ gen() {  # name size ttf [with icons] [chars instead of Latin-1]
     args+=(--font "$FA" -r "$ICONS")
   fi
   "${CONV[@]}" "${args[@]}"
-  # One switch per resolution: the CYD compiles the 320x240 set only, the
-  # 800x480 boards all three densities (Kompakt / Normal / Groß).
-  local guard=POCKET_UI_COMPACT
-  [[ $name == pocket_wide_* ]] && guard=POCKET_UI_WIDE
-  { echo "#ifdef $guard"; cat "$OUT/$name.c"; echo "#endif  // $guard"; } > "$OUT/$name.c.tmp"
-  mv "$OUT/$name.c.tmp" "$OUT/$name.c"
   echo "$OUT/$name.c"
 }
 
-gen pocket_compact_small 12 NotoSans-Regular.ttf icons
-gen pocket_compact_body 15 NotoSans-Regular.ttf icons
-gen pocket_compact_bold 15 NotoSans-SemiBold.ttf icons
-gen pocket_compact_title 19 NotoSans-SemiBold.ttf icons
-gen pocket_compact_hero 34 NotoSans-Bold.ttf icons "$HERO_CHARS"
 gen pocket_wide_small 18 NotoSans-Regular.ttf icons
 gen pocket_wide_body 22 NotoSans-Regular.ttf icons
 gen pocket_wide_bold 22 NotoSans-SemiBold.ttf icons

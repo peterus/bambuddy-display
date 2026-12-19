@@ -51,8 +51,7 @@ struct GuiCaps {
   bool touchCalibration = false;  ///< "Touch kalibrieren" (resistive panel)
   bool motion = false;            ///< motion wake (accelerometer)
   bool flip = true;               ///< "Display drehen" (the panel can rotate by 180°)
-  /// The panel's own density (the setting's "Auto"); "Anzeigegröße" is
-  /// offered on wide panels only.
+  /// The panel's own density (the setting's "Auto" of "Anzeigegröße").
   UiDensity density = kBoardDensity;
 };
 
@@ -146,9 +145,9 @@ class Gui {
   void buildStatusBar(lv_obj_t* parent);
   void updateChrome();
   /// Rebuilds the stale pages that are visible or a swipe away, the active
-  /// one first. Wide panels (slow to build, 800x480) keep every page built
-  /// and leave the far stale ones to tick(), one page per pass; with `all`
-  /// false they also rebuild at most one page besides the active one.
+  /// one first. Every page stays built (slow to build at 800x480); the far
+  /// stale ones are left to tick(), one page per pass. With `all` false at
+  /// most one page besides the active one is rebuilt.
   void refreshVisible(bool all = true);
   void rebuildPage(Tab t);
   void markStale(Tab t);
