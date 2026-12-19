@@ -120,7 +120,11 @@ void ZephyrPower::begin() {
     if (cause & RESET_WATCHDOG) {
       cause_ = WakeCause::Watchdog;
     } else if (cause & RESET_LOW_POWER_WAKE) {
+#ifdef CONFIG_POCKET_DEEP_SLEEP
+      cause_ = deepSleepWakeCause();
+#else
       cause_ = WakeCause::Timer;
+#endif
     } else {
       cause_ = WakeCause::PowerOn;
     }
@@ -142,15 +146,19 @@ void ZephyrPower::begin() {
 }
 
 void ZephyrPower::sleep(uint32_t seconds) {
-  // Placeholder for deep sleep (sys_poweroff() + a wake timer and the touch
-  // INT as wake source): the CrowPanel 7" runs on mains only. Waiting in
-  // slices keeps the watchdog fed.
+#ifdef CONFIG_POCKET_DEEP_SLEEP
+  deepSleep(seconds);
+#else
+  // Mains boards: the app sleeps only when a board without a fuel gauge
+  // is forced to the battery rules (mains mode off). Waiting in slices
+  // keeps the watchdog fed.
   const int64_t end = k_uptime_get() + static_cast<int64_t>(seconds) * 1000;
   while (k_uptime_get() < end) {
     feedWatchdog();
     k_msleep(1000);
   }
   cause_ = WakeCause::Timer;
+#endif
 }
 
 void ZephyrPower::stopWatchdog() {

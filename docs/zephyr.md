@@ -180,7 +180,9 @@ The serial console (UART0, 115200 Bd) logs:
     show the bug);
   - `[dev] pwr=mains bat=none/0% …` on a board without a fuel gauge (the
     first reading of a cold boot without a gauge decides mains at once). The `battery`
-    variant shows `pwr=batt` with the gauge's values.
+    variant shows `pwr=batt` with the gauge's values;
+- `deep sleep <s>s, wake on timer or touch` right before a deep sleep, and
+  `wake=timer` / `wake=button` in the boot line after it (battery variant).
 
 The log buffer is 4 KB (`CONFIG_LOG_BUFFER_SIZE`). With the 1 KB default,
 the boot burst dropped messages (`--- N messages dropped ---`).
@@ -540,6 +542,65 @@ current sense, and Zephyr's driver reports no current, so:
   The `[dev]` log line shows `chg` while charging and the rate as
   `cur=-3.1%/h` instead of a current.
 
+### Deep sleep (battery variant)
+
+On battery the app sleeps between polls (`App::goToSleep()`: settings and
+state saved, display and backlight off, Wi-Fi disconnected, then
+`IPower::sleep()`). `CONFIG_POCKET_DEEP_SLEEP` decides what that sleep
+is. It is on by default on boards with the `fuel-gauge0` alias, i.e. the
+battery variants. The choice comes from the devicetree, not from the board
+name. It selects `CONFIG_POWEROFF`.
+
+- **Deep sleep** (`zephyr/app/src/zephyr_sleep.cpp`):
+  `esp_sleep_enable_timer_wakeup()` from the HAL (Zephyr has no portable
+  timer wake; this is how Zephyr's `samples/boards/espressif/deep_sleep`
+  does it), then `sys_poweroff()`. The chip restarts on wake, and the app
+  starts over in `App::begin()`. The state survives in the retained RAM
+  (RTC slow memory). The ESP32-S3 has no power-down switch for that memory
+  (no `SOC_PM_SUPPORT_RTC_SLOW_MEM_PD`), so it stays powered in deep sleep.
+  The wall clock survives in the BM8563 RTC.
+- **Touch wake**: the GT911's INT line (GPIO1, an RTC GPIO, pulled down on
+  the board) is armed through the GPIO API with `GPIO_INT_WAKEUP`. The
+  ESP32 GPIO driver turns that into an ext1 wake on a high level. The
+  GT911 signals touches on INT as set in its Module_Switch1 register
+  (0x804D, bits 1:0). In the edge modes it only sends short pulses, which
+  a level wake may miss. Before the first sleep the app therefore sets the
+  controller to **high level** (3): INT stays high while a finger is on the
+  panel. It rewrites the configuration block (0x8047, checksum,
+  Config_Fresh) only if the mode differs (`src/platform/gt911_config.h`,
+  host-tested). Zephyr's GT911 driver rewrites the same block on every boot
+  (touch count) and keeps the mode. The driver holds INT low through the
+  controller reset, so after a wake the GT911 again comes up at 0x5D.
+- **A finger still on the panel** (INT high) would wake the chip at once.
+  The sleep therefore waits up to 2 s for the release and otherwise
+  sleeps with the timer wake only. So does a controller that does not
+  answer. The line `deep sleep <s>s, wake on timer or touch` (or
+  `on timer`) is the last output before sleeping.
+- **Wake cause**: hwinfo reports `RESET_LOW_POWER_WAKE`, and
+  `esp_sleep_get_wakeup_causes()` tells ext1 (touch → `WakeCause::Button`,
+  an interactive wake with the display on) from the timer
+  (`WakeCause::Timer`, a background poll with the display dark). Any other
+  or unknown cause counts as a timer wake. It is printed in the boot line
+  (`wake=timer` / `wake=button`).
+- **Backlight dark at boot**: every timer wake is a boot, and most never
+  light the display. So the battery variant sets the STC8 backlight's
+  `default-brightness` to 0. The app switches it on with the first frame.
+- **Watchdog**: the TIMG watchdog powers down with the digital domain, and
+  the next boot starts it again. The wait for a finger release feeds it.
+- **Internal RAM**: `CONFIG_POWEROFF` links the HAL's sleep code, which
+  must run from IRAM (about 4.3 KB) plus about 0.4 KB of data. That adds
+  about 4.7 KB of internal RAM on the battery builds (DRAM 95.0 %). The
+  plain builds do not change.
+- **Limits**: the RGB panel's supply cannot be switched (only the backlight
+  through the STC8), and its controller-less interface just stops in deep
+  sleep. The GT911 keeps scanning (it must, to see the wake touch). Its
+  own sleep mode can only be left through INT driven by the host, so it is
+  not used. Nothing of this has been measured yet: see the hardware check
+  list in the PR.
+
+On mains boards (no gauge) `sleep()` keeps waiting awake with the display
+off. The app only calls it there when mains mode is switched off.
+
 **GUI size** (`CONFIG_POCKET_UI_DENSITY_COMPACT` / `_NORMAL` / `_LARGE`):
 the default "Anzeigegröße" of the board (src/ui/theme.h), passed to the
 code as `POCKET_UI_DENSITY=Compact|Normal|Large`. 800x480 is 133 dpi on the
@@ -562,7 +623,7 @@ links all three font sets.
 | Static IP from `secrets.h` | **not wired yet** (`net_if_ipv4_addr_add`, small) |
 | Power log CSV dump (`powerlog`) | **not wired yet** (would become a shell command) |
 | Firmware update | **not wired yet** (MCUboot, see below) |
-| Deep sleep / touch wake | **not implemented** (`sleep()` waits awake) |
+| Deep sleep / touch wake | battery variant: ESP32-S3 deep sleep, timer + GT911 INT (ext1) wake; plain boards wait awake |
 | Battery | fuel_gauge API + MAX17048 CRATE; status bar and Info page; battery variant only (plain boards = mains) |
 | Alarm sound on the speaker | buzzer API on the `i2s-buzzer` (alias `speaker0`) |
 
@@ -579,8 +640,8 @@ links all three font sets.
 | Display on hardware | driver in an open PR (backported) | validate stability under Wi-Fi + PSRAM load (ESP-IDF already overruns the refill budget at 18 MHz, see above); tune PCLK / GDMA refill; check the pixel-clock polarity on both panels | 2–4 days |
 | Touch / STC8 / RTC on hardware | upstream GT911/PCF8563; new STC8 drivers | validate the recovery and reset timing and the backlight scale | 1–2 days |
 | OTA | MCUboot is the board's sysbuild default; `flash_img` + `boot_request_upgrade()` + `boot_write_img_confirmed()` exist | `IOtaInstaller` streams into `slot1_partition`; the existing manifest/ECDSA check stays or moves to MCUboot's imgtool signature (P-256 is supported); `--sysbuild` build in CI | 3–5 days |
-| Deep sleep + touch wake (battery 5") | `sys_poweroff()` = ESP32 deep sleep; GPIO wake via DT `wakeup-source`; **timer wake has no Zephyr API** (`esp_sleep_enable_timer_wakeup()` from the HAL, as in Zephyr's own `samples/boards/espressif/deep_sleep`) | `ZephyrPower::sleep()`: panel/Wi-Fi off, GT911 INT (GPIO1, an RTC GPIO) as ext wake, timer via the HAL call; wake cause via hwinfo / `esp_sleep_get_wakeup_causes()`. The retained RAM already survives deep sleep | 3–5 days |
-| Fuel gauge MAX17048 | upstream driver, in the battery variant | check what the driver reports for current (the MAX17048 has no current sense, so charging is detected from the voltage trend) | 0.5–1 day |
+| Deep sleep + touch wake (battery 5") | `sys_poweroff()` = ESP32 deep sleep; timer wake via the HAL | done: see "Deep sleep (battery variant)" above; hardware validation pending | — |
+| Fuel gauge MAX17048 | upstream driver, in the battery variant | done: charging from CRATE, see "Battery variant" above | — |
 | Camera JPEG | tjpgd (shared) | none | 0 |
 | Static IP, power-log shell command | APIs exist | small | 1 day |
 | Internal-RAM headroom | — | done: LVGL direct mode on the PSRAM framebuffers | — |

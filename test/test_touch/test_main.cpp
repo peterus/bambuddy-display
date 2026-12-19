@@ -1,8 +1,10 @@
 // Unit tests for the touch layer (platform/touch.h): raw -> view mapping,
-// calibration from four crosshair taps, and the resistive release filter.
+// calibration from four crosshair taps, and the resistive release filter;
+// the GT911 INT trigger for the touch wake (platform/gt911_config.h).
 
 #include <unity.h>
 
+#include "platform/gt911_config.h"
 #include "platform/touch.h"
 
 using namespace pocket;
@@ -219,6 +221,59 @@ void test_filter_millis_wrap() {
   TEST_ASSERT_FALSE(f.update(TouchSample{}, 0x40u).pressed);  // 80 ms later
 }
 
+// --- GT911 configuration -----------------------------------------------------------
+
+namespace {
+
+/// A valid configuration block: config version 0x41, Module_Switch1 0x0C
+/// (other bits set, INT trigger 0 = rising edge).
+void gt911Block(uint8_t* b) {
+  for (size_t i = 0; i < kGt911ConfigBlock; ++i) b[i] = static_cast<uint8_t>(i * 7);
+  b[0] = 0x41;
+  b[kGt911ModuleSwitch1] = 0x0C;
+  b[kGt911ConfigBlock - 2] = gt911ConfigChecksum(b);
+  b[kGt911ConfigBlock - 1] = 0;
+}
+
+}  // namespace
+
+void test_gt911_checksum_is_twos_complement() {
+  uint8_t b[kGt911ConfigBlock] = {};
+  b[0] = 1;
+  b[183] = 2;
+  b[184] = 0xFF;  // the checksum byte itself is not summed
+  TEST_ASSERT_EQUAL_HEX8(0xFD, gt911ConfigChecksum(b));
+}
+
+void test_gt911_sets_high_level_trigger() {
+  uint8_t b[kGt911ConfigBlock];
+  gt911Block(b);
+  TEST_ASSERT_TRUE(gt911ConfigValid(b));
+  TEST_ASSERT_TRUE(gt911SetIntTrigger(b, kGt911IntHighLevel));
+  TEST_ASSERT_EQUAL_HEX8(0x0F, b[kGt911ModuleSwitch1]);  // other bits kept
+  TEST_ASSERT_TRUE(gt911ConfigValid(b));
+  TEST_ASSERT_EQUAL_UINT8(1, b[kGt911ConfigBlock - 1]);  // Config_Fresh
+  // Already set: nothing to write.
+  b[kGt911ConfigBlock - 1] = 0;
+  TEST_ASSERT_FALSE(gt911SetIntTrigger(b, kGt911IntHighLevel));
+  TEST_ASSERT_EQUAL_UINT8(0, b[kGt911ConfigBlock - 1]);
+}
+
+void test_gt911_invalid_block_left_alone() {
+  uint8_t b[kGt911ConfigBlock];
+  gt911Block(b);
+  b[10] ^= 0x55;  // checksum no longer matches (a torn read)
+  uint8_t copy[kGt911ConfigBlock];
+  for (size_t i = 0; i < kGt911ConfigBlock; ++i) copy[i] = b[i];
+  TEST_ASSERT_FALSE(gt911ConfigValid(b));
+  TEST_ASSERT_FALSE(gt911SetIntTrigger(b, kGt911IntHighLevel));
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(copy, b, kGt911ConfigBlock);
+  gt911Block(b);
+  b[0] = 0;  // no config version
+  b[kGt911ConfigBlock - 2] = gt911ConfigChecksum(b);
+  TEST_ASSERT_FALSE(gt911ConfigValid(b));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_map_corners_and_clamp);
@@ -231,5 +286,8 @@ int main() {
   RUN_TEST(test_filter_bridges_short_dropouts);
   RUN_TEST(test_filter_ignores_finger_from_before_begin);
   RUN_TEST(test_filter_millis_wrap);
+  RUN_TEST(test_gt911_checksum_is_twos_complement);
+  RUN_TEST(test_gt911_sets_high_level_trigger);
+  RUN_TEST(test_gt911_invalid_block_left_alone);
   return UNITY_END();
 }
