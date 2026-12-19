@@ -64,8 +64,7 @@ struct OverviewView {
 struct TrayView {
   lv_obj_t* swatch = nullptr;
   lv_obj_t* material = nullptr;
-  lv_obj_t* remain = nullptr;
-  lv_obj_t* empty = nullptr;
+  lv_obj_t* remain = nullptr;  ///< remaining %, or "leer"
 };
 
 struct PrinterView {
@@ -79,8 +78,7 @@ struct PrinterView {
   RingView ring;
   lv_obj_t* state = nullptr;
   lv_obj_t* door = nullptr;
-  lv_obj_t* note = nullptr;  ///< no job: why
-  lv_obj_t* job = nullptr;
+  lv_obj_t* job = nullptr;  ///< job name, or why there is none
   lv_obj_t* remaining = nullptr;
   lv_obj_t* eta = nullptr;
   lv_obj_t* result = nullptr;  ///< finished / cancelled

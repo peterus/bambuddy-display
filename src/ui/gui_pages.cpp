@@ -5,6 +5,8 @@
 
 #include <string.h>
 
+#include <type_traits>
+
 #include "core/time_util.h"
 #include "ui/format.h"
 #include "ui/gui.h"
@@ -79,15 +81,14 @@ TrayView makeTray(lv_obj_t* parent, const Metrics& m) {
   lv_obj_set_width(t.material, lv_pct(100));
   lv_obj_set_style_text_align(t.material, LV_TEXT_ALIGN_CENTER, 0);
   t.remain = label(cell, m.fonts.small, palette::kTextFaint, "");
-  t.empty = label(cell, m.fonts.small, palette::kTextFaint, "leer");
   return t;
 }
 
 void fillTray(const TrayView& t, const AmsTray& tr, bool active) {
   setHidden(t.material, !tr.loaded);
-  setHidden(t.remain, !tr.loaded || tr.remainPct < 0);
-  setHidden(t.empty, tr.loaded);
+  setHidden(t.remain, tr.loaded && tr.remainPct < 0);
   if (!tr.loaded) {
+    setText(t.remain, "leer");
     setBgColor(t.swatch, palette::kSurface);
     setBorder(t.swatch, palette::kBorder, 2);
     return;
@@ -125,8 +126,10 @@ struct Fingerprint {
     const uint8_t* b = static_cast<const uint8_t*>(p);
     for (size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 0x100000001b3ull;
   }
+  /// Scalars only: a struct's padding bytes are not part of its value.
   template <typename T>
-  void add(const T& v) {
+  void add(T v) {
+    static_assert(std::is_scalar<T>::value, "add the fields of a struct");
     add(&v, sizeof v);
   }
   void addText(const char* s) { add(s, s != nullptr ? strlen(s) + 1 : 0); }
@@ -140,7 +143,8 @@ uint64_t Gui::pageInputs(Tab t) const {
   f.add(t);
   // Times on these pages: "--:--" without a valid clock, a date unless today.
   f.add(d.clockValid());
-  f.add(d.tz);
+  f.add(d.tz.utcOffsetMin);
+  f.add(d.tz.euDst);
   if (d.clockValid()) {
     const CivilTime today = toLocal(d.now, d.tz);
     f.add(today.year);
@@ -149,22 +153,57 @@ uint64_t Gui::pageInputs(Tab t) const {
   }
   switch (t) {
     case Tab::Queue:
-      // Snapshots are value-initialised; padding or bytes after a string's
-      // end can only make an unchanged one look changed (a rebuild).
       f.add(d.queue != nullptr);
-      if (d.queue != nullptr) f.add(*d.queue);
+      if (d.queue != nullptr) {
+        const QueueSnapshot& q = *d.queue;
+        f.add(q.count);
+        f.add(q.pendingTotal);
+        f.add(q.printingTotal);
+        for (uint8_t i = 0; i < q.count && i < kMaxQueueItems; ++i) {
+          const QueueItem& it = q.items[i];
+          f.addText(it.name);
+          f.addText(it.printerName);
+          f.add(it.printTimeSec);
+          f.add(it.manualStart);
+          f.add(it.scheduledEpoch);
+          f.addText(it.waitingReason);
+        }
+      }
       break;
     case Tab::Today:
       f.add(d.history != nullptr);
-      if (d.history != nullptr) f.add(*d.history);
+      if (d.history != nullptr) {
+        const HistorySnapshot& h = *d.history;
+        f.add(h.count);
+        f.add(h.total);
+        f.add(h.completed);
+        f.add(h.failed);
+        f.add(h.cancelled);
+        for (uint8_t i = 0; i < h.count && i < kMaxHistoryItems; ++i) {
+          const HistoryItem& it = h.items[i];
+          f.addText(it.name);
+          f.addText(it.printerName);
+          f.add(it.result);
+          f.add(it.endEpoch);
+          f.add(it.durationSec);
+        }
+      }
       break;
-    case Tab::Settings:
-      f.add(settings());
+    case Tab::Settings: {
+      const Settings& s = settings();
+      f.add(s.autoBrightness);
+      f.add(s.brightness);
+      f.add(s.beepEnabled);
+      f.add(s.quietEnabled);
+      f.add(s.quietStartMin);
+      f.add(s.quietEndMin);
+      f.add(s.pollIntervalMin);
       f.add(d.unacknowledgedAlerts());
       f.add(d.alertCount());
       f.addText(d.ota.announced);
       f.addText(d.info.firmware);
       break;
+    }
     default:
       break;
   }
@@ -400,9 +439,7 @@ void Gui::buildPrinter(lv_obj_t* page) {
   lv_obj_t* badges = hbox(info, m_.gap);
   v.state = badge(badges, m_, "", palette::kGrey);
   v.door = badge(badges, m_, "Tür offen", palette::kAmber);
-  v.note = label(info, m_.fonts.body, palette::kTextDim, "");
-  lv_obj_set_width(v.note, lv_pct(100));
-  lv_label_set_long_mode(v.note, LV_LABEL_LONG_WRAP);
+  // The job name, or why there is none.
   v.job = label(info, m_.fonts.bold, palette::kText, "");
   lv_obj_set_width(v.job, lv_pct(100));
   lv_label_set_long_mode(v.job, LV_LABEL_LONG_WRAP);
@@ -516,14 +553,15 @@ void Gui::fillPrinter() {
   setHidden(v.door, !(s.connected && s.doorOpen));
 
   const bool job = s.connected && progress && s.jobName[0] != '\0';
-  setHidden(v.note, job);
-  setText(v.note, s.connected ? "Kein aktiver Druck" : "Nicht mit Bambuddy verbunden");
-  setHidden(v.job, !job);
+  setFont(v.job, job ? m_.fonts.bold : m_.fonts.body);
+  setTextColor(v.job, job ? palette::kText : palette::kTextDim);
   buf[0] = '\0';
   if (job) {
     char name[kFileNameLen];
     setText(v.job, displayName(s.jobName, name, sizeof name));
     remainingText(s, buf, sizeof buf);
+  } else {
+    setText(v.job, s.connected ? "Kein aktiver Druck" : "Nicht mit Bambuddy verbunden");
   }
   setHidden(v.remaining, buf[0] == '\0');
   setText(v.remaining, buf);

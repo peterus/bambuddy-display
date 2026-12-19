@@ -85,9 +85,21 @@ lv_obj_t* label(lv_obj_t* parent, const lv_font_t* font, uint32_t colorHex, cons
   return l;
 }
 
+namespace {
+
+/// Frees the full text setText() keeps for a shortened label.
+void freeFullText(lv_event_t* e) {
+  lv_obj_t* o = static_cast<lv_obj_t*>(lv_event_get_target(e));
+  lv_free(lv_obj_get_user_data(o));
+  lv_obj_set_user_data(o, nullptr);
+}
+
+}  // namespace
+
 lv_obj_t* labelDots(lv_obj_t* parent, const lv_font_t* font, uint32_t colorHex, const char* text) {
   lv_obj_t* l = label(parent, font, colorHex, text);
   lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+  lv_obj_add_event_cb(l, freeFullText, LV_EVENT_DELETE, nullptr);  // setText()'s copy
   // One line: a label of content height would wrap instead of shortening.
   lv_obj_set_height(l, lv_font_get_line_height(font));
   return l;
@@ -222,16 +234,6 @@ void pageLayout(lv_obj_t* page, const Metrics& m) {
   lv_obj_set_scrollbar_mode(page, LV_SCROLLBAR_MODE_ACTIVE);
 }
 
-namespace {
-
-void freeFullText(lv_event_t* e) {
-  lv_obj_t* o = static_cast<lv_obj_t*>(lv_event_get_target(e));
-  lv_free(lv_obj_get_user_data(o));
-  lv_obj_set_user_data(o, nullptr);
-}
-
-}  // namespace
-
 void setText(lv_obj_t* label, const char* text) {
   if (text == nullptr) text = "";
   if (lv_label_get_long_mode(label) != LV_LABEL_LONG_DOT) {
@@ -241,11 +243,11 @@ void setText(lv_obj_t* label, const char* text) {
   }
   // A shortened label holds "…" in its own text: keep the full text (in the
   // user data, which no other code uses on labels) to compare against.
+  // labelDots() registered freeFullText() for it.
   char* full = static_cast<char*>(lv_obj_get_user_data(label));
   if (full != nullptr && strcmp(full, text) == 0) return;
-  if (full == nullptr) lv_obj_add_event_cb(label, freeFullText, LV_EVENT_DELETE, nullptr);
   lv_free(full);
-  lv_obj_set_user_data(label, lv_strdup(text));
+  lv_obj_set_user_data(label, lv_strdup(text));  // nullptr if out of memory: no shortcut
   lv_label_set_text(label, text);
 }
 

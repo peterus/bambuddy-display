@@ -1388,23 +1388,38 @@ void dumpTree(lv_obj_t* o, const lv_area_t& origin, std::string& out) {
   for (uint32_t i = 0; i < lv_obj_get_child_count(o); ++i) dumpTree(lv_obj_get_child(o, i), origin, out);
 }
 
-/// Page `t` (Drucker: printer 0) as dumpTree() sees it after `second`; with
-/// `first`, built from `first` and then updated. `inPlace`: the update kept
-/// the page's widgets.
-std::string pageAfter(Tab t, Data* first, Data& second, bool* inPlace = nullptr) {
-  GuiRig r(800, 480);
+/// How a page is looked at: GUI size and, on Drucker, the printer shown
+/// before and after the update.
+struct View {
+  UiDensity density = UiDensity::Normal;
+  uint8_t printerBefore = 0, printerAfter = 0;
+};
+
+void showPage(GuiRig& r, Tab t, uint8_t printer) {
+  if (t == Tab::Printer) {
+    r.gui->openPrinter(printer);
+  } else {
+    r.gui->selectTab(t, false);
+  }
+  r.advance(500);
+  r.render();
+}
+
+/// Page `t` as dumpTree() sees it after `second`; with `first`, built from
+/// `first` and then updated. `inPlace`: the update kept the page's widgets.
+std::string pageAfter(Tab t, Data* first, Data& second, const View& view,
+                      bool* inPlace = nullptr) {
+  GuiCaps caps = GuiRig::defaultCaps();
+  caps.density = view.density;
+  GuiRig r(800, 480, caps);
   lv_obj_t* before = nullptr;
   if (first != nullptr) {
     r.gui->update(first->bind());
-    r.gui->selectTab(t, false);
-    r.advance(100);
-    r.render();
+    showPage(r, t, view.printerBefore);
     before = lv_obj_get_child(tabPage(t), 0);
   }
   r.gui->update(second.bind());
-  r.gui->selectTab(t, false);
-  r.advance(100);
-  r.render();
+  showPage(r, t, view.printerAfter);
   if (inPlace != nullptr) *inPlace = before != nullptr && before == lv_obj_get_child(tabPage(t), 0);
   lv_obj_t* page = tabPage(t);
   lv_obj_update_layout(page);
@@ -1416,10 +1431,11 @@ std::string pageAfter(Tab t, Data* first, Data& second, bool* inPlace = nullptr)
 }
 
 /// Updating `from` to `to` in place shows what a fresh build of `to` shows.
-void checkInPlace(Tab t, Data& from, Data& to, bool expectInPlace, const char* what) {
+void checkInPlace(Tab t, Data& from, Data& to, bool expectInPlace, const char* what,
+                  const View& view = View{}) {
   bool inPlace = false;
-  const std::string patched = pageAfter(t, &from, to, &inPlace);
-  const std::string fresh = pageAfter(t, nullptr, to);
+  const std::string patched = pageAfter(t, &from, to, view, &inPlace);
+  const std::string fresh = pageAfter(t, nullptr, to, view);
   TEST_ASSERT_EQUAL_MESSAGE(expectInPlace, inPlace, what);
   TEST_ASSERT_EQUAL_STRING_MESSAGE(fresh.c_str(), patched.c_str(), what);
 }
@@ -1469,20 +1485,58 @@ const Transition kTransitions[] = {
      true, true},
     {"HMS errors", [](Data& s) { s.poll.printers[0] = statusFrom(kHms, 1, "Plastik-Pepi"); }, true,
      false},
+    {"long job name",
+     [](Data& s) {
+       copyString(s.poll.printers[0].jobName,
+                  "Ein_sehr_langer_Auftragsname_der_nicht_in_die_Karte_passt_v2.3mf");
+     },
+     true, true},
+    {"one AMS unit less", [](Data& s) { s.ams.printers[0].unitCount -= 1; }, true, false},
+    {"no external spool", [](Data& s) { s.ams.printers[0].externalCount = 0; }, true, false},
     {"alerts", [](Data& s) { sampleAlerts(s, false); }, false, true},
     {"no data", [](Data& s) { s.hasPoll = false; }, false, false},
 };
 
 void test_pages_update_in_place() {
-  for (const Transition& tr : kTransitions) {
+  for (UiDensity density : {UiDensity::Compact, UiDensity::Normal, UiDensity::Large}) {
+    View view;
+    view.density = density;
+    for (const Transition& tr : kTransitions) {
+      Data from = base();
+      Data to = base();
+      tr.change(to);
+      checkInPlace(Tab::Overview, from, to, tr.overviewInPlace, tr.what, view);
+      checkInPlace(Tab::Printer, from, to, tr.printerInPlace, tr.what, view);
+      // And back.
+      checkInPlace(Tab::Overview, to, from, tr.overviewInPlace, tr.what, view);
+      checkInPlace(Tab::Printer, to, from, tr.printerInPlace, tr.what, view);
+    }
+  }
+  // Another printer of the same shape (its own AMS copy, another tray
+  // active): chips, hero and trays are filled in place, both ways.
+  {
+    Data s = base();
+    s.ams.printers[1] = s.ams.printers[0];
+    s.ams.printers[1].trayNow = 0;
+    s.poll.printers[1].trayNow = 0;
+    View there;
+    there.printerAfter = 1;
+    checkInPlace(Tab::Printer, s, s, true, "printer 0 -> 1", there);
+    View back;
+    back.printerBefore = 1;
+    checkInPlace(Tab::Printer, s, s, true, "printer 1 -> 0", back);
+    // A printer with another AMS layout is a new shape.
+    Data other = base();
+    checkInPlace(Tab::Printer, other, other, false, "printer 0 -> 1, other AMS", there);
+  }
+  // "+ N weitere" HMS errors appear and go.
+  {
     Data from = base();
-    Data to = base();
-    tr.change(to);
-    checkInPlace(Tab::Overview, from, to, tr.overviewInPlace, tr.what);
-    checkInPlace(Tab::Printer, from, to, tr.printerInPlace, tr.what);
-    // And back.
-    checkInPlace(Tab::Overview, to, from, tr.overviewInPlace, tr.what);
-    checkInPlace(Tab::Printer, to, from, tr.printerInPlace, tr.what);
+    from.poll.printers[0] = statusFrom(kManyHms, 1, "Plastik-Pepi");
+    Data to = from;
+    to.poll.printers[0].hmsDropped = 0;
+    checkInPlace(Tab::Printer, from, to, true, "HMS overflow gone");
+    checkInPlace(Tab::Printer, to, from, true, "HMS overflow back");
   }
   // Same number of HMS errors, other ones; more alerts than before.
   Data from = base();
@@ -1542,6 +1596,41 @@ void test_unchanged_pages_not_rebuilt() {
   ticks();
   TEST_ASSERT_TRUE(rebuilt(0));
   TEST_ASSERT_TRUE(rebuilt(1));
+  // Another time zone, a clock that is not set yet, and back.
+  s.d.tz.utcOffsetMin = static_cast<int16_t>(s.d.tz.utcOffsetMin + 60);
+  r.gui->update(s.bind());
+  ticks();
+  TEST_ASSERT_TRUE(rebuilt(0));
+  TEST_ASSERT_TRUE(rebuilt(1));
+  const int64_t now = s.d.now;
+  s.d.now = 0;
+  r.gui->update(s.bind());
+  ticks();
+  TEST_ASSERT_TRUE(rebuilt(1));
+  s.d.now = now;
+  r.gui->update(s.bind());
+  ticks();
+  TEST_ASSERT_TRUE(rebuilt(1));
+  // Einstellungen: alert count, acknowledging, an announced update, firmware.
+  rebuilt(0);
+  rebuilt(2);
+  s.alerts.push(event(AlertKind::PrintPaused, 1, "Plastik-Pepi", "", kNow - 60));
+  r.gui->update(s.bind());
+  ticks();
+  TEST_ASSERT_TRUE(rebuilt(2));
+  s.alerts.acknowledgeAll();
+  r.gui->update(s.bind());
+  ticks();
+  TEST_ASSERT_TRUE(rebuilt(2));
+  copyString(s.d.ota.announced, "0.4.0");
+  r.gui->update(s.bind());
+  ticks();
+  TEST_ASSERT_TRUE(rebuilt(2));
+  s.d.info.firmware = "0.3.1";
+  r.gui->update(s.bind());
+  ticks();
+  TEST_ASSERT_TRUE(rebuilt(2));
+  TEST_ASSERT_FALSE(rebuilt(0));
 }
 
 void test_unchanged_data_redraws_nothing() {
