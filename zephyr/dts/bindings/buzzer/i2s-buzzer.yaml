@@ -1,0 +1,57 @@
+# Copyright (c) 2026 Peter Buchegger
+# SPDX-License-Identifier: Apache-2.0
+
+title: Speaker on an I2S amplifier, used as a buzzer
+
+description: |
+    A speaker behind an I2S class-D amplifier (for example an NS4168 or a MAX98357A), driven
+    through the buzzer API in <zephyr/drivers/buzzer.h>. The driver synthesizes a sine at the
+    requested frequency and streams it as 16-bit stereo (the same sample on both channels) to the
+    I2S controller, which runs as bit and frame clock master. The volume scales the amplitude.
+
+    The stream only runs while a tone plays and for a short hold after it, so the gaps of a beep
+    pattern do not restart it; then the stream is dropped and the amplifier disabled.
+
+    Example:
+
+        speaker: speaker {
+            compatible = "i2s-buzzer";
+            i2s = <&i2s0>;
+            enable-gpios = <&gpio0 7 GPIO_ACTIVE_HIGH>;
+        };
+
+compatible: "i2s-buzzer"
+
+include: base.yaml
+
+properties:
+  i2s:
+    type: phandle
+    required: true
+    description: |
+      I2S controller the amplifier is connected to. Its TX direction is configured by this driver.
+
+  enable-gpios:
+    type: phandle-array
+    description: |
+      Optional amplifier enable (or inverted shutdown/mute) line. Active while the stream runs.
+
+  enable-delay-ms:
+    type: int
+    default: 0
+    description: |
+      Time the amplifier needs after enabling before it plays samples (start-up and click
+      suppression), in milliseconds. Only used together with enable-gpios.
+
+  sample-rate:
+    type: int
+    default: 16000
+    description: |
+      Sample rate of the stream in Hz. Tones above 40 % of it are played at that frequency
+      instead.
+
+  beep-frequency:
+    type: int
+    default: 2000
+    description: |
+      Frequency in Hz of the default tone played by buzzer_beep().

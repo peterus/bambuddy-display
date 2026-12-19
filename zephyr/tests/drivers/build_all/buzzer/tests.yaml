@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  build_only: true
+  tags:
+    - drivers
+    - buzzer
+
+tests:
+  drivers.buzzer.build.i2s:
+    platform_allow:
+      - esp32s3_devkitc/esp32s3/procpu
+    extra_configs:
+      - CONFIG_COMPILER_WARNINGS_AS_ERRORS=y

@@ -194,8 +194,9 @@ analog switches. Change it only without power (wiki, schematic):
 | 1 0 | TF card (older versions) |
 | 1 1 | microphone & TF card |
 
-The firmware does not use them yet; the speaker (planned alarm sound)
-needs 0 0.
+The firmware uses the speaker for the alarm sound (Einstellungen → Alarme →
+Ton: Lautsprecher, docs/zephyr.md "Speaker"), which needs 0 0; the
+microphone and the TF card are not used.
 
 ## Firmware
 

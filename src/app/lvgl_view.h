@@ -31,7 +31,8 @@
 //                     panel (no image buffer in RAM). The image stays until a
 //                     tap or UiContext::cameraHoldSec without a touch.
 //   Settings          edits return ViewAction::EditSetting (settingEdit()),
-//                     SaveCalibration (calibration()) or FactoryReset.
+//                     SaveCalibration (calibration()), FactoryReset or
+//                     TestTone ("Testton", boards with a speaker).
 //                     A new "Anzeigegröße" (applySettings()) rebuilds the
 //                     Gui in the new metrics, on the page and sub page the
 //                     user was on.

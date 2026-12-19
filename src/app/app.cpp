@@ -1,6 +1,7 @@
 #include "app/app.h"
 
 #include <stdio.h>
+#include <string.h>
 
 #include "core/version.h"
 
@@ -105,6 +106,7 @@ TouchCalibration calibrationOf(const Settings& s) {
 
 App::App(const AppDeps& deps, const AppConfig& cfg, const AppExtras& extras)
     : d_(deps),
+      tone_(deps.buzzer, extras.speaker),
       base_(cfg),
       cfg_(cfg),
       x_(extras),
@@ -143,11 +145,20 @@ void App::begin() {
     Settings stored = settings_;
     settingsLoad_ = settingsLog_.loadValue(kSettingsVersion, stored);
     if (settingsLoad_ == LoadResult::BadVersion) {
-      // A record of the previous firmware: its fields are a prefix of
+      // A record of an earlier firmware: its fields are a prefix of
       // Settings, the ones added since keep their defaults.
-      Settings v2 = settings_;
-      if (settingsLog_.load(kSettingsV2, &v2, kSettingsV2Bytes) == LoadResult::Ok) {
-        stored = v2;
+      // Version 3 saved a padding byte where toneOutput is now: only its
+      // fields are copied.
+      Settings old = settings_;
+      uint8_t v3[kSettingsV3RecordBytes];
+      bool ok = settingsLog_.load(kSettingsV3, v3, sizeof v3) == LoadResult::Ok;
+      if (ok) {
+        memcpy(static_cast<void*>(&old), v3, kSettingsV3Bytes);
+      } else {
+        ok = settingsLog_.load(kSettingsV2, &old, kSettingsV2Bytes) == LoadResult::Ok;
+      }
+      if (ok) {
+        stored = old;
         settingsLoad_ = LoadResult::Ok;
       }
     }
@@ -192,6 +203,7 @@ void App::applySettings() {
   d_.view.applySettings(s);
   d_.touch.setFlipped(s.flipped);
   d_.touch.setCalibration(calibrationOf(s));
+  tone_.select(s.toneOutput, s.volume);
   if (!s.mainsMode && (mains_ || powerFilter_.pending())) {
     // Switched off: back to the battery rules at once.
     powerFilter_ = PowerSourceFilter(cfg_.power);
@@ -681,7 +693,7 @@ void App::beepForEvents() {
     alertBeeping_ = false;
     return;
   }
-  d_.buzzer.play(alertPattern_);
+  tone_.play(alertPattern_);
   lastBeepMs_ = d_.clock.millis();
 }
 
@@ -710,7 +722,7 @@ void App::goToSleep() {
   if (settingsDirty_) saveSettings();
   checkpointLearned();
   persist();
-  d_.buzzer.stop();
+  tone_.stop();
   setDisplay(false);
   d_.wifi.powerOff();
   // Not in quiet hours: a vibrating desk must not light the display at night.
@@ -734,7 +746,7 @@ void App::handleTouch(const TouchSample& t) {
     state_.motionStreak = 0;  // somebody is using it: motion wakes count again
     if (alertBeeping_) {
       // Any touch silences the beeper; only the alert's button acknowledges.
-      d_.buzzer.stop();
+      tone_.stop();
       alertBeeping_ = false;
     }
   }
@@ -766,7 +778,7 @@ void App::handleAction(ViewAction action) {
   inputSeen_ = true;
   if (action == ViewAction::Acknowledge) {
     state_.log.acknowledgeAll();
-    d_.buzzer.stop();
+    tone_.stop();
     alertBeeping_ = false;
     persist();
     enterInteractive();
@@ -776,6 +788,11 @@ void App::handleAction(ViewAction action) {
   }
   if (action == ViewAction::Camera) {
     runCamera();
+    return;
+  }
+  if (action == ViewAction::TestTone) {
+    // Asked for by the user: also in quiet hours, but not over an alert.
+    if (!alertBeeping_) tone_.play(BeepPattern::Done);
     return;
   }
   if (action == ViewAction::OtaCheck || action == ViewAction::OtaInstall) {
@@ -838,7 +855,7 @@ void App::loop() {
   }
   if (mode_ != AppMode::Interactive && mode_ != AppMode::Alerting) return;
   d_.power.feedWatchdog();
-  d_.buzzer.update();
+  tone_.update();
 
   if (d_.clock.millis() - lastPowerSampleMs_ >= cfg_.powerSampleMs) samplePower();
   if (powerFilter_.mains() != mains_) onPowerChange();
@@ -862,12 +879,12 @@ void App::loop() {
         return;
       }
       // On external power: stop beeping, keep the alert unacknowledged.
-      d_.buzzer.stop();
+      tone_.stop();
       alertBeeping_ = false;
       mode_ = AppMode::Interactive;
-    } else if (alertBeeping_ && !d_.buzzer.busy() &&
+    } else if (alertBeeping_ && !tone_.busy() &&
                ms - lastBeepMs_ >= cfg_.alertRepeatSec * 1000u) {
-      d_.buzzer.play(alertPattern_);
+      tone_.play(alertPattern_);
       lastBeepMs_ = ms;
     }
   } else if (!mains_) {
@@ -1110,7 +1127,7 @@ void App::runOtaInstall() {
     d_.view.showOta(model_);
     return;
   }
-  d_.buzzer.stop();
+  tone_.stop();
   s.phase = OtaPhase::Downloading;
   s.percent = 0;
   refreshModel();

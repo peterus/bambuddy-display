@@ -170,6 +170,7 @@ enum class ViewAction : uint8_t {
   OtaInstall,       ///< install the update found (only in OtaPhase::Available)
   Acknowledge,      ///< acknowledge all alerts
   SaveCalibration,  ///< store IView::calibration() as the touch calibration
+  TestTone,         ///< play a tone on the chosen output (settings "Testton")
 };
 
 class IView {

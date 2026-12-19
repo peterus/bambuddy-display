@@ -25,6 +25,7 @@
 		backlight = &backlight;
 		buzzer = &buzzer;
 		buzzer0 = &buzzer;
+		speaker0 = &speaker;
 		rtc = &rtc;
 	};
 
@@ -54,6 +55,16 @@
 	buzzer: buzzer {
 		compatible = "gpio-buzzer";
 		gpios = <&board_ctrl_gpio 0 GPIO_ACTIVE_HIGH>;
+	};
+
+	/*
+	 * Speaker connector behind the NS4168 amplifier on I2S0 (DIP switch
+	 * S1/S0 at 00, the factory default), enabled by the board controller
+	 */
+	speaker: speaker {
+		compatible = "i2s-buzzer";
+		i2s = <&i2s0>;
+		enable-gpios = <&board_ctrl_gpio 1 GPIO_ACTIVE_HIGH>;
 	};
 };
 

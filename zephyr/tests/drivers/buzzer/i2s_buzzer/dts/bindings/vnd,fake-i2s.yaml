@@ -1,0 +1,8 @@
+# Copyright (c) 2026 Peter Buchegger
+# SPDX-License-Identifier: Apache-2.0
+
+description: Fake I2S controller of the i2s-buzzer test (src/fake_i2s.c)
+
+compatible: "vnd,fake-i2s"
+
+include: i2s-controller.yaml

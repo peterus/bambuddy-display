@@ -1,0 +1,29 @@
+/*
+ * Copyright (c) 2026 Peter Buchegger
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * A speaker on a fake I2S controller (src/fake_i2s.c) that plays the queued
+ * blocks in real time and records them; the amplifier enable on the GPIO
+ * emulator.
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/ {
+	fake_i2s: i2s {
+		compatible = "vnd,fake-i2s";
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "okay";
+	};
+
+	speaker: speaker {
+		compatible = "i2s-buzzer";
+		i2s = <&fake_i2s>;
+		enable-gpios = <&gpio0 3 GPIO_ACTIVE_HIGH>;
+		enable-delay-ms = <5>;
+		sample-rate = <16000>;
+		beep-frequency = <1000>;
+	};
+};

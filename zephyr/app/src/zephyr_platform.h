@@ -9,7 +9,8 @@
 //   zephyr,display      display API        ZephyrPanel
 //   alias backlight     LED API            ZephyrPanel brightness
 //   (any input device)  input subsystem    ZephyrTouch
-//   alias buzzer0       buzzer API         ZephyrBuzzer
+//   alias buzzer0       buzzer API         ZephyrBuzzer (Output::Buzzer)
+//   alias speaker0      buzzer API         ZephyrBuzzer (Output::Speaker)
 //   alias fuel-gauge0   fuel_gauge API     ZephyrBattery
 //   alias rtc           RTC API            ZephyrClock wall clock
 //   alias watchdog0     watchdog API       ZephyrPower
@@ -194,22 +195,33 @@ class ZephyrTouch : public ITouch {
   bool flipped_ = false;
 };
 
-/// The shared beep patterns (platform/tone.h) on the buzzer API (alias
-/// buzzer0; on the CrowPanel a gpio-buzzer on a line of the helper MCU,
-/// which plays its own pitch).
+/// The shared beep patterns (platform/tone.h) on the buzzer API: the buzzer
+/// (alias buzzer0; on the CrowPanel a gpio-buzzer on a line of the helper
+/// MCU, which plays its own pitch and ignores the volume) or the speaker
+/// (alias speaker0; the I2S speaker of the CrowPanel, pitch and volume).
 class ZephyrBuzzer : public IBuzzer {
  public:
+  enum class Output : uint8_t { Buzzer, Speaker };
+
+  explicit ZephyrBuzzer(Output out = Output::Buzzer) : out_(out) {}
   void begin();
+  /// The device is there and ready (else every call is a no-op).
+  bool ready() const { return ready_; }
   void play(BeepPattern p) override;
   void update() override;
   bool busy() override { return seq_.active(); }
   void stop() override;
+  /// buzzer_set_volume(), only when it changed.
+  void setVolume(uint8_t percent) override;
 
  private:
   void set(uint16_t freqHz);
 
+  Output out_;
+  const struct device* dev_ = nullptr;
   ToneSequencer seq_;
-  uint16_t freq_ = 0;  ///< what the buzzer plays now, 0 = silent
+  uint16_t freq_ = 0;    ///< what the buzzer plays now, 0 = silent
+  uint8_t volume_ = 0;   ///< last level set, 0 = none yet (driver default)
   bool ready_ = false;
 };
 

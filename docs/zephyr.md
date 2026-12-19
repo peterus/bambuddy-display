@@ -25,6 +25,7 @@ zephyr/                        out-of-tree Zephyr module (Apache-2.0),
   boards/elecrow/...           CrowPanel Advance board(s)
   drivers/display/             ESP32-S3 LCD_CAM RGB driver (backport, see below)
   drivers/mfd|led|gpio/        STC8 helper MCU (backlight, buzzer, touch reset)
+  drivers/buzzer/              speaker on an I2S amplifier (buzzer API)
   dts/bindings/...             bindings + vendor prefix "elecrow"
   samples/, tests/drivers/build_all/...
   app/                         the application (AGPL-3.0), NOT part of the module
@@ -58,7 +59,7 @@ switched off.
 | `ui::Panel` | display API (`display_write`, blanking) | chosen `zephyr,display` |
 | backlight | LED API (`led_set_brightness_dt`) | alias `backlight` |
 | `ITouch` | input subsystem (`INPUT_CALLBACK_DEFINE`) | any pointer device (GT911) |
-| `IBuzzer` | GPIO + shared `ToneSequencer` | alias `buzzer` |
+| `IBuzzer` | buzzer API + shared `ToneSequencer` | alias `buzzer0` (buzzer), `speaker0` (speaker) |
 | `IBattery` | fuel_gauge API | alias `fuel-gauge0` |
 | `IClock` | uptime + RTC API | alias `rtc` |
 | `IPower` | hwinfo reset cause, watchdog API | alias `watchdog0` |
@@ -253,6 +254,7 @@ display.
 | GT911, PCF8563 (BM8563) | — | upstream drivers in board DT |
 | MAX17048 (battery variant) | — | upstream driver, project board extension |
 | STC8 helper (backlight LED, buzzer, touch reset) | — | new drivers, build |
+| Speaker (`i2s-buzzer` on I2S0) | ztests against a fake I2S controller | new driver, build |
 | Wi-Fi, DHCP, DNS, SNTP, HTTP GET with X-API-Key | sockets tested on loopback | builds |
 
 ### Sizes (Zephyr v4.5.1, SDK 1.0.1, GCC 14.3)
@@ -354,8 +356,12 @@ boards) removes the band buffer from the heap and the tearing:
     lines (`buzzer`, `speaker-enable`, `touch-reset`). Standard consumers
     work unchanged:
     - the upstream `gpio-buzzer` (buzzer API, alias `buzzer0`);
+    - the amplifier enable of the speaker (`i2s-buzzer`, below);
     - the GT911 `reset-gpios`, where a rising edge sends the reset pulse
       command.
+- **Speaker** (NS4168 on I2S0): a new driver `i2s-buzzer`
+  (`drivers/buzzer/buzzer_i2s.c`, alias `speaker0`) puts the buzzer API on
+  a speaker behind any I2S amplifier, see "Speaker" below.
 - Tests and samples: build_all tests for each new driver, a board sample
   (`samples/boards/elecrow/crowpanel_advance/board_controller`), and board
   docs (`doc/index.rst`).
@@ -407,6 +413,43 @@ The VSYNC resync of the driver repairs a frame that fell behind.
 Still open (board docs): the STC8 timing and the "send 0 before dimming
 from off" quirk (exercised by the former Arduino bring-up, but without a
 visual check yet).
+
+### Speaker (alarm sound)
+
+The alarms can sound on the speaker connector instead of the buzzer
+(Einstellungen → Alarme → Ton: Summer / Lautsprecher, with Lautstärke and
+Testton; the rows only appear on boards with the alias `speaker0`). Quiet
+hours and "Töne" off mute both outputs; Testton plays the "done" pattern
+once on the chosen output, also in quiet hours.
+
+- **Hardware:** NS4168 class-D amplifier on I2S0 (SDIN 4, BCLK 5, LRCLK 6),
+  enabled / muted by the STC8 (commands 248 / 249, line 1 `speaker-enable`
+  of its GPIO controller). The DIP switch S1/S0 must be at 00, the factory
+  default (docs/crowpanel.md). The output is bridge-tied: never connect a
+  speaker terminal to GND.
+- **Driver** (`drivers/buzzer/buzzer_i2s.c`, compatible `i2s-buzzer`, any
+  I2S amplifier): the buzzer API, so the app drives it like the buzzer
+  with the shared `ToneSequencer` patterns. A feeder thread per instance
+  synthesizes a sine (phase accumulator, quarter-wave table in flash) at
+  16 kHz into a slab of 4 blocks of 128 stereo frames (2 KB internal RAM,
+  8 ms each) and `i2s_write()`s them; tone edges fade over 2 ms, so
+  they do not click. The volume scales the amplitude with the square of the
+  percentage (perceived loudness).
+- **No pops between beeps:** after a tone the stream keeps playing silence
+  for `CONFIG_BUZZER_I2S_HOLD_MS` (300 ms), so the gaps of a pattern
+  neither restart the I2S nor send an I2C command. Then the driver mutes
+  the amplifier first and drops the stream after it. The amplifier is only
+  enabled while the stream runs.
+- **Timing:** the feeder thread runs at a cooperative priority
+  (`CONFIG_BUZZER_I2S_THREAD_PRIORITY=-1` in `socs/esp32s3_procpu.conf`),
+  above the main loop, whose LVGL frames take up to ~100 ms; the queue
+  covers 32 ms. After an underrun the driver restarts the stream once
+  and logs `Stream underrun, restarting`.
+- **Limits:** one tone at a time, as with any buzzer (no mixing, no
+  sample playback). Tones above 40 % of the sample rate (6.4 kHz) are
+  clamped. The pattern steps are still timed by the main loop, like the
+  buzzer's, so a long frame can stretch a step. The first tone after a
+  pause starts a few milliseconds late (amplifier enable over I2C).
 
 ### Battery variant (project-specific, not for upstream)
 
@@ -488,6 +531,7 @@ links all three font sets.
 | Firmware update | **not wired yet** (MCUboot, see below) |
 | Deep sleep / touch wake | **not implemented** (`sleep()` waits awake) |
 | Battery | fuel_gauge API; battery variant only (plain boards = mains) |
+| Alarm sound on the speaker | buzzer API on the `i2s-buzzer` (alias `speaker0`) |
 
 ## Feasibility
 

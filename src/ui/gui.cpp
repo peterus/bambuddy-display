@@ -420,9 +420,11 @@ void Gui::refreshVisible(bool all) {
   }
   if (subScreen_ != nullptr && subStale_) {
     subStale_ = false;
-    // Display: the calibration row's text follows the stored calibration.
+    // Display: the calibration row's text follows the stored calibration;
+    // Alarme: the volume row is there for the speaker only.
     if (subPage_ == SubPage::Log || subPage_ == SubPage::Info || subPage_ == SubPage::Update ||
-        (subPage_ == SubPage::Display && settings().touchCalibrated != subCalibrated_)) {
+        (subPage_ == SubPage::Display && settings().touchCalibrated != subCalibrated_) ||
+        (subPage_ == SubPage::Alerts && settings().toneOutput != subTone_)) {
       buildSubPageContent();
     } else {
       syncSettingWidgets();

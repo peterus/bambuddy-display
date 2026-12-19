@@ -6,5 +6,6 @@ orsource "display/Kconfig"
 orsource "gpio/Kconfig"
 orsource "mfd/Kconfig"
 orsource "led/Kconfig"
+orsource "buzzer/Kconfig"
 
 endmenu

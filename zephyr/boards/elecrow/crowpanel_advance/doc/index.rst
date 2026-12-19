@@ -155,12 +155,24 @@ multi-function device with two children:
   driver whenever :kconfig:option:`CONFIG_DISPLAY` is set.
 - ``board_ctrl_gpio``: a GPIO controller with three output lines: 0 the
   buzzer (used by the ``buzzer`` node, a ``gpio-buzzer`` for the buzzer
-  API, alias ``buzzer0``), 1 the speaker amplifier enable and 2 the touch
-  controller reset (used by the ``reset-gpios`` of the GT911). The board
+  API, alias ``buzzer0``), 1 the speaker amplifier enable (used by the
+  ``speaker`` node) and 2 the touch controller reset (used by the ``reset-gpios`` of the GT911). The board
   controller cannot hold the GT911 in reset: releasing the line sends the
   reset pulse, then waits ``touch-reset-delay-ms`` (170 ms) for the GT911
   to start. The GT911 driver still drives the interrupt line low at that
   point, so the GT911 comes up at address 0x5D.
+
+Speaker
+-------
+
+The ``speaker`` node (alias ``speaker0``) is an ``i2s-buzzer``: the buzzer
+API on a speaker behind the NS4168 amplifier on I2S0. Its driver synthesizes
+the requested tone as a 16 kHz sine, streams it while a tone plays and for a
+short hold after it, and enables the amplifier through line 1 of the board
+controller only while the stream runs. :c:func:`buzzer_set_volume` scales the
+amplitude. The speaker only works with the DIP switch S1/S0 at 00 (the factory
+default), which connects GPIO 4/5/6 to the amplifier. Its output is
+bridge-tied: never connect either speaker terminal to ground.
 
 The board controller starts later than the ESP32-S3 after power-up: on a
 7.0" V1.5 board it answers 45 to 55 ms after boot. Its driver probes it every
