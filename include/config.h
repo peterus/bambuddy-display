@@ -103,8 +103,6 @@ constexpr int16_t kTouchRawYTop = 240;
 constexpr int16_t kTouchRawYBottom = 3800;
 /// The controller's X axis runs along the screen's y axis.
 constexpr bool kTouchSwapXY = false;
-/// A touch counts from this XPT2046 pressure (Z1-based, 0..4095).
-constexpr int16_t kTouchMinPressure = 400;
 /// No contact for this long ends a touch (bridges resistive dropouts).
 constexpr uint32_t kTouchReleaseMs = 60;
 

@@ -7,8 +7,9 @@
 #define POCKET_WIFI_SSID "my-wifi"
 #define POCKET_WIFI_PASSWORD "change-me"
 
-/// Optional static IPv4 (skips DHCP on every wake). Only use an
-/// address outside your router's DHCP pool. All four or none.
+/// Static IPv4: NOT used by the Zephyr firmware yet (planned). Skips DHCP
+/// on every wake. Only use an address outside your router's DHCP pool. All
+/// four or none.
 // #define POCKET_WIFI_STATIC_IP "192.168.1.50"
 // #define POCKET_WIFI_STATIC_GATEWAY "192.168.1.1"
 // #define POCKET_WIFI_STATIC_SUBNET "255.255.255.0"
