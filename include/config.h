@@ -146,12 +146,6 @@ constexpr uint32_t kLearnedCheckpointSec = 12 * 60 * 60;
 /// during sleep.
 constexpr bool kSerialLogView = true;
 
-// --- Battery ---------------------------------------------------------------
-
-/// Capacity of the Battery Chassis cell (written to the BQ27441 fuel gauge
-/// when it differs).
-constexpr uint16_t kBatteryCapacityMah = 650;
-
 // --- Network ---------------------------------------------------------------
 
 // Wi-Fi join (platform/wifi_join.h). Every value must stay well below the

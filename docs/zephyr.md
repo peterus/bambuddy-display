@@ -192,7 +192,7 @@ For tuning the display path. LVGL's own performance monitor printed nothing
 on Zephyr, so the app has its own log (`zephyr/app/src/perf.h`):
 
 ```sh
-west build -p -b crowpanel_advance_7/esp32s3/procpu zephyr/app -d build-7 \
+west build -p -b crowpanel_advance_7/esp32s3/procpu $APP -d build-7 \
   -- -DCONFIG_POCKET_PERF_LOG=y
 ```
 

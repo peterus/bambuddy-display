@@ -140,5 +140,5 @@ drivers, bindings, samples and tests, not `zephyr/app`) and the board
 variants in `zephyr/app/boards/pocket/` are licensed under the
 **Apache License 2.0** ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt))
 so it can be contributed to Zephyr; each file carries an SPDX header.
-Third-party material (LVGL, Noto Sans and Font Awesome glyphs, TJpgDec,
-stb_image_write) is listed in [NOTICE](NOTICE).
+Third-party material (LVGL, ArduinoJson, Noto Sans and Font Awesome
+glyphs, TJpgDec, stb_image_write) is listed in [NOTICE](NOTICE).

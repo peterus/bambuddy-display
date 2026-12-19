@@ -16,7 +16,8 @@
 set -euo pipefail
 
 NOTO=${1:-/usr/share/fonts/truetype/noto}
-FA=${2:-.pio/libdeps/native/lvgl/scripts/built_in_font/FontAwesome5-Solid+Brands+Regular.woff}
+# Default: the LVGL checkout of the host tests (build/test, test/CMakeLists.txt).
+FA=${2:-build/test/_deps/lvgl-src/scripts/built_in_font/FontAwesome5-Solid+Brands+Regular.woff}
 OUT=src/ui/fonts
 CONV=(npx -y lv_font_conv@1.5.3)
 

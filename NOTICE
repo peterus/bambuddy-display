@@ -46,4 +46,11 @@ This project includes third-party material:
    Redistributions of source code must retain the above copyright notice.
    tjpgd.h is unmodified; tjpgd.c only has a marked `#pragma GCC optimize`
    line added at its top; tjpgdcnf.h holds this project's configuration
-   (changes listed at its top).
+   (changes listed at its top and marked inline).
+
+6. ArduinoJson v7.4.3 (JSON parser, header only; compiled into the
+   firmware and the host tests, fetched by zephyr/west.yml and
+   test/CMakeLists.txt)
+   Copyright (c) 2014-2026 Benoit BLANCHON
+   (https://github.com/bblanchon/ArduinoJson)
+   Licensed under the MIT licence.

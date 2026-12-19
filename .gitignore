@@ -1,5 +1,6 @@
 .vscode/
-/build/
+/build*/
+/twister-out*/
 include/secrets.h
 *.bak
 __pycache__/
