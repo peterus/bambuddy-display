@@ -21,8 +21,7 @@
 #define RATE 16000
 
 static const struct device *const speaker = DEVICE_DT_GET(DT_NODELABEL(speaker));
-static const struct gpio_dt_spec amp_enable =
-	GPIO_DT_SPEC_GET(DT_NODELABEL(speaker), enable_gpios);
+static const struct gpio_dt_spec amp_enable = GPIO_DT_SPEC_GET(DT_NODELABEL(speaker), enable_gpios);
 
 static int amp_enabled(void)
 {
@@ -110,8 +109,7 @@ ZTEST(i2s_buzzer, test_tone_frequency_and_level)
 
 	/* 100 ms after the fade-in: 100 periods at full scale */
 	start = first_sound() + RATE / 100;
-	zassert_true(fake_i2s.captured >= start + RATE / 10, "only %zu samples",
-		     fake_i2s.captured);
+	zassert_true(fake_i2s.captured >= start + RATE / 10, "only %zu samples", fake_i2s.captured);
 	zassert_within(rising_crossings(start, RATE / 10), 100, 1);
 	zassert_within(peak(start, RATE / 10), 32767, 300);
 

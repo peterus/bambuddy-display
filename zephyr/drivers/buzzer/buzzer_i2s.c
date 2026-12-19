@@ -16,18 +16,18 @@
 LOG_MODULE_REGISTER(buzzer_i2s, CONFIG_BUZZER_LOG_LEVEL);
 
 /* 16-bit stereo frames: the same sample on both channels */
-#define BUZZER_I2S_CHANNELS    2
+#define BUZZER_I2S_CHANNELS 2
 #define BUZZER_I2S_BLOCK_BYTES                                                                     \
 	(CONFIG_BUZZER_I2S_BLOCK_FRAMES * BUZZER_I2S_CHANNELS * sizeof(int16_t))
 
 /* Blocks written before the stream is started */
-#define BUZZER_I2S_PREFILL     MIN(2, CONFIG_BUZZER_I2S_BLOCK_COUNT)
+#define BUZZER_I2S_PREFILL MIN(2, CONFIG_BUZZER_I2S_BLOCK_COUNT)
 
 /* Fade in and out over this time, so tone edges do not click */
-#define BUZZER_I2S_RAMP_US     2000U
+#define BUZZER_I2S_RAMP_US 2000U
 
-#define BUZZER_I2S_AMP_MAX     32767
-#define BUZZER_I2S_FOREVER     UINT32_MAX
+#define BUZZER_I2S_AMP_MAX 32767
+#define BUZZER_I2S_FOREVER UINT32_MAX
 
 /* sin(i * pi / 128) * 32767 for i = 0..64: the first quarter of a period */
 static const int16_t buzzer_i2s_quarter_sine[65] = {
@@ -122,7 +122,7 @@ static int32_t buzzer_i2s_take_request(const struct device *dev)
 				(data->req_duration_ms == BUZZER_DURATION_FOREVER)
 					? BUZZER_I2S_FOREVER
 					: (uint32_t)MAX(1ULL, (uint64_t)data->req_duration_ms *
-								    cfg->sample_rate / 1000U);
+								      cfg->sample_rate / 1000U);
 		}
 	}
 	k_spin_unlock(&data->lock, key);
@@ -232,9 +232,9 @@ static int buzzer_i2s_stream(const struct device *dev)
 	const struct buzzer_i2s_config *cfg = dev->config;
 	struct buzzer_i2s_data *data = dev->data;
 	/* Longer than the whole queue takes to play */
-	k_timeout_t timeout = K_MSEC(100U + 2U * CONFIG_BUZZER_I2S_BLOCK_COUNT *
-					     CONFIG_BUZZER_I2S_BLOCK_FRAMES * 1000U /
-					     cfg->sample_rate);
+	k_timeout_t timeout =
+		K_MSEC(100U + 2U * CONFIG_BUZZER_I2S_BLOCK_COUNT * CONFIG_BUZZER_I2S_BLOCK_FRAMES *
+				      1000U / cfg->sample_rate);
 	bool restarted = false;
 	bool done = false;
 	int ret;
@@ -401,8 +401,8 @@ static int buzzer_i2s_init(const struct device *dev)
 	data->volume = BUZZER_VOLUME_MAX;
 	data->ramp_step = MAX(1, (int32_t)((uint64_t)BUZZER_I2S_AMP_MAX * 1000000U /
 					   ((uint64_t)cfg->sample_rate * BUZZER_I2S_RAMP_US)));
-	data->hold_samples = (uint32_t)((uint64_t)CONFIG_BUZZER_I2S_HOLD_MS * cfg->sample_rate /
-					1000U);
+	data->hold_samples =
+		(uint32_t)((uint64_t)CONFIG_BUZZER_I2S_HOLD_MS * cfg->sample_rate / 1000U);
 	k_sem_init(&data->wake, 0, 1);
 
 	tid = k_thread_create(&data->thread, cfg->stack, cfg->stack_size, buzzer_i2s_thread,
@@ -421,7 +421,7 @@ static DEVICE_API(buzzer, buzzer_i2s_api) = {
 };
 
 #define BUZZER_I2S_INIT(inst)                                                                      \
-	BUILD_ASSERT(DT_INST_PROP(inst, sample_rate) > 0, "sample-rate must not be 0");           \
+	BUILD_ASSERT(DT_INST_PROP(inst, sample_rate) > 0, "sample-rate must not be 0");            \
 	K_MEM_SLAB_DEFINE_STATIC(buzzer_i2s_slab_##inst, BUZZER_I2S_BLOCK_BYTES,                   \
 				 CONFIG_BUZZER_I2S_BLOCK_COUNT, 4);                                \
 	K_KERNEL_STACK_DEFINE(buzzer_i2s_stack_##inst, CONFIG_BUZZER_I2S_THREAD_STACK_SIZE);       \

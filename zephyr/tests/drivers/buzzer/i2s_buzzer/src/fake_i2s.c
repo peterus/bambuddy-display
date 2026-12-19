@@ -25,8 +25,7 @@
 
 struct fake_i2s_stats fake_i2s;
 
-static const struct gpio_dt_spec amp_enable =
-	GPIO_DT_SPEC_GET(DT_NODELABEL(speaker), enable_gpios);
+static const struct gpio_dt_spec amp_enable = GPIO_DT_SPEC_GET(DT_NODELABEL(speaker), enable_gpios);
 
 static struct i2s_config fake_cfg;
 static enum i2s_state fake_state = I2S_STATE_NOT_READY;
@@ -63,7 +62,8 @@ static void play_block(struct k_timer *timer)
 	frames = queue[queue_head];
 	count = fake_cfg.block_size / (2 * sizeof(int16_t));
 	for (size_t n = 0; n < count; n++) {
-		if (frames[2 * n] != 0 && gpio_emul_output_get(amp_enable.port, amp_enable.pin) != 1) {
+		if (frames[2 * n] != 0 &&
+		    gpio_emul_output_get(amp_enable.port, amp_enable.pin) != 1) {
 			fake_i2s.unmuted_violations++;
 		}
 		if (fake_i2s.captured < FAKE_I2S_CAPTURE_SAMPLES) {
