@@ -15,15 +15,17 @@
 //
 // The Gui never talks to the app: user requests are queued as Actions that
 // the view (app/lvgl_view.h) hands to the app. Data comes in as UiData;
-// pages are rebuilt when it changes (deferred while a finger is down, so a
+// pages are refreshed when it changes (deferred while a finger is down, so a
 // refresh never pulls a list from under the finger), keeping their scroll
-// position. Only one Gui exists at a time (LVGL is a singleton).
+// position: Übersicht and Drucker in place while their shape stays
+// (ui/page_views.h), the others rebuilt. Only one Gui exists at a time (LVGL is a singleton).
 
 #include <lvgl.h>
 #include <stdint.h>
 
 #include "core/settings.h"
 #include "platform/touch.h"
+#include "ui/page_views.h"
 #include "ui/panel.h"
 #include "ui/theme.h"
 #include "ui/ui_state.h"
@@ -157,8 +159,17 @@ class Gui {
   /// refreshVisible() from LVGL's next timer pass (outside any event).
   void requestRefresh();
   static void asyncRefresh(void* self);
+  /// Refreshes `t` from data_ in place if it was built for the same shape
+  /// (Übersicht, Drucker) or from the same inputs (the others).
+  bool fillInPlace(Tab t);
+  /// Fingerprint of everything Warteschlange, Heute or Einstellungen show.
+  uint64_t pageInputs(Tab t) const;
+  PageShape overviewShape() const;
+  PageShape printerShape() const;
   void buildOverview(lv_obj_t* page);
+  void fillOverview();
   void buildPrinter(lv_obj_t* page);
+  void fillPrinter();
   void buildQueue(lv_obj_t* page);
   void buildToday(lv_obj_t* page);
   void buildSettings(lv_obj_t* page);
@@ -182,6 +193,10 @@ class Gui {
   lv_obj_t* tabview_ = nullptr;
   lv_obj_t* pages_[static_cast<size_t>(Tab::Count)] = {};
   lv_obj_t* railButtons_[static_cast<size_t>(Tab::Count)] = {};
+  OverviewView overview_;
+  PrinterView printer_;
+  uint64_t inputs_[static_cast<size_t>(Tab::Count)] = {};  ///< pageInputs() when built
+  uint8_t inputsValid_ = 0;  ///< bit per Tab: inputs_ holds the build's
   lv_obj_t* railClock_ = nullptr;
   lv_obj_t* statusTitle_ = nullptr;
   lv_obj_t* statusFresh_ = nullptr;

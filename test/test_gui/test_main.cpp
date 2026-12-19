@@ -806,6 +806,7 @@ void test_pages_kept_and_rebuilt_one_at_a_time() {
 
   // New data: the active page now, the others follow; never with a finger down.
   copyString(s.poll.printers[1].name, "Bambino");
+  s.alerts.push(event(AlertKind::PrintPaused, 2, "Bambino", "", kNow - 60));  // Einstellungen
   r.gui->update(s.bind());
   TEST_ASSERT_NOT_NULL(GuiRig::findText(tabPage(Tab::Overview), "Bambino"));
   r.gui->setPointerDown(true);
@@ -829,6 +830,7 @@ void test_catch_up_builds_only_what_can_be_seen() {
   c.step(ConnStep::Server) = ui::StepState::Failed;
   r.gui->showConnection(s.bind());
   copyString(s.poll.printers[1].name, "Bambino");
+  s.history.items[0].durationSec += 60;  // Heute
   r.gui->update(s.bind());
   r.gui->showMain();
   TEST_ASSERT_NOT_NULL(GuiRig::findText(tabPage(Tab::Overview), "Bambino"));
@@ -1351,6 +1353,213 @@ void test_lvgl_view_direct_mode_double_buffers() {
   TEST_ASSERT_TRUE(panel.a == panel.b);
 }
 
+// --- In-place updates ------------------------------------------------------------------
+
+/// What a page shows, in tree order: object, position relative to the page,
+/// size, text, font and colours. Hidden subtrees are left out.
+void dumpTree(lv_obj_t* o, const lv_area_t& origin, std::string& out) {
+  if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return;
+  lv_area_t a;
+  lv_obj_get_coords(o, &a);
+  char buf[512];
+  snprintf(buf, sizeof buf, "%p %d,%d %dx%d bg=%06x/%d bd=%06x/%d tc=%06x f=%p",
+           static_cast<const void*>(lv_obj_get_class(o)), static_cast<int>(a.x1 - origin.x1),
+           static_cast<int>(a.y1 - origin.y1), static_cast<int>(lv_area_get_width(&a)),
+           static_cast<int>(lv_area_get_height(&a)),
+           static_cast<unsigned>(lv_color_to_u32(lv_obj_get_style_bg_color(o, 0)) & 0xFFFFFF),
+           static_cast<int>(lv_obj_get_style_bg_opa(o, 0)),
+           static_cast<unsigned>(lv_color_to_u32(lv_obj_get_style_border_color(o, 0)) & 0xFFFFFF),
+           static_cast<int>(lv_obj_get_style_border_width(o, 0)),
+           static_cast<unsigned>(lv_color_to_u32(lv_obj_get_style_text_color(o, 0)) & 0xFFFFFF),
+           static_cast<const void*>(lv_obj_get_style_text_font(o, 0)));
+  out += buf;
+  if (lv_obj_check_type(o, &lv_label_class)) {
+    out += " \"";
+    out += lv_label_get_text(o);
+    out += "\"";
+  }
+  if (lv_obj_check_type(o, &lv_arc_class)) {
+    snprintf(buf, sizeof buf, " arc=%d/%06x", static_cast<int>(lv_arc_get_value(o)),
+             static_cast<unsigned>(
+                 lv_color_to_u32(lv_obj_get_style_arc_color(o, LV_PART_INDICATOR)) & 0xFFFFFF));
+    out += buf;
+  }
+  out += "\n";
+  for (uint32_t i = 0; i < lv_obj_get_child_count(o); ++i) dumpTree(lv_obj_get_child(o, i), origin, out);
+}
+
+/// Page `t` (Drucker: printer 0) as dumpTree() sees it after `second`; with
+/// `first`, built from `first` and then updated. `inPlace`: the update kept
+/// the page's widgets.
+std::string pageAfter(Tab t, Data* first, Data& second, bool* inPlace = nullptr) {
+  GuiRig r(800, 480);
+  lv_obj_t* before = nullptr;
+  if (first != nullptr) {
+    r.gui->update(first->bind());
+    r.gui->selectTab(t, false);
+    r.advance(100);
+    r.render();
+    before = lv_obj_get_child(tabPage(t), 0);
+  }
+  r.gui->update(second.bind());
+  r.gui->selectTab(t, false);
+  r.advance(100);
+  r.render();
+  if (inPlace != nullptr) *inPlace = before != nullptr && before == lv_obj_get_child(tabPage(t), 0);
+  lv_obj_t* page = tabPage(t);
+  lv_obj_update_layout(page);
+  lv_area_t origin;
+  lv_obj_get_coords(page, &origin);
+  std::string out;
+  dumpTree(page, origin, out);
+  return out;
+}
+
+/// Updating `from` to `to` in place shows what a fresh build of `to` shows.
+void checkInPlace(Tab t, Data& from, Data& to, bool expectInPlace, const char* what) {
+  bool inPlace = false;
+  const std::string patched = pageAfter(t, &from, to, &inPlace);
+  const std::string fresh = pageAfter(t, nullptr, to);
+  TEST_ASSERT_EQUAL_MESSAGE(expectInPlace, inPlace, what);
+  TEST_ASSERT_EQUAL_STRING_MESSAGE(fresh.c_str(), patched.c_str(), what);
+}
+
+using Change = void (*)(Data&);
+
+/// Data changes that keep or change the pages' shape.
+struct Transition {
+  const char* what;
+  Change change;
+  bool overviewInPlace, printerInPlace;
+};
+
+const Transition kTransitions[] = {
+    {"near finish", [](Data& s) { s.poll.printers[0] = statusFrom(kNearFinish, 1, "Plastik-Pepi"); },
+     true, true},
+    {"paused", [](Data& s) { s.poll.printers[0] = statusFrom(kPause, 1, "Plastik-Pepi"); }, true,
+     true},
+    {"finished", [](Data& s) { s.poll.printers[0] = statusFrom(kFinish, 1, "Plastik-Pepi"); }, true,
+     true},
+    {"failed", [](Data& s) { s.poll.printers[0] = statusFrom(kFailed, 1, "Plastik-Pepi"); }, true,
+     true},
+    {"offline", [](Data& s) { s.poll.printers[0] = statusFrom(kOffline, 1, "Plastik-Pepi"); }, true,
+     false},  // no filament section
+    {"status missing", [](Data& s) { s.poll.printers[0].available = false; }, true, false},
+    {"stale data",
+     [](Data& s) {
+       s.d.now = kNow + 3600;
+       s.d.lastAttemptEpoch = kNow + 3500;
+       s.d.lastOutcome = PollOutcome::Unreachable;
+     },
+     true, true},
+    {"renamed, door open, no chamber, nozzle cooling",
+     [](Data& s) {
+       copyString(s.poll.printers[0].name, "Pepi");
+       s.poll.printers[0].doorOpen = true;
+       s.poll.printers[0].temps.hasChamber = !s.poll.printers[0].temps.hasChamber;
+       s.poll.printers[0].temps.nozzleTarget = 0;
+     },
+     true, true},
+    {"tray emptied, other tray active",
+     [](Data& s) {
+       s.ams.printers[0].units[0].trays[0].loaded = false;
+       s.ams.printers[0].units[0].trays[1].remainPct = -1;
+       s.ams.printers[0].trayNow = s.ams.printers[0].trayNow == 1 ? 2 : 1;
+     },
+     true, true},
+    {"HMS errors", [](Data& s) { s.poll.printers[0] = statusFrom(kHms, 1, "Plastik-Pepi"); }, true,
+     false},
+    {"alerts", [](Data& s) { sampleAlerts(s, false); }, false, true},
+    {"no data", [](Data& s) { s.hasPoll = false; }, false, false},
+};
+
+void test_pages_update_in_place() {
+  for (const Transition& tr : kTransitions) {
+    Data from = base();
+    Data to = base();
+    tr.change(to);
+    checkInPlace(Tab::Overview, from, to, tr.overviewInPlace, tr.what);
+    checkInPlace(Tab::Printer, from, to, tr.printerInPlace, tr.what);
+    // And back.
+    checkInPlace(Tab::Overview, to, from, tr.overviewInPlace, tr.what);
+    checkInPlace(Tab::Printer, to, from, tr.printerInPlace, tr.what);
+  }
+  // Same number of HMS errors, other ones; more alerts than before.
+  Data from = base();
+  from.poll.printers[0] = statusFrom(kHms, 1, "Plastik-Pepi");
+  from.alerts.push(event(AlertKind::PrintPaused, 1, "Plastik-Pepi", "", kNow - 60));
+  Data to = from;
+  to.poll.printers[0].hms[0].description[0] = '\0';
+  to.poll.printers[0].hms[1].severity = 1;
+  sampleAlerts(to, false);
+  checkInPlace(Tab::Overview, from, to, true, "more alerts");
+  checkInPlace(Tab::Printer, from, to, true, "other HMS errors");
+}
+
+void test_unchanged_pages_not_rebuilt() {
+  GuiRig r(800, 480);
+  Data s = base();
+  r.gui->update(s.bind());
+  for (int i = 0; i < 6; ++i) r.gui->tick(s.bind());
+  const Tab far[] = {Tab::Queue, Tab::Today, Tab::Settings};
+  lv_obj_t* first[3];
+  auto ticks = [&] {
+    for (int i = 0; i < 6; ++i) r.gui->tick(s.bind());
+  };
+  auto rebuilt = [&](size_t i) {
+    lv_obj_t* now = lv_obj_get_child(tabPage(far[i]), 0);
+    const bool changed = now != first[i];
+    first[i] = now;
+    return changed;
+  };
+  for (size_t i = 0; i < 3; ++i) first[i] = lv_obj_get_child(tabPage(far[i]), 0);
+  // The same data again, and a printer change: none of them shows it.
+  r.gui->update(s.bind());
+  s.poll.printers[0].progress += 1.0f;
+  r.gui->update(s.bind());
+  ticks();
+  for (size_t i = 0; i < 3; ++i) TEST_ASSERT_FALSE(rebuilt(i));
+  // Each page follows its own data.
+  copyString(s.queue.items[0].name, "Neu");
+  r.gui->update(s.bind());
+  ticks();
+  TEST_ASSERT_TRUE(rebuilt(0));
+  TEST_ASSERT_FALSE(rebuilt(1));
+  TEST_ASSERT_FALSE(rebuilt(2));
+  s.history.items[0].result = PrintResult::Failed;
+  r.gui->update(s.bind());
+  ticks();
+  TEST_ASSERT_FALSE(rebuilt(0));
+  TEST_ASSERT_TRUE(rebuilt(1));
+  s.settings.brightness = 40;
+  r.gui->update(s.bind());
+  ticks();
+  TEST_ASSERT_TRUE(rebuilt(2));
+  TEST_ASSERT_FALSE(rebuilt(1));
+  // A new day: scheduled times and end times may read differently.
+  s.d.now += 24 * 3600;
+  r.gui->update(s.bind());
+  ticks();
+  TEST_ASSERT_TRUE(rebuilt(0));
+  TEST_ASSERT_TRUE(rebuilt(1));
+}
+
+void test_unchanged_data_redraws_nothing() {
+  GuiRig r(800, 480);
+  Data s = base();
+  r.gui->update(s.bind());
+  for (Tab t : {Tab::Overview, Tab::Printer}) {
+    r.gui->selectTab(t, false);
+    r.advance(1000);  // rail transitions done
+    r.render();
+    const unsigned before = r.panel.pushes;
+    r.gui->update(s.bind());
+    r.advance(100);
+    r.render();
+    TEST_ASSERT_EQUAL_UINT(before, r.panel.pushes);
+  }
+}
+
 // --- Memory -------------------------------------------------------------------------------------
 
 /// Heap the GUI holds with the largest data (four printers with AMS, a full
@@ -1516,6 +1725,9 @@ int main(int, char**) {
   RUN_TEST(test_alert_modal_kept_across_refresh);
   RUN_TEST(test_lvgl_view_backlight_after_first_frame_and_page);
   RUN_TEST(test_lvgl_view_direct_mode_double_buffers);
+  RUN_TEST(test_pages_update_in_place);
+  RUN_TEST(test_unchanged_data_redraws_nothing);
+  RUN_TEST(test_unchanged_pages_not_rebuilt);
   RUN_TEST(test_gui_heap_budget);
   RUN_TEST(test_render_all_screens);
   RUN_TEST(test_render_cost_probe);

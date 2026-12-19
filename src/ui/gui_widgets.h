@@ -50,5 +50,18 @@ lv_obj_t* emptyState(lv_obj_t* parent, const Metrics& m, const char* icon, const
 /// Vertical scrolling page body with padding and a flex column.
 void pageLayout(lv_obj_t* page, const Metrics& m);
 
+// In-place updates (Gui::fillOverview(), fillPrinter()): each setter
+// changes the widget only if the value differs, so an unchanged value
+// costs no redraw.
+void setText(lv_obj_t* label, const char* text);
+void setTextColor(lv_obj_t* o, uint32_t hex);
+void setFont(lv_obj_t* o, const lv_font_t* font);
+void setBgColor(lv_obj_t* o, uint32_t hex);
+void setBorder(lv_obj_t* o, uint32_t hex, int32_t width);
+void setWidth(lv_obj_t* o, int32_t width);
+void setHidden(lv_obj_t* o, bool hidden);
+/// A ring()'s value (percent < 0: track only) and colour.
+void setRing(lv_obj_t* arc, float percent, uint32_t colorHex);
+
 }  // namespace ui
 }  // namespace pocket
