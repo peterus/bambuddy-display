@@ -56,6 +56,7 @@ target_sources(app PRIVATE
   ${POCKET_SHARED_SOURCES}
   ${POCKET_FONTS}
 )
+target_sources_ifdef(CONFIG_POCKET_AUDIO_DIAG app PRIVATE src/audio_diag.cpp)
 
 # include/ of this app first: lvgl_fonts.h for LV_FONT_CUSTOM_INCLUDE. The
 # repository's include/lv_conf.h is not used (Zephyr configures LVGL from
