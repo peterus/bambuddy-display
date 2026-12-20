@@ -14,6 +14,8 @@
 #include <string>
 #include <vector>
 
+#include "app/config_port.h"
+#include "app/config_service.h"
 #include "app/lvgl_view.h"
 #include "core/json_parse.h"
 #include "core/time_util.h"
@@ -22,6 +24,8 @@
 #include "ui/camera_image.h"
 #include "ui/format.h"
 #include "ui/icons.h"
+#include "ui/keyboard.h"
+#include "src/widgets/buttonmatrix/lv_buttonmatrix_private.h"
 
 using namespace pocket;
 using namespace pocket::ui;
@@ -184,6 +188,128 @@ void sampleAlerts(Data& s, bool acknowledged) {
   s.alerts.push(event(AlertKind::PreFinish, 1, "Plastik-Pepi", "P2S_AMS_Riser_BS", kNow - 9 * 60, 4));
   if (acknowledged) s.alerts.acknowledgeAll();
 }
+
+}  // namespace
+
+namespace {
+
+/// The device config in RAM, as the app hands it to the GUI.
+struct ConfigFixture {
+  ConfigService service{nullptr};
+  ServiceConfigPort port{service};
+  ConfigFixture() { service.begin(); }
+  void fill() {
+    const ConfigAssignment all[] = {{"wifi.ssid", "Werkstatt"},
+                                    {"wifi.password", "geheim-123"},
+                                    {"bambuddy.url", "http://192.168.1.10:8000"},
+                                    {"bambuddy.api_key", "bb_abcdefghijklmnop9876"}};
+    TEST_ASSERT_EQUAL(ConfigError::Ok, service.set(all, 4));
+  }
+  void scan() {
+    WifiScanList l;
+    WifiScanEntry e;
+    copyString(e.ssid, "Werkstatt");
+    e.rssi = -52;
+    e.security = WifiSecurity::WpaPsk;
+    l.add(e);
+    copyString(e.ssid, "Küche");
+    e.rssi = -67;
+    l.add(e);
+    copyString(e.ssid, "Gast");
+    e.rssi = -80;
+    e.security = WifiSecurity::Open;
+    l.add(e);
+    copyString(e.ssid, "Firma");
+    e.rssi = -75;
+    e.security = WifiSecurity::Enterprise;
+    l.add(e);
+    service.takeScanRequest();
+    service.publishScan(l, true);
+  }
+  std::string get(const char* key, bool masked = false) {
+    char buf[200];
+    service.get(key, masked, buf, sizeof buf);
+    return buf;
+  }
+};
+
+/// Types `text` (UTF-8) on the entry's keyboard, switching layers as a
+/// finger would.
+void typeText(TextEntry& t, const char* text) {
+  for (const char* p = text; *p != '\0';) {
+    size_t n = 1;
+    const auto c = static_cast<unsigned char>(*p);
+    if (c >= 0xC0) n = c >= 0xE0 ? 3 : 2;
+    const std::string ch(p, n);
+    p += n;
+    bool typed = false;
+    for (int attempt = 0; attempt < 4 && !typed; ++attempt) {
+      const KeyboardModel& k = t.model();
+      for (uint16_t i = 0; i < k.buttonCount(); ++i) {
+        if (ch == k.label(i)) {
+          t.onKey(i);
+          typed = true;
+          break;
+        }
+      }
+      if (typed) break;
+      const char* next = k.layer() == KeyLayer::Lower    ? icon::kShift
+                         : k.layer() == KeyLayer::Upper  ? "?123"
+                                                         : "ABC";
+      for (uint16_t i = 0; i < k.buttonCount(); ++i) {
+        if (strcmp(k.label(i), next) == 0) {
+          t.onKey(i);
+          break;
+        }
+      }
+    }
+    std::string msg = "cannot type " + ch;
+    TEST_ASSERT_TRUE_MESSAGE(typed, msg.c_str());
+  }
+}
+
+/// Taps the key `label` of the keyboard with the finger.
+void tapKey(GuiRig& r, const char* label) {
+  r.advance(40);  // a pending layer switch
+  lv_obj_t* kb = r.gui->entry().keyboard();
+  TEST_ASSERT_NOT_NULL(kb);
+  lv_obj_update_layout(kb);
+  const KeyboardModel& k = r.gui->entry().model();
+  for (uint16_t i = 0; i < k.buttonCount(); ++i) {
+    if (strcmp(k.label(i), label) != 0) continue;
+    const lv_area_t a = reinterpret_cast<lv_buttonmatrix_t*>(kb)->button_areas[i];
+    lv_area_t o;
+    lv_obj_get_coords(kb, &o);
+    r.tap(o.x1 + (a.x1 + a.x2) / 2, o.y1 + (a.y1 + a.y2) / 2);
+    return;
+  }
+  std::string msg = std::string("no key ") + label;
+  TEST_FAIL_MESSAGE(msg.c_str());
+}
+
+lv_obj_t* screen(GuiRig& r) { return lv_display_get_screen_active(r.disp); }
+
+/// The screenshots' device config: complete, or empty (setup wizard).
+ConfigFixture& shotConfig(bool complete) {
+  static ConfigFixture fx;
+  fx.service.reset();
+  if (complete) fx.fill();
+  return fx;
+}
+
+/// Scrolls the object showing `text` into view and taps it.
+void tapShown(GuiRig& r, const char* text) {
+  lv_obj_t* o = r.find(text);
+  std::string msg = std::string("not on screen: ") + text;
+  TEST_ASSERT_NOT_NULL_MESSAGE(o, msg.c_str());
+  lv_obj_scroll_to_view_recursive(o, LV_ANIM_OFF);
+  lv_obj_update_layout(screen(r));
+  r.tapText(text);
+}
+
+}  // namespace
+
+namespace {
 
 // --- Screenshot scenarios ---------------------------------------------------------------
 
@@ -348,7 +474,10 @@ std::vector<Shot> shots() {
     Data s = base();
     sampleAlerts(s, false);
     return s;
-  }, [](GuiRig& r, Data&) { tab(r, Tab::Settings); });
+  }, [](GuiRig& r, Data&) {
+    r.gui->setConfig(&shotConfig(true).port);
+    tab(r, Tab::Settings);
+  });
   add("19_settings_display", [] { return base(); },
       [](GuiRig& r, Data&) { r.gui->openSubPage(Gui::SubPage::Display); });
   add("20_settings_startpage_dropdown", [] { return base(); }, [](GuiRig& r, Data&) {
@@ -429,6 +558,139 @@ std::vector<Shot> shots() {
     CameraInfo c;
     c.state = CameraState::NoCamera;
     r.gui->showCameraResult(c);
+  });
+  // --- Device config: setup wizard, keyboard, settings pages ---
+  add("40_setup_wifi_scan", [] { return base(); }, [](GuiRig& r, Data&) {
+    ConfigFixture& fx = shotConfig(false);
+    r.gui->setConfig(&fx.port);
+    fx.scan();
+    r.gui->tick(r.gui->data());
+  });
+  add("41_setup_password_hidden", [] { return base(); }, [](GuiRig& r, Data&) {
+    ConfigFixture& fx = shotConfig(false);
+    r.gui->setConfig(&fx.port);
+    fx.scan();
+    r.gui->tick(r.gui->data());
+    r.gui->pickNetwork(0);
+    typeText(r.gui->entry(), "Geheim-123");
+  });
+  add("42_setup_password_shown", [] { return base(); }, [](GuiRig& r, Data&) {
+    ConfigFixture& fx = shotConfig(false);
+    r.gui->setConfig(&fx.port);
+    fx.scan();
+    r.gui->tick(r.gui->data());
+    r.gui->pickNetwork(0);
+    typeText(r.gui->entry(), "Geheim-123");
+    r.gui->entry().setRevealed(true);
+  });
+  add("43_setup_server", [] { return base(); }, [](GuiRig& r, Data&) {
+    ConfigFixture& fx = shotConfig(false);
+    fx.service.set("wifi.ssid", "Werkstatt");
+    fx.service.set("bambuddy.url", "http://192.168.1.10:8000");
+    r.gui->setConfig(&fx.port);
+    r.gui->openSetup(Gui::SetupStep::Server);
+  });
+  add("44_setup_api_key", [] { return base(); }, [](GuiRig& r, Data&) {
+    ConfigFixture& fx = shotConfig(false);
+    fx.service.set("wifi.ssid", "Werkstatt");
+    fx.service.set("bambuddy.url", "http://192.168.1.10:8000");
+    fx.service.set("bambuddy.api_key", "bb_abcdefghijklmnop9876");
+    r.gui->setConfig(&fx.port);
+    r.gui->openSetup(Gui::SetupStep::ApiKey);
+  });
+  add("45_setup_test_running", [] { return base(); }, [](GuiRig& r, Data& s) {
+    ConfigFixture& fx = shotConfig(false);
+    fx.service.set("wifi.ssid", "Werkstatt");
+    r.gui->setConfig(&fx.port);
+    r.gui->openSetup(Gui::SetupStep::Test);
+    r.gui->takeAction();
+    for (auto& st : s.d.connection.steps) st = ui::StepState::Pending;
+    s.d.connection.step(ConnStep::Wifi) = ui::StepState::Ok;
+    s.d.connection.step(ConnStep::Server) = ui::StepState::Active;
+    r.gui->showConnection(s.bind());
+  });
+  add("46_setup_test_ok", [] { return base(); }, [](GuiRig& r, Data& s) {
+    ConfigFixture& fx = shotConfig(false);
+    fx.service.set("wifi.ssid", "Werkstatt");
+    r.gui->setConfig(&fx.port);
+    r.gui->openSetup(Gui::SetupStep::Test);
+    r.gui->takeAction();
+    r.gui->update(s.bind());
+  });
+  add("47_setup_test_key_rejected", [] { return base(); }, [](GuiRig& r, Data& s) {
+    ConfigFixture& fx = shotConfig(false);
+    fx.service.set("wifi.ssid", "Werkstatt");
+    r.gui->setConfig(&fx.port);
+    r.gui->openSetup(Gui::SetupStep::Test);
+    r.gui->takeAction();
+    s.d.connection.step(ConnStep::ApiKey) = ui::StepState::Failed;
+    s.d.connection.step(ConnStep::Data) = ui::StepState::Pending;
+    s.d.connection.error = ConnError::KeyRejected;
+    s.d.connection.httpStatus = 401;
+    r.gui->update(s.bind());
+  });
+  add("48_keyboard_letters", [] { return base(); }, [](GuiRig& r, Data&) {
+    r.gui->setConfig(&shotConfig(true).port);
+    r.gui->openSubPage(Gui::SubPage::Server);
+    r.gui->editField(Gui::Field::ServerUrl);
+    lv_textarea_set_text(r.gui->entry().field(), "http://bambuddy.local");
+  });
+  add("49_keyboard_shift", [] { return base(); }, [](GuiRig& r, Data&) {
+    r.gui->setConfig(&shotConfig(true).port);
+    r.gui->openSubPage(Gui::SubPage::Network);
+    r.gui->editField(Gui::Field::Ssid);
+    typeText(r.gui->entry(), "Wohnzimmer");
+    const KeyboardModel& k = r.gui->entry().model();
+    for (uint16_t i = 0; i < k.buttonCount(); ++i) {
+      if (strcmp(k.label(i), icon::kShift) == 0) r.gui->entry().onKey(i);
+    }
+  });
+  add("50_keyboard_symbols", [] { return base(); }, [](GuiRig& r, Data&) {
+    r.gui->setConfig(&shotConfig(true).port);
+    r.gui->openSubPage(Gui::SubPage::Network);
+    r.gui->editPassword();
+    r.gui->entry().setRevealed(true);
+    lv_textarea_set_text(r.gui->entry().field(), "");
+    typeText(r.gui->entry(), "S3cret#");
+  });
+  add("51_keyboard_error", [] { return base(); }, [](GuiRig& r, Data&) {
+    r.gui->setConfig(&shotConfig(true).port);
+    r.gui->openSubPage(Gui::SubPage::Network);
+    r.gui->editPassword();
+    lv_textarea_set_text(r.gui->entry().field(), "kurz");
+    r.gui->entryDone(true, "kurz");
+  });
+  add("52_settings_network", [] { return base(); }, [](GuiRig& r, Data&) {
+    r.gui->setConfig(&shotConfig(true).port);
+    r.gui->openSubPage(Gui::SubPage::Network);
+  });
+  add("52b_settings_network_scrolled", [] { return base(); }, [](GuiRig& r, Data&) {
+    ConfigFixture& fx = shotConfig(true);
+    fx.service.set("time.zone", "America/New_York");
+    fx.service.set("time.utc_offset", "-300");
+    fx.service.set("time.eu_dst", "off");
+    r.gui->setConfig(&fx.port);
+    r.gui->openSubPage(Gui::SubPage::Network);
+    r.advance(400);
+    lv_obj_scroll_to_view_recursive(r.find("Zeitserver (NTP)"), LV_ANIM_OFF);
+  });
+  add("53_settings_wifi_pick", [] { return base(); }, [](GuiRig& r, Data&) {
+    ConfigFixture& fx = shotConfig(true);
+    r.gui->setConfig(&fx.port);
+    r.gui->openSubPage(Gui::SubPage::WifiPick);
+    fx.scan();
+    r.gui->tick(r.gui->data());
+  });
+  add("54_settings_bambuddy_test", [] { return base(); }, [](GuiRig& r, Data& s) {
+    r.gui->setConfig(&shotConfig(true).port);
+    r.gui->openSubPage(Gui::SubPage::Server);
+    r.gui->testConnection();
+    r.gui->takeAction();
+    s.d.connection.step(ConnStep::Server) = ui::StepState::Failed;
+    s.d.connection.step(ConnStep::ApiKey) = ui::StepState::Pending;
+    s.d.connection.step(ConnStep::Data) = ui::StepState::Pending;
+    s.d.connection.error = ConnError::ServerUnreachable;
+    r.gui->update(s.bind());
   });
   return v;
 }
@@ -1961,6 +2223,552 @@ void test_render_cost_probe() {
   }
 }
 
+void test_config_errors_in_german() {
+  TEST_ASSERT_EQUAL_STRING("", configErrorGerman(ConfigKey::WifiSsid, ConfigError::Ok));
+  TEST_ASSERT_EQUAL_STRING("Mindestens 8 Zeichen",
+                           configErrorGerman(ConfigKey::WifiPassword, ConfigError::TooShort));
+  TEST_ASSERT_EQUAL_STRING("Zu lang", configErrorGerman(ConfigKey::ApiKey, ConfigError::TooLong));
+  TEST_ASSERT_NOT_NULL(strstr(configErrorGerman(ConfigKey::ServerUrl, ConfigError::BadUrl),
+                              "http://192.168.1.10:8000"));
+  TEST_ASSERT_NOT_NULL(strstr(configErrorGerman(ConfigKey::WifiPassword, ConfigError::BadChars),
+                              "Umlaute"));
+  char buf[16];
+  utcOffsetText(60, buf, sizeof buf);
+  TEST_ASSERT_EQUAL_STRING("UTC+01:00", buf);
+  utcOffsetText(-570, buf, sizeof buf);
+  TEST_ASSERT_EQUAL_STRING("UTC-09:30", buf);
+  utcOffsetText(0, buf, sizeof buf);
+  TEST_ASSERT_EQUAL_STRING("UTC+00:00", buf);
+}
+
+// --- Keyboard ---------------------------------------------------------------------------
+
+namespace {
+
+/// Button id of `label` on the model's current layer (fails if missing).
+uint16_t keyId(const KeyboardModel& k, const char* label) {
+  for (uint16_t i = 0; i < k.buttonCount(); ++i) {
+    if (strcmp(k.label(i), label) == 0) return i;
+  }
+  std::string msg = std::string("no key ") + label;
+  TEST_FAIL_MESSAGE(msg.c_str());
+  return 0;
+}
+
+std::string pressText(KeyboardModel& k, const char* label) {
+  const KeyPress p = k.press(keyId(k, label));
+  return p.kind == KeyKind::Text ? std::string(p.text) : std::string();
+}
+
+}  // namespace
+
+void test_keyboard_types_every_ascii_character_and_umlauts() {
+  KeyboardModel k;
+  std::string all;
+  const KeyLayer layers[] = {KeyLayer::Lower, KeyLayer::Upper, KeyLayer::Symbols};
+  for (KeyLayer want : layers) {
+    k.reset();
+    if (want == KeyLayer::Upper) k.press(keyId(k, icon::kShift));
+    if (want == KeyLayer::Symbols) k.press(keyId(k, "?123"));
+    TEST_ASSERT_EQUAL(want, k.layer());
+    // The map and the per-button accessors agree.
+    uint16_t n = 0;
+    for (const char* const* m = k.map(); (*m)[0] != '\0'; ++m) {
+      if (strcmp(*m, "\n") != 0) {
+        TEST_ASSERT_EQUAL_STRING(*m, k.label(n));
+        TEST_ASSERT_TRUE(k.width(n) >= 1 && k.width(n) <= 15);
+        ++n;
+      }
+    }
+    TEST_ASSERT_EQUAL_UINT16(n, k.buttonCount());
+    TEST_ASSERT_NULL(k.label(n));
+    for (uint16_t i = 0; i < n; ++i) {
+      KeyboardModel probe = k;
+      const KeyPress p = probe.press(i);
+      if (p.kind == KeyKind::Text) all += p.text;
+    }
+  }
+  for (char c = 0x20; c < 0x7F; ++c) {
+    std::string msg = std::string("missing '") + c + "'";
+    TEST_ASSERT_TRUE_MESSAGE(all.find(c) != std::string::npos, msg.c_str());
+  }
+  for (const char* u : {"ä", "ö", "ü", "ß", "Ä", "Ö", "Ü"}) {
+    TEST_ASSERT_TRUE_MESSAGE(all.find(u) != std::string::npos, u);
+  }
+}
+
+void test_keyboard_qwertz_rows() {
+  KeyboardModel k;
+  // German layout: z next to t, y bottom left, umlauts at the right end.
+  TEST_ASSERT_EQUAL_UINT16(keyId(k, "t") + 1, keyId(k, "z"));
+  TEST_ASSERT_EQUAL_UINT16(keyId(k, icon::kShift) + 1, keyId(k, "y"));
+  TEST_ASSERT_EQUAL_UINT16(keyId(k, "p") + 1, keyId(k, "ü"));
+  TEST_ASSERT_EQUAL_UINT16(keyId(k, "l") + 1, keyId(k, "ö"));
+  TEST_ASSERT_EQUAL_UINT16(keyId(k, "ö") + 1, keyId(k, "ä"));
+  TEST_ASSERT_EQUAL_UINT16(keyId(k, "0") + 1, keyId(k, "ß"));
+}
+
+void test_keyboard_shift_once_then_caps_lock() {
+  KeyboardModel k;
+  TEST_ASSERT_EQUAL_STRING("a", pressText(k, "a").c_str());
+  k.press(keyId(k, icon::kShift));
+  TEST_ASSERT_TRUE(k.shiftOnce());
+  TEST_ASSERT_EQUAL_STRING("Ä", pressText(k, "Ä").c_str());
+  // One letter, then lower case again.
+  TEST_ASSERT_EQUAL(KeyLayer::Lower, k.layer());
+  TEST_ASSERT_EQUAL_STRING("b", pressText(k, "b").c_str());
+  // Twice: caps lock until shift is pressed again.
+  k.press(keyId(k, icon::kShift));
+  k.press(keyId(k, icon::kShift));
+  TEST_ASSERT_TRUE(k.capsLock());
+  TEST_ASSERT_EQUAL_STRING("C", pressText(k, "C").c_str());
+  TEST_ASSERT_EQUAL_STRING("D", pressText(k, "D").c_str());
+  TEST_ASSERT_EQUAL_STRING("1", pressText(k, "1").c_str());
+  TEST_ASSERT_EQUAL(KeyLayer::Upper, k.layer());
+  // The locked shift key shows a lock.
+  k.press(keyId(k, icon::kLock));
+  TEST_ASSERT_FALSE(k.capsLock());
+  TEST_ASSERT_EQUAL(KeyLayer::Lower, k.layer());
+  // A digit or symbol after a single shift keeps the shift for the letter.
+  k.press(keyId(k, icon::kShift));
+  TEST_ASSERT_EQUAL_STRING("-", pressText(k, "-").c_str());
+  TEST_ASSERT_TRUE(k.shiftOnce());
+}
+
+void test_keyboard_symbols_layer_and_back() {
+  KeyboardModel k;
+  k.press(keyId(k, "?123"));
+  TEST_ASSERT_EQUAL(KeyLayer::Symbols, k.layer());
+  TEST_ASSERT_EQUAL_STRING("#", pressText(k, "#").c_str());
+  TEST_ASSERT_EQUAL(KeyLayer::Symbols, k.layer());  // stays for more symbols
+  TEST_ASSERT_EQUAL(KeyKind::Backspace, k.press(keyId(k, icon::kBackspace)).kind);
+  TEST_ASSERT_EQUAL(KeyKind::Ok, k.press(keyId(k, "OK")).kind);
+  TEST_ASSERT_EQUAL_STRING(" ", pressText(k, " ").c_str());
+  k.press(keyId(k, "ABC"));
+  TEST_ASSERT_EQUAL(KeyLayer::Lower, k.layer());
+  // Caps lock survives a trip to the symbols.
+  k.press(keyId(k, icon::kShift));
+  k.press(keyId(k, icon::kShift));
+  k.press(keyId(k, "?123"));
+  k.press(keyId(k, "ABC"));
+  TEST_ASSERT_TRUE(k.capsLock());
+  TEST_ASSERT_EQUAL(KeyLayer::Upper, k.layer());
+  TEST_ASSERT_EQUAL(KeyKind::None, k.press(999).kind);
+}
+
+void test_fits_bytes_counts_utf8_bytes() {
+  TEST_ASSERT_TRUE(fitsBytes(30, "ä", 32));
+  TEST_ASSERT_FALSE(fitsBytes(31, "ä", 32));
+  TEST_ASSERT_TRUE(fitsBytes(31, "a", 32));
+  TEST_ASSERT_FALSE(fitsBytes(32, "a", 32));
+  TEST_ASSERT_FALSE(fitsBytes(40, "", 32));
+}
+
+// --- Device config: setup wizard, keyboard, Netzwerk / Bambuddy -------------------------
+
+void test_setup_skipped_when_config_complete() {
+  ConfigFixture fx;
+  fx.fill();
+  GuiRig r(800, 480);
+  r.gui->setConfig(&fx.port);
+  TEST_ASSERT_FALSE(r.gui->setupShown());
+  // The settings tab leads to both config pages.
+  Data s = base();
+  r.gui->update(s.bind());
+  r.gui->selectTab(Tab::Settings, false);
+  r.advance(100);
+  TEST_ASSERT_NOT_NULL(r.find("Netzwerk"));
+  TEST_ASSERT_NOT_NULL(r.find("Bambuddy"));
+}
+
+void test_setup_wizard_from_fresh_to_app() {
+  ConfigFixture fx;
+  GuiRig r(800, 480, [] {
+    GuiCaps c = GuiRig::defaultCaps();
+    c.density = UiDensity::Compact;  // the 7" CrowPanel
+    return c;
+  }());
+  Data s = base();
+  s.d.connection = ConnectionInfo{};
+  r.gui->update(s.bind());
+  r.gui->setConfig(&fx.port);
+  TEST_ASSERT_TRUE(r.gui->setupShown());
+  TEST_ASSERT_EQUAL(Gui::SetupStep::Wifi, r.gui->setupStep());
+  TEST_ASSERT_NOT_NULL(r.find("Suche WLAN-Netzwerke …"));
+  // The scan runs on the app thread; the list follows its result.
+  fx.scan();
+  r.gui->tick(s.d);
+  r.advance(100);
+  TEST_ASSERT_NOT_NULL(r.find("Werkstatt"));
+  TEST_ASSERT_NOT_NULL(r.find("Küche"));
+  TEST_ASSERT_NOT_NULL(r.find("-75 dBm · nicht unterstützt"));
+  // "Weiter" waits for a network.
+  lv_obj_t* next = lv_obj_get_parent(r.find("Weiter"));
+  TEST_ASSERT_TRUE(lv_obj_has_state(next, LV_STATE_DISABLED));
+
+  r.tapText("Küche");
+  TEST_ASSERT_TRUE(r.gui->entry().isOpen());
+  TEST_ASSERT_NOT_NULL(r.find("Passwort für Küche"));
+  // Hidden by default; the eye shows it.
+  TEST_ASSERT_TRUE(lv_textarea_get_password_mode(r.gui->entry().field()));
+  typeText(r.gui->entry(), "kurz");
+  r.tapText("OK");
+  TEST_ASSERT_NOT_NULL(r.find("Mindestens 8 Zeichen"));
+  TEST_ASSERT_TRUE(r.gui->entry().isOpen());
+  TEST_ASSERT_EQUAL_STRING("", fx.get("wifi.ssid").c_str());  // all or nothing
+  typeText(r.gui->entry(), "-Passwort!");
+  r.tapText(icon::kEye);
+  TEST_ASSERT_FALSE(lv_textarea_get_password_mode(r.gui->entry().field()));
+  TEST_ASSERT_NOT_NULL(r.find("kurz-Passwort!"));
+  r.tapText("OK");
+  r.advance(100);
+  TEST_ASSERT_FALSE(r.gui->entry().isOpen());
+  TEST_ASSERT_EQUAL_STRING("Küche", fx.get("wifi.ssid").c_str());
+  TEST_ASSERT_EQUAL_STRING("kurz-Passwort!", fx.get("wifi.password").c_str());
+
+  // On to the server, then back and forth.
+  TEST_ASSERT_EQUAL(Gui::SetupStep::Server, r.gui->setupStep());
+  r.tapText("Zurück");
+  r.advance(100);
+  TEST_ASSERT_EQUAL(Gui::SetupStep::Wifi, r.gui->setupStep());
+  TEST_ASSERT_NOT_NULL(r.find("Gewählt: Küche"));
+  r.tapText("Weiter");
+  r.advance(100);
+  TEST_ASSERT_EQUAL(Gui::SetupStep::Server, r.gui->setupStep());
+  r.tapText("Server-Adresse");
+  TEST_ASSERT_EQUAL_STRING("http://", r.gui->entry().text());
+  typeText(r.gui->entry(), "192.168.1.10:8000/");
+  r.tapText("OK");
+  r.advance(100);
+  TEST_ASSERT_EQUAL_STRING("http://192.168.1.10:8000/", fx.get("bambuddy.url").c_str());
+
+  TEST_ASSERT_EQUAL(Gui::SetupStep::ApiKey, r.gui->setupStep());
+  r.tapText("API-Schlüssel");
+  typeText(r.gui->entry(), "bb_abcdefghijklmnop9876");
+  r.tapText("OK");
+  r.advance(100);
+  TEST_ASSERT_EQUAL_STRING("bb_abcdefghijklmnop9876", fx.get("bambuddy.api_key").c_str());
+  TEST_ASSERT_TRUE(fx.port.complete());
+
+  // The test starts by itself; the steps come from the app.
+  TEST_ASSERT_EQUAL(Gui::SetupStep::Test, r.gui->setupStep());
+  TEST_ASSERT_EQUAL(Action::Retry, r.gui->takeAction());
+  s.d.connection.step(ConnStep::Wifi) = ui::StepState::Ok;
+  s.d.connection.step(ConnStep::Server) = ui::StepState::Active;
+  copyString(s.d.connection.server, "192.168.1.10:8000");
+  r.gui->showConnection(s.bind());
+  r.advance(100);
+  TEST_ASSERT_FALSE(r.gui->connectionShown());  // on the wizard's card
+  TEST_ASSERT_NOT_NULL(r.find("Teste Verbindung …"));
+  TEST_ASSERT_NULL(r.find("Fertig"));
+  for (auto& st : s.d.connection.steps) st = ui::StepState::Ok;
+  r.gui->update(s.bind());
+  r.advance(100);
+  TEST_ASSERT_NOT_NULL(r.find("Alles bereit."));
+  r.tapText("Fertig");
+  r.advance(100);
+  TEST_ASSERT_FALSE(r.gui->setupShown());
+  TEST_ASSERT_EQUAL_PTR(r.gui->mainScreen(), screen(r));
+}
+
+void test_setup_test_failure_goes_back_to_the_step() {
+  ConfigFixture fx;
+  fx.fill();
+  GuiRig r(800, 480);
+  Data s = base();
+  r.gui->update(s.bind());
+  r.gui->setConfig(&fx.port);
+  r.gui->openSetup(Gui::SetupStep::Test);
+  TEST_ASSERT_EQUAL(Action::Retry, r.gui->takeAction());
+  s.d.connection.step(ConnStep::ApiKey) = ui::StepState::Failed;
+  s.d.connection.step(ConnStep::Data) = ui::StepState::Pending;
+  s.d.connection.error = ConnError::KeyRejected;
+  s.d.connection.httpStatus = 401;
+  r.gui->update(s.bind());
+  r.advance(100);
+  TEST_ASSERT_NOT_NULL(r.find("Schlüssel abgelehnt (HTTP 401)"));
+  TEST_ASSERT_NULL(r.find("Fertig"));
+  r.tapText("Erneut testen");
+  TEST_ASSERT_EQUAL(Action::Retry, r.gui->takeAction());
+  r.gui->update(s.bind());
+  r.advance(100);
+  r.tapText("Ändern");
+  r.advance(100);
+  TEST_ASSERT_EQUAL(Gui::SetupStep::ApiKey, r.gui->setupStep());
+  // The key is shown masked, never in clear text.
+  TEST_ASSERT_NOT_NULL(r.find("bb_...9876"));
+  TEST_ASSERT_NULL(r.find("bb_abcdefghijklmnop9876"));
+  r.tapText("Weiter");
+  r.advance(100);
+  TEST_ASSERT_EQUAL(Action::Retry, r.gui->takeAction());
+  r.gui->update(s.bind());
+  r.advance(100);
+  r.tapText("Später");  // the server may be down today
+  r.advance(100);
+  TEST_ASSERT_FALSE(r.gui->setupShown());
+}
+
+void test_keyboard_entry_utf8_limits_and_keys() {
+  ConfigFixture fx;
+  GuiRig r(800, 480);
+  r.gui->setConfig(&fx.port);
+  fx.scan();
+  r.gui->tick(r.gui->data());
+  r.advance(100);
+  tapShown(r, "Anderes Netzwerk …");
+  TextEntry& t = r.gui->entry();
+  TEST_ASSERT_TRUE(t.isOpen());
+  TEST_ASSERT_FALSE(lv_textarea_get_password_mode(t.field()));
+  // Real taps on the keys: shift for one capital, then umlauts.
+  tapKey(r, icon::kShift);
+  tapKey(r, "K");
+  tapKey(r, "ü");
+  tapKey(r, "c");
+  tapKey(r, "h");
+  tapKey(r, "e");
+  TEST_ASSERT_EQUAL_STRING("Küche", t.text());
+  TEST_ASSERT_EQUAL(6u, strlen(t.text()));  // ü is two bytes
+  // The released shift is no longer highlighted (same button count per layer).
+  r.advance(40);
+  for (uint16_t i = 0; i < t.model().buttonCount(); ++i) {
+    if (strcmp(t.model().label(i), icon::kShift) == 0) {
+      TEST_ASSERT_FALSE(
+          lv_buttonmatrix_has_button_ctrl(t.keyboard(), i, LV_BUTTONMATRIX_CTRL_CHECKED));
+    }
+  }
+  tapKey(r, icon::kBackspace);
+  TEST_ASSERT_EQUAL_STRING("Küch", t.text());
+  // The SSID limit is 32 bytes: an umlaut no longer fits at 31.
+  typeText(t, "-abcdefghijklmnopqrstuvwxy");  // 5 + 26 = 31 bytes
+  TEST_ASSERT_EQUAL(31u, strlen(t.text()));
+  typeText(t, "ä");
+  TEST_ASSERT_EQUAL(31u, strlen(t.text()));
+  TEST_ASSERT_NOT_NULL(r.find("Maximale Länge erreicht"));
+  typeText(t, "z");
+  TEST_ASSERT_EQUAL(32u, strlen(t.text()));
+  // The symbols layer and back.
+  tapKey(r, icon::kBackspace);
+  tapKey(r, "?123");
+  tapKey(r, "#");
+  tapKey(r, "ABC");
+  TEST_ASSERT_EQUAL('#', t.text()[31]);
+  // OK asks for the password of the typed network.
+  tapKey(r, "OK");
+  r.advance(100);
+  TEST_ASSERT_TRUE(r.gui->entry().isOpen());
+  TEST_ASSERT_TRUE(lv_textarea_get_password_mode(r.gui->entry().field()));
+  r.tapText("Abbrechen");
+  r.advance(100);
+  TEST_ASSERT_FALSE(r.gui->entry().isOpen());
+  TEST_ASSERT_EQUAL_STRING("", fx.get("wifi.ssid").c_str());
+}
+
+void test_open_network_is_stored_without_a_password() {
+  ConfigFixture fx;
+  GuiRig r(800, 480);
+  r.gui->setConfig(&fx.port);
+  fx.scan();
+  r.gui->tick(r.gui->data());
+  r.advance(100);
+  r.tapText("Gast");
+  r.advance(100);
+  TEST_ASSERT_FALSE(r.gui->entry().isOpen());
+  TEST_ASSERT_EQUAL_STRING("Gast", fx.get("wifi.ssid").c_str());
+  TEST_ASSERT_EQUAL(Gui::SetupStep::Server, r.gui->setupStep());
+  // A network that needs a user name cannot be picked.
+  r.tapText("Zurück");
+  r.advance(100);
+  fx.scan();  // the step scans again
+  r.gui->tick(r.gui->data());
+  tapShown(r, "Firma");
+  r.advance(100);
+  TEST_ASSERT_FALSE(r.gui->entry().isOpen());
+  TEST_ASSERT_EQUAL(Gui::SetupStep::Wifi, r.gui->setupStep());
+}
+
+void test_settings_pages_store_through_the_config() {
+  ConfigFixture fx;
+  fx.fill();
+  GuiRig r(800, 480);
+  Data s = base();
+  r.gui->update(s.bind());
+  r.gui->setConfig(&fx.port);
+  r.gui->openSubPage(Gui::SubPage::Server);
+  r.advance(100);
+  TEST_ASSERT_NOT_NULL(r.find("http://192.168.1.10:8000"));
+  TEST_ASSERT_NOT_NULL(r.find("bb_...9876"));
+  TEST_ASSERT_NULL(r.find("bb_abcdefghijklmnop9876"));
+  // A poll's new data leaves the page alone: an open dropdown stays open.
+  lv_obj_t* poll = r.controlOf("Abfrage", &lv_dropdown_class);
+  TEST_ASSERT_NOT_NULL(poll);
+  lv_dropdown_open(poll);
+  r.gui->update(s.bind());
+  r.advance(100);
+  TEST_ASSERT_EQUAL_PTR(poll, r.controlOf("Abfrage", &lv_dropdown_class));
+  TEST_ASSERT_TRUE(lv_dropdown_is_open(poll));
+  lv_dropdown_close(poll);
+  // A change from the serial shell shows up with the next data.
+  TEST_ASSERT_EQUAL(ConfigError::Ok, fx.service.set("bambuddy.url", "http://10.0.0.9"));
+  r.gui->update(s.bind());
+  r.advance(100);
+  TEST_ASSERT_NOT_NULL(r.find("http://10.0.0.9"));
+  // A failed flash write of a change shows up with the next data.
+  DeviceConfig taken;
+  TEST_ASSERT_TRUE(fx.service.takeChange(taken));
+  TEST_ASSERT_FALSE(fx.service.save(taken));  // no flash in this fixture
+  r.gui->update(s.bind());
+  r.advance(100);
+  TEST_ASSERT_NOT_NULL(r.find("Nicht gespeichert (Flash-Fehler) – gilt bis zum Neustart."));
+  // The key: hidden while edited, stored at OK, shown masked again.
+  r.tapText("API-Schlüssel");
+  TEST_ASSERT_TRUE(lv_textarea_get_password_mode(r.gui->entry().field()));
+  TEST_ASSERT_EQUAL_STRING("", r.gui->entry().text());  // the stored key stays hidden
+  typeText(r.gui->entry(), "bb_zyxwvutsrqpo4321");
+  r.tapText("OK");
+  r.advance(100);
+  TEST_ASSERT_EQUAL_STRING("bb_zyxwvutsrqpo4321", fx.get("bambuddy.api_key").c_str());
+  TEST_ASSERT_NOT_NULL(r.find("bb_...4321"));
+  // A bad URL stays in the entry with the reason.
+  r.tapText("Server-Adresse");
+  lv_textarea_set_text(r.gui->entry().field(), "ftp://x");
+  r.tapText("OK");
+  TEST_ASSERT_NOT_NULL(r.find("Keine gültige Adresse – z. B. http://192.168.1.10:8000"));
+  r.tapText("Abbrechen");
+  r.advance(100);
+  TEST_ASSERT_EQUAL_STRING("http://10.0.0.9", fx.get("bambuddy.url").c_str());
+
+  // "Verbindung testen": the steps on the page, not the connection screen.
+  r.tapText("Verbindung testen");
+  TEST_ASSERT_EQUAL(Action::Retry, r.gui->takeAction());
+  s.d.connection.step(ConnStep::Server) = ui::StepState::Failed;
+  s.d.connection.error = ConnError::ServerUnreachable;
+  r.gui->showConnection(s.bind());
+  TEST_ASSERT_FALSE(r.gui->connectionShown());
+  r.gui->update(s.bind());
+  r.advance(100);
+  TEST_ASSERT_NOT_NULL(r.find("Server nicht erreichbar"));
+  TEST_ASSERT_NOT_NULL(r.find("Verbindung testen"));
+}
+
+void test_network_page_wifi_and_time() {
+  ConfigFixture fx;
+  fx.fill();
+  GuiRig r(800, 480);
+  Data s = base();
+  r.gui->update(s.bind());
+  r.gui->setConfig(&fx.port);
+  r.gui->openSubPage(Gui::SubPage::Network);
+  r.advance(100);
+  TEST_ASSERT_NOT_NULL(r.find("Werkstatt"));
+  TEST_ASSERT_NOT_NULL(r.find("********"));
+  TEST_ASSERT_NULL(r.find("geheim-123"));
+  // The password of the configured network: never shown again, a new one
+  // replaces it, "Abbrechen" keeps it.
+  r.tapText("Passwort");
+  TEST_ASSERT_TRUE(r.gui->entry().isOpen());
+  TEST_ASSERT_EQUAL_STRING("", r.gui->entry().text());
+  r.tapText("Abbrechen");
+  r.advance(100);
+  TEST_ASSERT_EQUAL_STRING("geheim-123", fx.get("wifi.password").c_str());
+  // Another network from the scan list, back to Netzwerk after the password.
+  r.tapText("WLAN");
+  r.advance(100);
+  TEST_ASSERT_EQUAL(Gui::SubPage::WifiPick, r.gui->subPage());
+  fx.scan();
+  r.gui->tick(s.d);
+  r.advance(100);
+  r.tapText("Gast");
+  r.advance(100);
+  TEST_ASSERT_EQUAL(Gui::SubPage::Network, r.gui->subPage());
+  TEST_ASSERT_EQUAL_STRING("Gast", fx.get("wifi.ssid").c_str());
+  TEST_ASSERT_EQUAL_STRING("", fx.get("wifi.password").c_str());
+  TEST_ASSERT_NOT_NULL(r.find("kein Passwort"));
+  // Back from WLAN wählen goes to Netzwerk.
+  r.tapText("WLAN");
+  r.advance(100);
+  r.gui->subBack();
+  TEST_ASSERT_EQUAL(Gui::SubPage::Network, r.gui->subPage());
+
+  // Time zone: a preset, then another zone with its own offset and DST.
+  lv_obj_t* dd = r.controlOf("Zeitzone", &lv_dropdown_class);
+  TEST_ASSERT_NOT_NULL(dd);
+  size_t n = 0;
+  const TimeZonePreset* p = timeZonePresets(n);
+  uint32_t london = 0;
+  while (strcmp(p[london].name, "Europe/London") != 0) ++london;
+  lv_dropdown_set_selected(dd, london);
+  lv_obj_send_event(dd, LV_EVENT_VALUE_CHANGED, nullptr);
+  r.advance(100);
+  TEST_ASSERT_EQUAL_STRING("Europe/London", fx.get("time.zone").c_str());
+  TEST_ASSERT_EQUAL_STRING("0", fx.get("time.utc_offset").c_str());
+  dd = r.controlOf("Zeitzone", &lv_dropdown_class);
+  lv_dropdown_set_selected(dd, static_cast<uint32_t>(n));  // "Andere …"
+  lv_obj_send_event(dd, LV_EVENT_VALUE_CHANGED, nullptr);
+  TEST_ASSERT_TRUE(r.gui->entry().isOpen());
+  lv_textarea_set_text(r.gui->entry().field(), "");
+  typeText(r.gui->entry(), "America/New_York");
+  r.tapText("OK");
+  r.advance(100);
+  TEST_ASSERT_EQUAL_STRING("America/New_York", fx.get("time.zone").c_str());
+  TEST_ASSERT_NOT_NULL(r.find("UTC+00:00"));
+  for (int i = 0; i < 4 * 5; ++i) r.gui->stepUtcOffset(-1);
+  r.advance(100);
+  TEST_ASSERT_EQUAL_STRING("-300", fx.get("time.utc_offset").c_str());
+  TEST_ASSERT_NOT_NULL(r.find("UTC-05:00"));
+  r.gui->setEuDst(false);
+  TEST_ASSERT_EQUAL_STRING("off", fx.get("time.eu_dst").c_str());
+  // NTP server.
+  tapShown(r, "Zeitserver (NTP)");
+  TEST_ASSERT_TRUE(r.gui->entry().isOpen());
+  lv_textarea_set_text(r.gui->entry().field(), "");
+  typeText(r.gui->entry(), "time.example.org");
+  r.tapText("OK");
+  r.advance(100);
+  TEST_ASSERT_EQUAL_STRING("time.example.org", fx.get("time.ntp_server").c_str());
+}
+
+void test_lvgl_view_routes_steps_to_the_setup_wizard() {
+  ConfigFixture fx;
+  FramebufferPanel panel(800, 480);
+  TestClock clock;
+  Data s = base();
+  ViewModel m;
+  m.nowEpoch = kNow;
+  m.settings = &s.settings;
+  m.connection.wifi = pocket::StepState::Failed;
+  m.connection.wifiResult = WifiResult::NotConfigured;
+  UiContext ctx;
+  ctx.config = &fx.port;
+  {
+    LvglView view(panel, clock, ctx, GuiCaps{});
+    view.setDisplayOn(true);
+    // An unconfigured device: the wizard, not the failed connection screen.
+    view.showConnection(m);
+    TEST_ASSERT_TRUE(view.gui().setupShown());
+    TEST_ASSERT_FALSE(view.gui().connectionShown());
+    view.showData(m);
+    TEST_ASSERT_TRUE(view.gui().setupShown());
+    TEST_ASSERT_TRUE(fx.service.takeScanRequest());  // the Wi-Fi step scans
+    // The test of the last step: Retry reaches the app, the steps the card.
+    fx.fill();
+    view.gui().openSetup(Gui::SetupStep::Test);
+    TEST_ASSERT_EQUAL(ViewAction::RetryConnection, view.tick(m));
+    m.connection.wifi = pocket::StepState::Ok;
+    m.connection.server = pocket::StepState::Running;
+    view.showConnection(m);
+    TEST_ASSERT_FALSE(view.gui().connectionShown());
+    m.connection.server = m.connection.apiKey = m.connection.data = pocket::StepState::Ok;
+    view.showData(m);
+    TEST_ASSERT_NOT_NULL(GuiRig::findText(lv_screen_active(), "Alles bereit."));
+  }
+  {
+    // A complete config: straight to the app.
+    LvglView view(panel, clock, ctx, GuiCaps{});
+    view.showData(m);
+    TEST_ASSERT_FALSE(view.gui().setupShown());
+  }
+}
+
 // --- Screenshots --------------------------------------------------------------------------------------
 
 void test_render_all_screens() {
@@ -2022,11 +2830,25 @@ int main(int, char**) {
   RUN_TEST(test_slider_disabled_while_auto_brightness);
   RUN_TEST(test_alert_modal_kept_across_refresh);
   RUN_TEST(test_lvgl_view_backlight_after_first_frame_and_page);
+  RUN_TEST(test_lvgl_view_routes_steps_to_the_setup_wizard);
   RUN_TEST(test_lvgl_view_direct_mode_double_buffers);
   RUN_TEST(test_pages_update_in_place);
   RUN_TEST(test_unchanged_data_redraws_nothing);
   RUN_TEST(test_unchanged_pages_not_rebuilt);
   RUN_TEST(test_gui_heap_budget);
+  RUN_TEST(test_config_errors_in_german);
+  RUN_TEST(test_keyboard_types_every_ascii_character_and_umlauts);
+  RUN_TEST(test_keyboard_qwertz_rows);
+  RUN_TEST(test_keyboard_shift_once_then_caps_lock);
+  RUN_TEST(test_keyboard_symbols_layer_and_back);
+  RUN_TEST(test_fits_bytes_counts_utf8_bytes);
+  RUN_TEST(test_setup_skipped_when_config_complete);
+  RUN_TEST(test_setup_wizard_from_fresh_to_app);
+  RUN_TEST(test_setup_test_failure_goes_back_to_the_step);
+  RUN_TEST(test_keyboard_entry_utf8_limits_and_keys);
+  RUN_TEST(test_open_network_is_stored_without_a_password);
+  RUN_TEST(test_settings_pages_store_through_the_config);
+  RUN_TEST(test_network_page_wifi_and_time);
   RUN_TEST(test_render_all_screens);
   RUN_TEST(test_render_cost_probe);
   return UNITY_END();

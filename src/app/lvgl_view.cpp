@@ -129,7 +129,10 @@ LvglView::LvglView(ui::Panel& panel, IClock& clock, const UiContext& ctx, const 
 }
 
 ui::Gui& LvglView::gui() {
-  if (gui_ == nullptr) gui_ = new ui::Gui(display_, metrics_, caps_);
+  if (gui_ == nullptr) {
+    gui_ = new ui::Gui(display_, metrics_, caps_);
+    gui_->setConfig(ctx_.config);  // an incomplete config opens the setup wizard
+  }
   return *gui_;
 }
 
@@ -310,6 +313,7 @@ void LvglView::rebuildGui(const ui::Metrics& m) {
   delete gui_;
   metrics_ = m;
   gui_ = new ui::Gui(display_, metrics_, caps_);
+  gui_->setConfig(ctx_.config);
   gui_->update(data_);
   gui_->setNav(nav);
   if (sub != ui::Gui::SubPage::None) gui_->openSubPage(sub);

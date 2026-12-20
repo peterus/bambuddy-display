@@ -298,8 +298,12 @@ class RecordingView : public IView {
   void touch(const TouchSample& s) override {
     calls.push_back(s.pressed ? "touch:down" : "touch:up");
   }
+  /// Runs inside tick(), before the action is returned (what the GUI does
+  /// in its event handlers, e.g. a config change).
+  std::function<void()> onTick;
   ViewAction tick(const ViewModel& /*m*/) override {
     ++ticks;
+    if (onTick) onTick();
     ViewAction a = nextAction;
     nextAction = ViewAction::None;
     if (a != ViewAction::None) {

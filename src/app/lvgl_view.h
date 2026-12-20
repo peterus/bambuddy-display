@@ -23,6 +23,10 @@
 //                     connection screen (with the reason) stays until the
 //                     user leaves it ("Weiter") or a retry succeeds. Never
 //                     shows old data as current (ui/format.h dataStale()).
+//   Setup             an incomplete device config (UiContext::config)
+//                     opens the setup wizard instead; while it (or a
+//                     Netzwerk / Bambuddy page) is up, showConnection()
+//                     shows the steps on its test card.
 //   showAlerts()      alert modal for the newest unacknowledged alert; its
 //                     button returns ViewAction::Acknowledge.
 //   Camera            the printer page's camera button shows the camera

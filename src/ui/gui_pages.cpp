@@ -202,6 +202,9 @@ uint64_t Gui::pageInputs(Tab t) const {
       f.add(d.alertCount());
       f.addText(d.ota.announced);
       f.addText(d.info.firmware);
+      f.add(config_ != nullptr);
+      f.addText(d.wifi.ssid);
+      f.addText(d.connection.server);
       break;
     }
     default:

@@ -50,6 +50,19 @@ lv_obj_t* emptyState(lv_obj_t* parent, const Metrics& m, const char* icon, const
 /// Vertical scrolling page body with padding and a flex column.
 void pageLayout(lv_obj_t* page, const Metrics& m);
 
+// Rows of the settings pages (grouped in a card, hairlines between).
+
+/// A row of a settings group: icon, title (+ value line), right-side slot.
+/// Returns the row; `slot` receives the container for the control.
+lv_obj_t* settingRow(lv_obj_t* parent, const Metrics& m, const char* ic, const char* title,
+                     const char* sub, lv_obj_t** slot);
+/// Group card without padding; rows are separated by hairlines.
+lv_obj_t* group(lv_obj_t* parent, const Metrics& m);
+void divider(lv_obj_t* parent);
+/// Tappable navigation row with a chevron.
+lv_obj_t* navRow(lv_obj_t* parent, const Metrics& m, const char* ic, const char* title,
+                 const char* value, lv_event_cb_t cb, void* ud, uint32_t titleHex = palette::kText);
+
 // In-place updates (Gui::fillOverview(), fillPrinter()): each setter
 // changes the widget only if the value differs, so an unchanged value
 // costs no redraw.

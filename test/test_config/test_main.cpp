@@ -449,6 +449,31 @@ void test_change_hand_over_and_saved_status() {
   TEST_ASSERT_FALSE(s.savedChange(s.changeSeq(), ok));
 }
 
+void test_set_several_keys_is_all_or_nothing() {
+  Flash f;
+  ConfigService s(&f.nor);
+  s.begin();
+  const ConfigAssignment ok[] = {{"wifi.ssid", "home"}, {"wifi.password", "secret-pass"}};
+  size_t failed = 99;
+  TEST_ASSERT_EQUAL(ConfigError::Ok, s.set(ok, 2, &failed));
+  TEST_ASSERT_EQUAL_STRING("home", s.current().wifiSsid);
+  TEST_ASSERT_EQUAL_STRING("secret-pass", s.current().wifiPassword);
+  const uint32_t seq = s.changeSeq();
+  TEST_ASSERT_NOT_EQUAL(0, seq);
+  // A rejected second value leaves the first one unchanged too.
+  const ConfigAssignment bad[] = {{"wifi.ssid", "other"}, {"wifi.password", "short"}};
+  TEST_ASSERT_EQUAL(ConfigError::TooShort, s.set(bad, 2, &failed));
+  TEST_ASSERT_EQUAL(1u, failed);
+  TEST_ASSERT_EQUAL_STRING("home", s.current().wifiSsid);
+  TEST_ASSERT_EQUAL_UINT32(seq, s.changeSeq());
+  const ConfigAssignment unknown[] = {{"nope", "x"}};
+  TEST_ASSERT_EQUAL(ConfigError::UnknownKey, s.set(unknown, 1, &failed));
+  TEST_ASSERT_EQUAL(0u, failed);
+  // The same values again: no change.
+  TEST_ASSERT_EQUAL(ConfigError::Ok, s.set(ok, 2));
+  TEST_ASSERT_EQUAL_UINT32(seq, s.changeSeq());
+}
+
 void test_reset_stores_defaults_so_the_seed_stays_out() {
   Flash f;
   const DeviceConfig seed = complete();
@@ -752,6 +777,7 @@ int main() {
   RUN_TEST(test_incomplete_seed_is_not_used);
   RUN_TEST(test_set_get_and_persist_across_boots);
   RUN_TEST(test_change_hand_over_and_saved_status);
+  RUN_TEST(test_set_several_keys_is_all_or_nothing);
   RUN_TEST(test_reset_stores_defaults_so_the_seed_stays_out);
   RUN_TEST(test_power_loss_during_save_keeps_the_old_record);
   RUN_TEST(test_corrupted_record_falls_back_and_newer_is_not_seeded_over);

@@ -9,6 +9,7 @@
 #include "config.h"
 #include "core/time_util.h"
 #include "net/bambuddy_client.h"
+#include "ui/config_port.h"
 #include "ui/ui_state.h"
 
 namespace pocket {
@@ -32,6 +33,9 @@ struct UiContext {
   /// lowest free heap since boot. Not read by toUiData(): the largest-block
   /// query walks the heap, so the view samples it only with new data.
   void (*heap)(uint32_t& freeBytes, uint32_t& largestBlock, uint32_t& minFree) = nullptr;
+  /// The device config for the setup wizard and the Netzwerk / Bambuddy
+  /// pages (app/config_port.h); null: none (demo). Must outlive the view.
+  ui::ConfigPort* config = nullptr;
 };
 
 /// Fills `out` (reset first) from the app state. Pointers in `out` point

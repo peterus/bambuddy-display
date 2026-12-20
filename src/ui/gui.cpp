@@ -109,9 +109,10 @@ Gui::Gui(lv_display_t* display, const Metrics& m, const GuiCaps& caps)
 
 Gui::~Gui() {
   lv_async_call_cancel(asyncRefresh, this);
+  entry_.discard();  // before the top layer goes: its closed overlay waits for a timer
   // Screens other than the active one are not deleted by LVGL itself.
   lv_obj_clean(lv_layer_top());
-  lv_obj_t* screens[] = {subScreen_, connScreen_, cameraScreen_, calibScreen_, main_};
+  lv_obj_t* screens[] = {subScreen_, setupScreen_, connScreen_, cameraScreen_, calibScreen_, main_};
   lv_obj_t* active = lv_display_get_screen_active(display_);
   for (lv_obj_t* s : screens) {
     if (s != nullptr && s != active) lv_obj_delete(s);
@@ -129,7 +130,10 @@ void Gui::loadScreen(lv_obj_t* scr) {
   if (lv_display_get_screen_active(display_) != scr) lv_screen_load(scr);
 }
 
-lv_obj_t* Gui::activeBaseScreen() const { return subScreen_ != nullptr ? subScreen_ : main_; }
+lv_obj_t* Gui::activeBaseScreen() const {
+  if (setupScreen_ != nullptr) return setupScreen_;
+  return subScreen_ != nullptr ? subScreen_ : main_;
+}
 
 void Gui::buildMain() {
   main_ = lv_obj_create(nullptr);
@@ -336,6 +340,8 @@ Action Gui::takeAction() {
   for (uint8_t i = 1; i < queued_; ++i) queue_[i - 1] = queue_[i];
   --queued_;
   if (p.action == Action::EditSetting) edit_ = p.edit;
+  // The app runs the test now: its steps and result follow.
+  if (p.action == Action::Retry && test_ == TestState::Queued) test_ = TestState::Running;
   return p.action;
 }
 
@@ -343,6 +349,10 @@ Action Gui::takeAction() {
 
 void Gui::update(const UiData& d) {
   data_ = d;
+  if (test_ == TestState::Running) {
+    test_ = TestState::Done;  // the test's cycle ended with this data
+    fillTestCard();
+  }
   if (nav_.printer >= kMaxPrinters ||
       (data_.poll != nullptr && data_.printerCount() > 0 && nav_.printer >= data_.printerCount())) {
     nav_.printer = 0;
@@ -364,6 +374,11 @@ void Gui::tick(const UiData& d) {
   const int64_t minute = d.now / 60;
   if (minute != chromeMinute_ || batteryKey(d.battery) != chromeBattery_) updateChrome();
   if (dirty_ && !pointerDown_) refreshVisible(false);
+  // A finished Wi-Fi scan: the list follows (not under a finger).
+  if (netList_ != nullptr && config_ != nullptr && !pointerDown_ &&
+      config_->scanSeq() != scanShown_) {
+    fillNetworkList();
+  }
 }
 
 void Gui::updateChrome() {
@@ -438,13 +453,22 @@ void Gui::refreshVisible(bool all) {
   } else if ((stale_ & kAllTabs) != 0) {
     dirty_ = true;  // main screen hidden: catch up when it is back (tick())
   }
-  if (subScreen_ != nullptr && subStale_) {
+  if (subScreen_ != nullptr && (subStale_ || subRebuild_)) {
     subStale_ = false;
     // Display: the calibration row's text follows the stored calibration;
-    // Alarme: the volume row is there for the speaker only.
-    if (subPage_ == SubPage::Log || subPage_ == SubPage::Info || subPage_ == SubPage::Update ||
+    // Alarme: the volume row is there for the speaker only. Netzwerk /
+    // Bambuddy: only after a change (here or from the shell) or when the
+    // save of one failed (their
+    // test card follows showConnection() / the test's update()); not on
+    // every poll, which would close an open dropdown.
+    const bool configPage = subPage_ == SubPage::Network || subPage_ == SubPage::Server;
+    if (subRebuild_ || subPage_ == SubPage::Log || subPage_ == SubPage::Info ||
+        subPage_ == SubPage::Update ||
+        (configPage && config_ != nullptr &&
+         (config_->saveFailed() != subSaveFailed_ || config_->changeSeq() != subConfigSeq_)) ||
         (subPage_ == SubPage::Display && settings().touchCalibrated != subCalibrated_) ||
         (subPage_ == SubPage::Alerts && settings().toneOutput != subTone_)) {
+      subRebuild_ = false;
       buildSubPageContent();
     } else {
       syncSettingWidgets();
@@ -482,6 +506,13 @@ bool Gui::connectionShown() const {
 
 void Gui::showConnection(const UiData& d) {
   data_ = d;
+  if (configShown()) {
+    // The steps of a test (asked for here, or after a change) go to the
+    // test card of the page the user is on.
+    test_ = TestState::Running;
+    fillTestCard();
+    return;
+  }
   buildConnection(d);
   loadScreen(connScreen_);
 }
