@@ -34,6 +34,7 @@
 #ifdef CONFIG_POCKET_DEMO
 #include "app/demo.h"
 #else
+#include "app/config_port.h"
 #include "app/config_service.h"
 #include "net/bambuddy_http_client.h"
 #include "zephyr_shell.h"
@@ -107,6 +108,8 @@ zp::ZephyrLock g_configLock(&g_configMutex);
 __attribute__((section(".ext_ram.bss")))
 #endif
 ConfigService g_config(kSettingsArea >= 0 ? &g_flash : nullptr, &g_configLock);
+// What the GUI's setup wizard and Netzwerk / Bambuddy pages edit.
+ServiceConfigPort g_configPort(g_config);
 
 /// The values of include/secrets.h as a config (false: no secrets.h). The
 /// values are never logged; a rejected one is named by its key only.
@@ -171,6 +174,9 @@ UiContext uiContext() {
   c.heap = [](uint32_t& freeBytes, uint32_t& largest, uint32_t& minFree) {
     zp::heapStats(freeBytes, largest, minFree);
   };
+#ifndef CONFIG_POCKET_DEMO
+  c.config = &g_configPort;
+#endif
   return c;
 }
 

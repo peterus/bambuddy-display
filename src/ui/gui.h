@@ -8,10 +8,21 @@
 //   sub page    a settings group (Anzeige, …), built when opened and deleted
 //               on "zurück" (or a swipe to the right)
 //   connection  step list Wi-Fi → Server → API key → data
+//   setup       first-run wizard while the device config is incomplete
+//               (setConfig()): WLAN → Bambuddy-Server → API-Schlüssel →
+//               connection test, back / next, then the main screen
 //   camera      the snapshot, streamed onto the panel by the view; tap closes
 //   calibration four crosshairs
 // Overlays on LVGL's top layer: the alert modal, confirmation dialogs, the
-// time picker.
+// time picker, the text entry with the on-screen keyboard (ui/keyboard.h).
+//
+// Device config (ui/config_port.h): the setup wizard and the Einstellungen
+// pages Netzwerk (WLAN, password, time zone, NTP server) and Bambuddy
+// (server URL, API key, poll interval) store every value through the port
+// at once; a rejected one keeps the entry open with the reason. Their
+// "Verbindung testen" queues Action::Retry; while one of these screens is
+// up, the connection steps are shown on its test card (✔ / ✖ per step)
+// instead of the connection screen.
 //
 // The Gui never talks to the app: user requests are queued as Actions that
 // the view (app/lvgl_view.h) hands to the app. Data comes in as UiData;
@@ -25,6 +36,8 @@
 
 #include "core/settings.h"
 #include "platform/touch.h"
+#include "ui/config_port.h"
+#include "ui/keyboard.h"
 #include "ui/page_views.h"
 #include "ui/panel.h"
 #include "ui/theme.h"
@@ -98,6 +111,17 @@ class Gui {
   void touchSample(const TouchSample& s);
   bool calibrating() const { return calibScreen_ != nullptr; }
 
+  /// The device configuration the setup wizard and the Netzwerk /
+  /// Bambuddy pages edit (null: none, e.g. the demo; the pages are left
+  /// out). An incomplete configuration opens the setup wizard.
+  void setConfig(ConfigPort* config);
+
+  enum class SetupStep : uint8_t { Wifi = 0, Server, ApiKey, Test, Count };
+  bool setupShown() const { return setupScreen_ != nullptr; }
+  SetupStep setupStep() const { return setupStep_; }
+  /// The text entry with the keyboard (open while a value is edited).
+  TextEntry& entry() { return entry_; }
+
   /// Next queued request, or Action::None.
   Action takeAction();
   SettingEdit settingEdit() const { return edit_; }
@@ -116,7 +140,14 @@ class Gui {
     lv_obj_t* obj = nullptr;
     SettingId id = SettingId::Count;
   };
-  enum class SubPage : uint8_t { None, Display, Alerts, Quiet, Refresh, Log, Update, Info };
+  enum class SubPage : uint8_t {
+    None, Display, Alerts, Quiet, Refresh, Log, Update, Info,
+    Network,   ///< WLAN, password, time zone, NTP server
+    WifiPick,  ///< the scan list (back: Netzwerk)
+    Server,    ///< Bambuddy: URL, API key, poll interval
+  };
+  /// A config value edited with the keyboard.
+  enum class Field : uint8_t { None = 0, Ssid, WifiPassword, ServerUrl, ApiKey, NtpServer, TimeZone };
 
   static Gui* instance() { return instance_; }
   void push(Action a);
@@ -125,6 +156,23 @@ class Gui {
   void openPrinter(uint8_t index);
   void openSubPage(SubPage p);
   void closeSubPage();
+  /// "zurück" of a sub page (WLAN wählen returns to Netzwerk).
+  void subBack();
+  void openSetup(SetupStep s);
+  void closeSetup();
+  /// Opens the keyboard for `f` (Wi-Fi password: for pendingSsid_).
+  void editField(Field f);
+  void entryDone(bool ok, const char* text);
+  /// Entry `index` of the scan list: its password, or stored at once
+  /// (open network).
+  void pickNetwork(uint8_t index);
+  void rescan();
+  void testConnection();
+  void selectTimeZone(uint32_t index);
+  void stepUtcOffset(int dir);
+  void setEuDst(bool on);
+  /// The configured network, for its password.
+  void editPassword();
   void openCamera();
   void openCalibration();
   void closeCalibration(bool saved);
@@ -180,6 +228,19 @@ class Gui {
   /// What a control of `id` shows (Anzeigegröße: Auto as the board's size).
   int32_t shownValue(SettingId id) const;
   void buildConnection(const UiData& d);
+  /// The setup wizard or a config page is up (the connection steps go to
+  /// its test card).
+  bool configShown() const;
+  void buildNetworkList(lv_obj_t* parent);
+  void fillNetworkList();
+  void buildTestCard(lv_obj_t* parent, bool setup);
+  void fillTestCard();
+  /// The open sub page is rebuilt from LVGL's next timer pass.
+  void requestSubRebuild();
+  /// A stored Wi-Fi network: on to the next step / back to Netzwerk.
+  void wifiStored();
+  /// Netzwerk / Bambuddy page content (gui_setup.cpp).
+  void buildConfigPage(lv_obj_t* parent);
   void loadScreen(lv_obj_t* scr);
   lv_obj_t* activeBaseScreen() const;
 
@@ -211,6 +272,24 @@ class Gui {
   SubPage subPage_ = SubPage::None;
   SettingBinding bindings_[16];
   uint8_t bindingCount_ = 0;
+
+  ConfigPort* config_ = nullptr;
+  TextEntry entry_;
+  Field entryField_ = Field::None;
+  char pendingSsid_[kWifiSsidMax + 1] = {};  ///< network whose password is asked for
+  lv_obj_t* setupScreen_ = nullptr;
+  SetupStep setupStep_ = SetupStep::Wifi;
+  lv_obj_t* netList_ = nullptr;   ///< scan list card (setup step / WLAN wählen)
+  uint32_t scanShown_ = 0;        ///< ConfigPort::scanSeq() the list shows
+  uint32_t scanAsked_ = 0;        ///< scanSeq() when the shown scan was requested
+  bool scanPending_ = false;      ///< a scan was requested, no result yet
+  lv_obj_t* testCard_ = nullptr;  ///< connection test card
+  bool testSetup_ = false;        ///< testCard_ is the setup wizard's
+  /// Connection test: Queued (Action::Retry not taken yet), Running (the
+  /// steps arrive via showConnection()), Done (the result came with update()).
+  enum class TestState : uint8_t { Idle = 0, Queued, Running, Done };
+  TestState test_ = TestState::Idle;
+  bool subRebuild_ = false;       ///< requestSubRebuild() pending
 
   lv_obj_t* connScreen_ = nullptr;
   bool connStay_ = false;  ///< a step failed: stays until "Weiter" / success

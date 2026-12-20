@@ -96,8 +96,12 @@ class TextEntry {
   TextEntry& operator=(const TextEntry&) = delete;
 
   void open(const Metrics& m, const EntryOptions& o, DoneFn done, void* ctx);
-  /// Removes the overlay (safe inside its own events).
+  /// Hides the overlay and deletes it after the current event (safe
+  /// inside its own events).
   void close();
+  /// Deletes the overlay now, a closed one too (before the owner cleans
+  /// LVGL's top layer; never inside the overlay's events).
+  void discard();
   bool isOpen() const { return root_ != nullptr; }
 
   /// Shown in red under the field until the next key.
@@ -113,12 +117,14 @@ class TextEntry {
   // Event handlers (public for the LVGL callbacks).
   void onKey(uint16_t id);
   void finish(bool ok);
+  void reap();
 
  private:
   void applyLayer();
 
   KeyboardModel model_;
   lv_obj_t* root_ = nullptr;
+  lv_obj_t* dying_ = nullptr;  ///< closed, deleted by the next timer pass
   lv_obj_t* field_ = nullptr;
   lv_obj_t* error_ = nullptr;
   lv_obj_t* keys_ = nullptr;

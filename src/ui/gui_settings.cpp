@@ -118,13 +118,13 @@ void onOpenSub(lv_event_t* e) {
 }
 
 void onBack(lv_event_t* /*e*/) {
-  if (Gui::instance() != nullptr) Gui::instance()->closeSubPage();
+  if (Gui::instance() != nullptr) Gui::instance()->subBack();
 }
 
 void onSubGesture(lv_event_t* /*e*/) {
   lv_indev_t* in = lv_indev_active();
   if (in != nullptr && lv_indev_get_gesture_dir(in) == LV_DIR_RIGHT && Gui::instance() != nullptr) {
-    Gui::instance()->closeSubPage();
+    Gui::instance()->subBack();
   }
 }
 
@@ -180,7 +180,19 @@ void Gui::buildSettings(lv_obj_t* page) {
   const Settings& s = settings();
   char buf[48];
 
-  lv_obj_t* g = group(page, m_);
+  lv_obj_t* g = nullptr;
+  if (config_ != nullptr) {
+    g = group(page, m_);
+    navRow(g, m_, icon::kWifi, "Netzwerk",
+           data_.wifi.ssid[0] != '\0' ? data_.wifi.ssid : "nicht eingerichtet", onOpenSub,
+           toUd(static_cast<intptr_t>(SubPage::Network)));
+    divider(g);
+    navRow(g, m_, icon::kServer, "Bambuddy",
+           data_.connection.server[0] != '\0' ? data_.connection.server : "nicht eingerichtet",
+           onOpenSub, toUd(static_cast<intptr_t>(SubPage::Server)));
+  }
+
+  g = group(page, m_);
   fmt(buf, sizeof buf, "%s%u %%", s.autoBrightness && caps_.lightSensor ? "auto · " : "",
       static_cast<unsigned>(s.brightness));
   const size_t n = strlen(buf);
@@ -238,6 +250,9 @@ const char* subTitle(Gui::SubPage p) {
     case Gui::SubPage::Log: return "Meldungen";
     case Gui::SubPage::Update: return "Firmware-Update";
     case Gui::SubPage::Info: return "Info";
+    case Gui::SubPage::Network: return "Netzwerk";
+    case Gui::SubPage::WifiPick: return "WLAN wählen";
+    case Gui::SubPage::Server: return "Bambuddy";
     case Gui::SubPage::None: break;
   }
   return "";
@@ -275,6 +290,7 @@ void Gui::openSubPage(SubPage p) {
   buildSubPageContent();
   loadScreen(subScreen_);
   if (p == SubPage::Update) push(Action::OtaCheck);
+  if (p == SubPage::WifiPick) rescan();
 }
 
 void Gui::closeSubPage() {
@@ -285,9 +301,20 @@ void Gui::closeSubPage() {
   subContent_ = nullptr;
   subPage_ = SubPage::None;
   bindingCount_ = 0;
+  netList_ = testCard_ = nullptr;
+  subRebuild_ = false;
+  if (test_ != TestState::Queued) test_ = TestState::Idle;
   if (lv_display_get_screen_active(display_) == old) loadScreen(main_);
   lv_obj_delete(old);
   requestRefresh();
+}
+
+void Gui::subBack() {
+  if (subPage_ == SubPage::WifiPick) {
+    openSubPage(SubPage::Network);
+  } else {
+    closeSubPage();
+  }
 }
 
 void Gui::buildSubPageContent() {
@@ -296,6 +323,7 @@ void Gui::buildSubPageContent() {
   lv_obj_scroll_to_y(subContent_, 0, LV_ANIM_OFF);
   lv_obj_clean(subContent_);
   bindingCount_ = 0;
+  netList_ = testCard_ = nullptr;
   lv_obj_t* parent = subContent_;
   const Settings& s = settings();
   subCalibrated_ = s.touchCalibrated;
@@ -610,6 +638,17 @@ void Gui::buildSubPageContent() {
         fmt(buf, sizeof buf, "%lu Einträge", static_cast<unsigned long>(in.powerLogCount));
         keyValue(c, m_, "Power-Log", buf);
       }
+      break;
+    }
+    case SubPage::Network:
+    case SubPage::WifiPick:
+      buildConfigPage(parent);
+      break;
+    case SubPage::Server: {
+      buildConfigPage(parent);
+      caption(parent, m_, "ABFRAGE");
+      lv_obj_t* g = group(parent, m_);
+      dropdownRow(g, icon::kRefresh, "Abfrage", SettingId::PollInterval);
       break;
     }
     case SubPage::None: break;

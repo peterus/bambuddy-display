@@ -179,9 +179,11 @@ void applyLayerAsync(void* self) {
   if (t->isOpen()) t->onKey(UINT16_MAX);
 }
 
+void reapAsync(void* self) { static_cast<TextEntry*>(self)->reap(); }
+
 }  // namespace
 
-TextEntry::~TextEntry() { close(); }
+TextEntry::~TextEntry() { discard(); }
 
 void TextEntry::open(const Metrics& m, const EntryOptions& o, DoneFn done, void* ctx) {
   close();
@@ -259,9 +261,28 @@ void TextEntry::open(const Metrics& m, const EntryOptions& o, DoneFn done, void*
 void TextEntry::close() {
   lv_async_call_cancel(applyLayerAsync, this);
   if (root_ == nullptr) return;
+  lv_obj_add_flag(root_, LV_OBJ_FLAG_HIDDEN);
   // Possibly inside an event of one of its widgets: deleted after it.
-  lv_obj_delete_async(root_);
+  if (dying_ != nullptr) {
+    lv_obj_delete(dying_);  // closed before, not reaped yet
+  } else {
+    lv_async_call(reapAsync, this);
+  }
+  dying_ = root_;
   root_ = field_ = error_ = keys_ = eye_ = nullptr;
+}
+
+void TextEntry::reap() {
+  if (dying_ != nullptr) lv_obj_delete(dying_);
+  dying_ = nullptr;
+}
+
+void TextEntry::discard() {
+  lv_async_call_cancel(applyLayerAsync, this);
+  lv_async_call_cancel(reapAsync, this);
+  if (root_ != nullptr) lv_obj_delete(root_);
+  root_ = field_ = error_ = keys_ = eye_ = nullptr;
+  reap();
 }
 
 void TextEntry::applyLayer() {
