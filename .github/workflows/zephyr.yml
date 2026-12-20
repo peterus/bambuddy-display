@@ -68,6 +68,12 @@ jobs:
             west build -p -b $target bambuddy-display/zephyr/app -d build-${target//\//_}
           done
 
+      # The speaker diagnostics build (docs/zephyr.md), plain 7" only.
+      - name: ESP32-S3 — speaker diagnostics build (CrowPanel Advance 7")
+        run: >
+          west build -p -b crowpanel_advance_7/esp32s3/procpu bambuddy-display/zephyr/app -d build-audio-diag --
+          -DEXTRA_CONF_FILE=audio-diag.conf -DEXTRA_DTC_OVERLAY_FILE=audio-diag.overlay
+
       # A variant must inherit the base board's SoC/PSRAM/display settings
       # (an extension's Kconfig symbols differ from the base board's).
       - name: Battery variants keep the base board configuration

@@ -176,7 +176,7 @@ struct ToneReport {
 /// Cost: up to 5 demodulation passes over the tone and 35 over the silence
 /// (7 noise bins at each frequency) plus every sample twice for the click
 /// windows - roughly 0.6 M complex multiply-adds for 0.5 s at 32 kHz.
-/// Uses ~6 KB of static scratch: not reentrant.
+/// Uses ~8 KB of static scratch: not reentrant.
 ToneReport analyzeTone(const float* tone, size_t n, const float* silence, size_t ns, float fs, float freqHz,
                        const AnalysisLimits& limits = AnalysisLimits{});
 

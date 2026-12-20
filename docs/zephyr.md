@@ -478,8 +478,8 @@ once on the chosen output, also in quiet hours.
 ### Speaker diagnostics (`audio-diag.conf`, `audio-diag.overlay`)
 
 A build for measuring the speaker on the device, over the UART0 shell
-(115200 baud); not for normal use (plain 7" board: it takes the last
-3 KB of internal RAM, the battery variants do not fit):
+(115200 baud); not for normal use (plain 7" and 5" boards: it takes
+nearly all of the free internal RAM, the battery variants do not fit):
 
 ```sh
 west build -p -b crowpanel_advance_7/esp32s3/procpu zephyr/app -d build-diag -- \
@@ -488,7 +488,7 @@ west build -p -b crowpanel_advance_7/esp32s3/procpu zephyr/app -d build-diag -- 
 
 | Command | What it does |
 |---|---|
-| `pocket tone <hz> <ms> <dBFS> [rate]` | one tone at an absolute level (`buzzer_i2s_tone_level()`, independent of the volume), optionally at another sample rate; prints the driver's stream statistics for it |
+| `pocket tone <hz> <ms> <dBFS> [rate]` | one tone at an absolute level (`buzzer_i2s_tone_level()`, independent of the volume, capped at `max-amplitude`: -3 dBFS), optionally at another sample rate; prints the driver's stream statistics for it |
 | `pocket tone sweep [dBFS] [rate]` | 500 .. 4000 Hz, 300 ms each, in one stream; underruns per tone |
 | `pocket audio rate <hz>` | sample rate of the speaker stream (8 .. 96 kHz) until the next reset |
 | `pocket audio stats [reset]` | streams, blocks, underruns, restarts, errors, the fewest blocks queued ahead of the feeder (3 of 3 = never late), the longest block synthesis |

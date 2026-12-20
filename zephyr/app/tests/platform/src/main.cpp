@@ -442,6 +442,38 @@ ZTEST(pocket_buzzer, test_pattern_timeline_without_update) {
   zassert_equal(pin(), 0, "ends silent");
 }
 
+// A new pattern while a step is pending replaces the old timeline.
+ZTEST(pocket_buzzer, test_play_restarts_timeline) {
+  zp::ZephyrBuzzer buzzer;
+  buzzer.begin();
+  buzzer.play(BeepPattern::Done);
+  k_msleep(75);
+  const int64_t t0 = k_uptime_get();
+  buzzer.play(BeepPattern::Problem);
+  for (int64_t at = 5; at <= 900; at += 10) {
+    k_sleep(K_TIMEOUT_ABS_MS(t0 + at));
+    const int64_t el = k_uptime_get() - t0;
+    const bool on = el < 150 || (el >= 250 && el < 400) || (el >= 500 && el < 650);
+    zassert_equal(pin(), on ? 1 : 0, "pin at %lld ms", (long long)el);
+  }
+  zassert_false(buzzer.busy());
+}
+
+// stop() at a step's deadline: nothing sounds after it.
+ZTEST(pocket_buzzer, test_stop_at_step_deadline) {
+  zp::ZephyrBuzzer buzzer;
+  buzzer.begin();
+  const int64_t t0 = k_uptime_get();
+  buzzer.play(BeepPattern::Problem);
+  k_sleep(K_TIMEOUT_ABS_MS(t0 + 250));
+  buzzer.stop();
+  zassert_false(buzzer.busy());
+  for (int i = 0; i < 50; ++i) {
+    zassert_equal(pin(), 0, "sounds %d ms after stop()", i * 10);
+    k_msleep(10);
+  }
+}
+
 ZTEST(pocket_buzzer, test_stop_silences_at_once) {
   zp::ZephyrBuzzer buzzer;
   buzzer.begin();

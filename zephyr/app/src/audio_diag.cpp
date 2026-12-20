@@ -129,7 +129,8 @@ void playTone(const struct shell* sh, uint32_t hz, uint32_t ms, int16_t db10) {
   struct buzzer_i2s_stats st;
   buzzer_i2s_get_stats(kSpeaker, &st);
   char what[48];
-  snprintk(what, sizeof what, "tone %u Hz %u ms %d.%u dBFS", hz, ms, db10 / 10, abs(db10) % 10);
+  snprintk(what, sizeof what, "tone %u Hz %u ms %s%d.%d dBFS", hz, ms, db10 < 0 ? "-" : "", abs(db10) / 10,
+           abs(db10) % 10);
   printStats(sh, what, st);
 }
 
@@ -215,9 +216,10 @@ constexpr float kPcmRate = static_cast<float>(kPdmClock / kDecimation);
 constexpr uint32_t kMicClockPin = 19;
 
 // 4 ms of PDM per block, 16 ms queued: the shell thread empties them at a
-// cooperative priority while recording.
+// cooperative priority while recording (kRecordPriority).
 constexpr size_t kMicBlockBytes = 1024;
 constexpr size_t kMicBlocks = 4;
+constexpr int kRecordPriority = K_PRIO_COOP(CONFIG_NUM_COOP_PRIORITIES - 1);
 K_MEM_SLAB_DEFINE_STATIC(g_micSlab, kMicBlockBytes, kMicBlocks, 4);
 
 // Recording lengths at 32 kHz: 150 ms skipped (the microphone wakes up, the
@@ -270,11 +272,11 @@ Capture record(float* out, size_t n, size_t skip, bool invertClock) {
   size_t have = 0;
   size_t skipped = 0;
 
-  // Above the main loop (LVGL frames of up to ~100 ms) while the blocks
-  // come in.
+  // Cooperative, above the main loop (LVGL frames of up to ~100 ms) while
+  // the blocks come in; it waits in i2s_read() between them.
   const k_tid_t self = k_current_get();
   const int prio = k_thread_priority_get(self);
-  k_thread_priority_set(self, CONFIG_BUZZER_I2S_THREAD_PRIORITY);
+  k_thread_priority_set(self, kRecordPriority);
 
   c.error = i2s_trigger(kMic, I2S_DIR_RX, I2S_TRIGGER_START);
   while (c.error == 0 && have < n) {

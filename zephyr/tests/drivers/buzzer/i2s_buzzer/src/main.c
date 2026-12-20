@@ -502,13 +502,13 @@ ZTEST(i2s_buzzer, test_tone_level_is_absolute)
 	start = first_sound() + RAMP;
 	zassert_within(peak(start, RATE / 20), 32767 / 2, 300, "%d", peak(start, RATE / 20));
 
-	/* Above max-amplitude (16384 here): 0 dBFS */
+	/* 0 dBFS is above max-amplitude (16384 here): capped at it */
 	fake_i2s_reset();
 	zassert_ok(buzzer_i2s_tone_level(speaker, 1000, 100, 0));
 	wait_idle();
 	start = first_sound() + RAMP;
-	zassert_within(peak(start, RATE / 20), 32767, 30);
-	zassert_true(sine_residual(start, RATE / 20, 1000, RATE) <= 32767 / 500);
+	zassert_within(peak(start, RATE / 20), FULL, 30);
+	zassert_true(sine_residual(start, RATE / 20, 1000, RATE) <= FULL / 500);
 
 	/* The next plain tone is at the volume again (1 %: -39.6 dB) */
 	fake_i2s_reset();
@@ -526,6 +526,26 @@ ZTEST(i2s_buzzer, test_tone_level_is_absolute)
 	zassert_equal(buzzer_i2s_tone_level(speaker, 1000, 50, 1), -EINVAL);
 	zassert_equal(buzzer_i2s_tone_level(speaker, 1000, 50, BUZZER_I2S_LEVEL_MIN_DB10 - 1),
 		      -EINVAL);
+}
+
+/* Stopping a quiet absolute-level tone fades it out at its own level, not
+ * towards the (louder) volume.
+ */
+ZTEST(i2s_buzzer, test_tone_level_stop_fades_at_its_level)
+{
+	size_t start;
+	int tone_peak;
+
+	zassert_ok(buzzer_i2s_tone_level(speaker, 1000, BUZZER_DURATION_FOREVER, -400));
+	k_msleep(150);
+	zassert_ok(buzzer_stop(speaker));
+	wait_idle();
+
+	start = first_sound() + RAMP;
+	tone_peak = peak(start, RATE / 20);
+	zassert_within(tone_peak, 328, 6, "%d", tone_peak);
+	zassert_true(peak(start, fake_i2s.captured - start) <= tone_peak + 2, "%d > %d",
+		     peak(start, fake_i2s.captured - start), tone_peak);
 }
 
 ZTEST(i2s_buzzer, test_sample_rate)

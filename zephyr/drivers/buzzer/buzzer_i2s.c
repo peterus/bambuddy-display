@@ -566,7 +566,10 @@ static int buzzer_i2s_request(const struct device *dev, uint32_t freq_hz, uint32
 
 	data->req_freq = active ? freq_hz : BUZZER_FREQ_REST;
 	data->req_duration_ms = duration_ms;
-	data->req_amplitude = amplitude;
+	/* A stop keeps the amplitude: the tone fades out at its own level */
+	if (active) {
+		data->req_amplitude = amplitude;
+	}
 	data->req_seq++;
 	k_spin_unlock(&data->lock, key);
 
@@ -585,12 +588,17 @@ static int buzzer_i2s_tone(const struct device *dev, uint32_t freq_hz, uint32_t 
 int buzzer_i2s_tone_level(const struct device *dev, uint32_t freq_hz, uint32_t duration_ms,
 			  int16_t level_db10)
 {
+	const struct buzzer_i2s_config *cfg = dev->config;
+	uint32_t amplitude;
+
 	if (level_db10 > 0 || level_db10 < BUZZER_I2S_LEVEL_MIN_DB10) {
 		return -EINVAL;
 	}
 
-	return buzzer_i2s_request(dev, freq_hz, duration_ms,
-				  (int32_t)buzzer_i2s_attenuation((uint32_t)-level_db10));
+	/* Never above max-amplitude, the limit of the amplifier and speaker */
+	amplitude = MIN(buzzer_i2s_attenuation((uint32_t)-level_db10), cfg->max_amplitude);
+
+	return buzzer_i2s_request(dev, freq_hz, duration_ms, (int32_t)amplitude);
 }
 
 /* Applies a sample rate to the I2S controller and the timing derived from it */

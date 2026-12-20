@@ -62,8 +62,9 @@ struct buzzer_i2s_stats {
  *
  * Like buzzer_tone(), but the peak is @p level_db10 tenths of a dB relative
  * to full scale (0 is full scale, -60 is -6 dBFS), not the volume below
- * max-amplitude. The next buzzer_tone() or buzzer_beep() plays at the
- * volume again.
+ * max-amplitude. Levels above max-amplitude play at max-amplitude, the
+ * limit of the amplifier and speaker. The next buzzer_tone() or
+ * buzzer_beep() plays at the volume again.
  *
  * @param dev i2s-buzzer device.
  * @param freq_hz Frequency in Hz (BUZZER_FREQ_REST: stop).
