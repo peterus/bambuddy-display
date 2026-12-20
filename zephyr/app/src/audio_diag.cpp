@@ -8,7 +8,9 @@
 //   pocket audio selftest [dBFS] [rate]   speaker -> microphone loopback
 //
 // The tones bypass the volume and the alarm patterns: buzzer_i2s_tone_level()
-// on the speaker (alias speaker0). Every tone command prints the driver's
+// on the speaker (alias speaker0). The levels printed are the requested
+// ones; the driver caps them at the speaker's max-amplitude (-3 dBFS on
+// the CrowPanel). Every tone command prints the driver's
 // statistics for it (underruns, the fewest blocks queued ahead, the longest
 // block synthesis), so a late feeder thread shows up as numbers.
 //
@@ -129,8 +131,8 @@ void playTone(const struct shell* sh, uint32_t hz, uint32_t ms, int16_t db10) {
   struct buzzer_i2s_stats st;
   buzzer_i2s_get_stats(kSpeaker, &st);
   char what[48];
-  snprintk(what, sizeof what, "tone %u Hz %u ms %s%d.%d dBFS", hz, ms, db10 < 0 ? "-" : "", abs(db10) / 10,
-           abs(db10) % 10);
+  snprintk(what, sizeof what, "tone %u Hz %u ms %s%d.%d dBFS req", hz, ms, db10 < 0 ? "-" : "",
+           abs(db10) / 10, abs(db10) % 10);
   printStats(sh, what, st);
 }
 
@@ -141,7 +143,9 @@ int cmdTone(const struct shell* sh, size_t argc, char** argv) {
   uint32_t rate = 0;
   if (argc < 4 || !parseU32(argv[1], 20, 20000, hz) || !parseU32(argv[2], 1, 60000, ms) ||
       !parseLevel(argv[3], db10) || (argc > 4 && !parseU32(argv[4], 8000, 96000, rate))) {
-    shell_error(sh, "usage: pocket tone <20..20000 Hz> <1..60000 ms> <-90..0 dBFS> [rate Hz]");
+    shell_error(
+        sh,
+        "usage: pocket tone <20..20000 Hz> <1..60000 ms> <-90..0 dBFS, capped at max-amplitude> [rate Hz]");
     return -EINVAL;
   }
   if (rate != 0 && !setRate(sh, rate)) return -EIO;
@@ -445,7 +449,7 @@ int cmdSelftest(const struct shell* sh, size_t argc, char** argv) {
 
   struct buzzer_i2s_stats st;
   buzzer_i2s_get_stats(kSpeaker, &st);
-  shell_print(sh, "selftest: %s at %s dBFS, %u Hz: %d clean, %d failed, %d unreliable",
+  shell_print(sh, "selftest: %s at %s dBFS (requested), %u Hz: %d clean, %d failed, %d unreliable",
               failed > 0 ? "FAIL" : (unreliable > 0 ? "UNRELIABLE" : "PASS"), db(db10 / 10.0f).s,
               st.sample_rate, clean, failed, unreliable);
   return failed > 0 ? -EIO : 0;
