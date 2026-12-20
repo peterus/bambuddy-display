@@ -492,7 +492,8 @@ west build -p -b crowpanel_advance_7/esp32s3/procpu zephyr/app -d build-diag -- 
 | `pocket tone sweep [dBFS] [rate]` | 500 .. 4000 Hz, 300 ms each, in one stream; underruns per tone |
 | `pocket audio rate <hz>` | sample rate of the speaker stream (8 .. 96 kHz) until the next reset |
 | `pocket audio stats [reset]` | streams, blocks, underruns, restarts, errors, the fewest blocks queued ahead of the feeder (3 of 3 = never late), the longest block synthesis |
-| `pocket audio selftest [dBFS] [rate]` | speaker → microphone loopback, see below |
+| `pocket audio selftest [dBFS] [rate] [rx B]` | speaker → microphone loopback, see below; `rx B` = microphone DMA block (256, 512, 1024 bytes) |
+| `pocket audio dump <hz> <dBFS> [ms] [rx B]` | one microphone recording (`hz` 0: background, amplifier off) printed as base64 float32; `python3 tools/audio_dump.py capture.txt` turns a serial capture into WAV files |
 
 `pocket tone 1000 3000 -90` keeps the amplifier on with digital silence for
 3 s: listening to that tells noise of the amplifier path (crackle with no
@@ -515,6 +516,16 @@ CIC, decimation 64) makes 32 kHz PCM of it. It then
    THD is an upper bound, printed with `<`), and clicks: phase jumps,
    dropouts and replayed or skipped blocks, from 3 ms windows demodulated
    at the tone frequency.
+
+Each click is listed with its time in the recording, its place in the
+microphone's DMA block and its size, and each tone with the timing of the
+microphone blocks (`rx ... us beyond their length`): the I2S driver
+restarts the RX DMA from the interrupt after every block, and a restart
+later than the FIFO lasts (~1 ms) loses bits of the recording, which look
+like clicks. Clicks at the block starts, growing in number with a smaller
+`rx B`, come from the recording; clicks independent of it from the
+speaker. Each tone is judged against the louder of the two background
+recordings at its frequency (a printer changes its noise over seconds).
 
 A 3D printer next to the device is loud broadband noise, so nothing is
 measured broadband: where a window's SNR is under 20 dB, clicks are not

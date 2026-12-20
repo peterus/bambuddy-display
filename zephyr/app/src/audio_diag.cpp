@@ -5,7 +5,11 @@
 //   pocket tone sweep [dBFS] [rate]       a series of tones, 500..4000 Hz
 //   pocket audio rate <hz>                sample rate of the speaker stream
 //   pocket audio stats [reset]            stream statistics of the driver
-//   pocket audio selftest [dBFS] [rate]   speaker -> microphone loopback
+//   pocket audio selftest [dBFS] [rate] [rx bytes]
+//                                         speaker -> microphone loopback
+//   pocket audio dump <hz> <dBFS> [ms] [rx bytes]
+//                                         one recording, printed in base64
+//                                         (tools/audio_dump.py makes a WAV)
 //
 // The tones bypass the volume and the alarm patterns: buzzer_i2s_tone_level()
 // on the speaker (alias speaker0). The levels printed are the requested
@@ -33,6 +37,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/multi_heap/shared_multi_heap.h>
 #include <zephyr/shell/shell.h>
+#include <zephyr/sys/base64.h>
 
 #include "core/audio_analysis.h"
 
@@ -45,8 +50,10 @@
 namespace {
 
 using pocket::audio::analyzeTone;
+using pocket::audio::ClickEvent;
 using pocket::audio::dbfs;
 using pocket::audio::PdmDecimator;
+using pocket::audio::toneAmplitude;
 using pocket::audio::ToneReport;
 
 const struct device* const kSpeaker = DEVICE_DT_GET(DT_ALIAS(speaker0));
@@ -219,9 +226,13 @@ constexpr float kPcmRate = static_cast<float>(kPdmClock / kDecimation);
 // GPIO of the microphone clock (audio-diag.overlay: I2S1_I_BCK_GPIO19, the RX bit clock)
 constexpr uint32_t kMicClockPin = 19;
 
-// 4 ms of PDM per block, 16 ms queued: the shell thread empties them at a
-// cooperative priority while recording (kRecordPriority).
+// Up to 4 ms of PDM per block, 16 ms queued: the shell thread empties them
+// at a cooperative priority while recording (kRecordPriority). The I2S
+// driver restarts its DMA from the interrupt after every block, so a
+// smaller block (selftest/dump argument) means more restarts: if the clicks
+// grow with them, they are lost bits of the recording, not of the speaker.
 constexpr size_t kMicBlockBytes = 1024;
+constexpr size_t kMicBlockMinBytes = 256;
 constexpr size_t kMicBlocks = 4;
 constexpr int kRecordPriority = K_PRIO_COOP(CONFIG_NUM_COOP_PRIORITIES - 1);
 K_MEM_SLAB_DEFINE_STATIC(g_micSlab, kMicBlockBytes, kMicBlocks, 4);
@@ -236,10 +247,12 @@ constexpr uint32_t kTestToneMs = 700;
 
 constexpr uint16_t kTestFreqs[] = {1000, 1800, 2400, 2700, 3000};
 
-bool g_micConfigured = false;
+size_t g_micConfigured = 0;               ///< block size the RX is configured for, 0: none
+size_t g_micBlockBytes = kMicBlockBytes;  ///< block size of the next recording
+bool g_micInvert = false;                 ///< clock half of the last self-test
 
 int configureMic() {
-  if (g_micConfigured) return 0;
+  if (g_micConfigured == g_micBlockBytes) return 0;
   if (!device_is_ready(kMic)) return -ENODEV;
   struct i2s_config cfg = {};
   cfg.word_size = 32;
@@ -248,17 +261,25 @@ int configureMic() {
   cfg.options = I2S_OPT_BIT_CLK_CONTROLLER | I2S_OPT_FRAME_CLK_CONTROLLER;
   cfg.frame_clk_freq = kMicFrameRate;
   cfg.mem_slab = &g_micSlab;
-  cfg.block_size = kMicBlockBytes;
+  cfg.block_size = g_micBlockBytes;
   cfg.timeout = 200;
   const int ret = i2s_configure(kMic, I2S_DIR_RX, &cfg);
-  if (ret == 0) g_micConfigured = true;
+  g_micConfigured = ret == 0 ? g_micBlockBytes : 0;
   return ret;
 }
+
+/// PCM samples per RX block.
+size_t blockSamples() { return g_micBlockBytes * 8 / kDecimation; }
 
 /// Statistics of one recording.
 struct Capture {
   float density = 0.5f;  ///< PDM ones density
   int error = 0;
+  uint32_t blocks = 0;  ///< RX blocks read
+  /// Time from the first to the last block read, minus what the blocks in
+  /// between hold: bits the controller lost (late DMA restart) add to it.
+  int32_t excessUs = 0;
+  uint32_t maxIntervalUs = 0;  ///< longest time between two blocks
 };
 
 /// Records `skip` + `n` samples and keeps the last `n` in `out`. A PDM
@@ -282,12 +303,22 @@ Capture record(float* out, size_t n, size_t skip, bool invertClock) {
   const int prio = k_thread_priority_get(self);
   k_thread_priority_set(self, kRecordPriority);
 
+  uint32_t first = 0;
+  uint32_t last = 0;
   c.error = i2s_trigger(kMic, I2S_DIR_RX, I2S_TRIGGER_START);
   while (c.error == 0 && have < n) {
     void* block = nullptr;
     size_t size = 0;
     c.error = i2s_read(kMic, &block, &size);
     if (c.error < 0) break;
+    const uint32_t now = k_cycle_get_32();
+    if (c.blocks == 0) {
+      first = now;
+    } else {
+      c.maxIntervalUs = MAX(c.maxIntervalUs, k_cyc_to_us_floor32(now - last));
+    }
+    last = now;
+    ++c.blocks;
     const size_t got = dec.process(static_cast<const uint32_t*>(block), size / 4, chunk, ARRAY_SIZE(chunk));
     k_mem_slab_free(&g_micSlab, block);
     for (size_t i = 0; i < got && have < n; ++i) {
@@ -303,6 +334,10 @@ Capture record(float* out, size_t n, size_t skip, bool invertClock) {
   }
   k_thread_priority_set(self, prio);
   c.density = dec.onesDensity();
+  if (c.blocks > 1) {
+    const uint64_t heldUs = static_cast<uint64_t>(c.blocks - 1) * g_micBlockBytes * 8 * 1000000 / kPdmClock;
+    c.excessUs = static_cast<int32_t>(k_cyc_to_us_floor32(last - first)) - static_cast<int32_t>(heldUs);
+  }
   return c;
 }
 
@@ -335,11 +370,42 @@ DbText db(float v) {
   return t;
 }
 
+/// RX block size argument: 256, 512 or 1024 bytes.
+bool parseBlockBytes(const char* s) {
+  uint32_t v = 0;
+  if (!parseU32(s, kMicBlockMinBytes, kMicBlockBytes, v) || (v & (v - 1)) != 0) return false;
+  g_micBlockBytes = v;
+  return true;
+}
+
+void printRx(const struct shell* sh, const char* what, const Capture& c) {
+  shell_print(sh, "%s: rx %u blocks of %u B, %d us beyond their length, longest gap %u us (block %u us)",
+              what, c.blocks, g_micBlockBytes, c.excessUs, c.maxIntervalUs,
+              static_cast<unsigned>(static_cast<uint64_t>(g_micBlockBytes) * 8 * 1000000 / kPdmClock));
+}
+
+/// Each click: time in the recording and where it falls in the RX block
+/// (samples since the block began, of blockSamples()), and its size.
+void printClicks(const struct shell* sh, uint32_t hz, const ToneReport& r) {
+  for (int k = 0; k < r.clickEventsStored; ++k) {
+    const ClickEvent& e = r.clickEvents[k];
+    const size_t stream = kSkipSamples + e.sample;
+    shell_print(sh,
+                "selftest: %u Hz: click at %u.%u ms (rx block +%u/%u), %u windows, amp %s dB, phase %u mrad",
+                hz, e.sample * 10 / static_cast<uint32_t>(kPcmRate / 100) / 10,
+                e.sample * 10 / static_cast<uint32_t>(kPcmRate / 100) % 10,
+                static_cast<unsigned>(stream % blockSamples()), static_cast<unsigned>(blockSamples()),
+                e.windows, db(e.ampDb).s, static_cast<unsigned>(lroundf(e.phaseRad * 1000.0f)));
+  }
+}
+
 int cmdSelftest(const struct shell* sh, size_t argc, char** argv) {
   int16_t db10 = static_cast<int16_t>(kDefaultLevelDb * 10);
   uint32_t rate = 0;
-  if ((argc > 1 && !parseLevel(argv[1], db10)) || (argc > 2 && !parseU32(argv[2], 8000, 96000, rate))) {
-    shell_error(sh, "usage: pocket audio selftest [-90..0 dBFS] [rate Hz]");
+  g_micBlockBytes = kMicBlockBytes;
+  if ((argc > 1 && !parseLevel(argv[1], db10)) || (argc > 2 && !parseU32(argv[2], 8000, 96000, rate)) ||
+      (argc > 3 && !parseBlockBytes(argv[3]))) {
+    shell_error(sh, "usage: pocket audio selftest [-90..0 dBFS] [rate Hz] [rx block 256|512|1024 B]");
     return -EINVAL;
   }
   if (rate != 0 && !setRate(sh, rate)) return -EIO;
@@ -384,6 +450,7 @@ int cmdSelftest(const struct shell* sh, size_t argc, char** argv) {
       invert = inv;
     }
   }
+  g_micInvert = invert;
   if (bestSnr < 20.0f) {
     shell_error(sh, "selftest: no test tone in the microphone recording (DIP switch S1/S0 at 00?)");
     shared_multi_heap_free(mem);
@@ -405,12 +472,12 @@ int cmdSelftest(const struct shell* sh, size_t argc, char** argv) {
 
   // 3. The test tones, in one stream; the statistics per tone.
   uint32_t underruns[ARRAY_SIZE(kTestFreqs)] = {};
-  int errors[ARRAY_SIZE(kTestFreqs)] = {};
+  Capture caps[ARRAY_SIZE(kTestFreqs)];
   for (size_t i = 0; i < ARRAY_SIZE(kTestFreqs); ++i) {
     struct buzzer_i2s_stats before;
     struct buzzer_i2s_stats after;
     buzzer_i2s_get_stats(kSpeaker, &before);
-    errors[i] = recordTone(tones + i * kTakeSamples, kTestFreqs[i], db10, invert).error;
+    caps[i] = recordTone(tones + i * kTakeSamples, kTestFreqs[i], db10, invert);
     buzzer_i2s_get_stats(kSpeaker, &after);
     underruns[i] = after.underruns - before.underruns;
   }
@@ -421,13 +488,20 @@ int cmdSelftest(const struct shell* sh, size_t argc, char** argv) {
   int unreliable = 0;
   int failed = 0;
   for (size_t i = 0; i < ARRAY_SIZE(kTestFreqs); ++i) {
-    if (errors[i] < 0) {
-      shell_error(sh, "selftest: %u Hz: recording failed (%d)", kTestFreqs[i], errors[i]);
+    if (caps[i].error < 0) {
+      shell_error(sh, "selftest: %u Hz: recording failed (%d)", kTestFreqs[i], caps[i].error);
       ++failed;
       continue;
     }
-    const ToneReport r = analyzeTone(tones + i * kTakeSamples, kTakeSamples, silence, kTakeSamples, kPcmRate,
-                                     static_cast<float>(kTestFreqs[i]));
+    // The background varies (a printer changes speed): judge against the
+    // louder of the two silent recordings at this frequency, so its noise is
+    // not underestimated and the click thresholds not drawn too tight.
+    const float f = static_cast<float>(kTestFreqs[i]);
+    const float* ref =
+        toneAmplitude(ampOff, kTakeSamples, kPcmRate, f) > toneAmplitude(silence, kTakeSamples, kPcmRate, f)
+            ? ampOff
+            : silence;
+    const ToneReport r = analyzeTone(tones + i * kTakeSamples, kTakeSamples, ref, kTakeSamples, kPcmRate, f);
     const char* verdict;
     if (r.clicks > 0 || underruns[i] > 0) {
       verdict = "CLICKS";
@@ -444,6 +518,10 @@ int cmdSelftest(const struct shell* sh, size_t argc, char** argv) {
                 "%s dB each), underruns %u: %s",
                 kTestFreqs[i], db(r.levelDbfs).s, db(r.snrDb).s, r.thdIsUpperBound ? "<" : "", db(r.thdDb).s,
                 r.clicks, r.windowsChecked, r.windowsTotal, db(r.windowSnrDb).s, underruns[i], verdict);
+    printClicks(sh, kTestFreqs[i], r);
+    char what[32];
+    snprintk(what, sizeof what, "selftest: %u Hz", kTestFreqs[i]);
+    printRx(sh, what, caps[i]);
   }
   shared_multi_heap_free(mem);
 
@@ -455,12 +533,77 @@ int cmdSelftest(const struct shell* sh, size_t argc, char** argv) {
   return failed > 0 ? -EIO : 0;
 }
 
+/*
+ * One recording, printed for analysis on a PC (tools/audio_dump.py):
+ *
+ *   dump-begin hz=<hz> level=<dB10> pcm-rate=32000 samples=<n> skip=<n>
+ *              rx-block=<bytes> clock=<normal|inverted> format=f32le base64
+ *   <base64 lines>
+ *   dump-end
+ *
+ * <hz> 0 records the background with the amplifier off. The clock half is
+ * the one the last self-test chose (normal before any).
+ */
+int cmdDump(const struct shell* sh, size_t argc, char** argv) {
+  uint32_t hz = 0;
+  int16_t db10 = 0;
+  uint32_t ms = 400;
+  g_micBlockBytes = kMicBlockBytes;
+  if (argc < 3 || !parseU32(argv[1], 0, 20000, hz) || !parseLevel(argv[2], db10) ||
+      (argc > 3 && !parseU32(argv[3], 10, 1000, ms)) || (argc > 4 && !parseBlockBytes(argv[4]))) {
+    shell_error(sh, "usage: pocket audio dump <0|20..20000 Hz> <-90..0 dBFS> [10..1000 ms] [rx block B]");
+    return -EINVAL;
+  }
+  if (!waitIdle(3000)) {
+    shell_error(sh, "speaker busy");
+    return -EBUSY;
+  }
+  const size_t n = ms * static_cast<size_t>(kPcmRate) / 1000;
+  auto* buf =
+      static_cast<float*>(shared_multi_heap_aligned_alloc(SMH_REG_ATTR_EXTERNAL, 64, n * sizeof(float)));
+  if (buf == nullptr) {
+    shell_error(sh, "dump: no PSRAM for the recording");
+    return -ENOMEM;
+  }
+  if (hz != 0) buzzer_i2s_tone_level(kSpeaker, hz, ms + 300, db10);
+  const Capture c = record(buf, n, kSkipSamples, g_micInvert);
+  if (c.error < 0) {
+    shell_error(sh, "dump: recording failed (%d)", c.error);
+    shared_multi_heap_free(buf);
+    return -EIO;
+  }
+  printRx(sh, "dump", c);
+  shell_print(
+      sh, "dump-begin hz=%u level=%d pcm-rate=%u samples=%u skip=%u rx-block=%u clock=%s format=f32le", hz,
+      db10, static_cast<unsigned>(kPcmRate), static_cast<unsigned>(n), static_cast<unsigned>(kSkipSamples),
+      static_cast<unsigned>(g_micBlockBytes), g_micInvert ? "inverted" : "normal");
+  // 57 bytes per line: 76 base64 characters
+  const auto* bytes = reinterpret_cast<const uint8_t*>(buf);
+  const size_t len = n * sizeof(float);
+  for (size_t off = 0; off < len; off += 57) {
+    char line[80];
+    size_t olen = 0;
+    if (base64_encode(reinterpret_cast<uint8_t*>(line), sizeof line, &olen, bytes + off,
+                      MIN(57u, len - off)) != 0) {
+      break;
+    }
+    line[olen] = '\0';
+    shell_print(sh, "%s", line);
+  }
+  shell_print(sh, "dump-end");
+  shared_multi_heap_free(buf);
+  waitIdle(3000);
+  return 0;
+}
+
 #else
 
 int cmdSelftest(const struct shell* sh, size_t, char**) {
   shell_error(sh, "no microphone (alias mic0): build with audio-diag.overlay");
   return -ENODEV;
 }
+
+int cmdDump(const struct shell* sh, size_t, char**) { return cmdSelftest(sh, 0, nullptr); }
 
 #endif  // POCKET_MIC
 
@@ -471,7 +614,8 @@ SHELL_STATIC_SUBCMD_SET_CREATE(subTone,
 SHELL_STATIC_SUBCMD_SET_CREATE(
     subAudio, SHELL_CMD_ARG(rate, NULL, "<hz>: speaker sample rate", cmdRate, 2, 0),
     SHELL_CMD_ARG(stats, NULL, "[reset]: speaker stream statistics", cmdStats, 1, 1),
-    SHELL_CMD_ARG(selftest, NULL, "[dBFS] [rate]: speaker -> microphone loopback", cmdSelftest, 1, 2),
+    SHELL_CMD_ARG(selftest, NULL, "[dBFS] [rate] [rx B]: speaker -> microphone loopback", cmdSelftest, 1, 3),
+    SHELL_CMD_ARG(dump, NULL, "<hz> <dBFS> [ms] [rx B]: one recording in base64", cmdDump, 3, 2),
     SHELL_SUBCMD_SET_END);
 
 SHELL_STATIC_SUBCMD_SET_CREATE(

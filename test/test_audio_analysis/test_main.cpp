@@ -388,6 +388,10 @@ void checkGlitch(Glitch g) {
       snprintf(msg, sizeof msg, "at %u, %.0f dB", static_cast<unsigned>(at), snr);
       TEST_ASSERT_TRUE_MESSAGE(r.reliable, msg);
       TEST_ASSERT_EQUAL_INT_MESSAGE(1, r.clicks, msg);
+      // The event is reported where the glitch is (within a window or so)
+      TEST_ASSERT_EQUAL_INT_MESSAGE(1, r.clickEventsStored, msg);
+      TEST_ASSERT_INT_WITHIN_MESSAGE(300, static_cast<int>(at), static_cast<int>(r.clickEvents[0].sample), msg);
+      TEST_ASSERT_TRUE_MESSAGE(r.clickEvents[0].windows >= 1, msg);
     }
   }
 }
@@ -407,6 +411,12 @@ void test_click_two_events_counted_separately() {
   const ToneReport r = analyze(t);
   TEST_ASSERT_TRUE(r.reliable);
   TEST_ASSERT_EQUAL_INT(2, r.clicks);
+  TEST_ASSERT_EQUAL_INT(2, r.clickEventsStored);
+  TEST_ASSERT_INT_WITHIN(300, 4000, static_cast<int>(r.clickEvents[0].sample));
+  TEST_ASSERT_INT_WITHIN(300, 11000, static_cast<int>(r.clickEvents[1].sample));
+  // Dropouts: amplitude dips
+  TEST_ASSERT_TRUE(r.clickEvents[0].ampDb < -3.0f);
+  TEST_ASSERT_TRUE(r.clickEvents[1].ampDb < -3.0f);
 }
 
 void test_detuned_tone_no_click_but_glitch_found() {

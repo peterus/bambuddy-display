@@ -125,6 +125,17 @@ constexpr int kMaxHarmonic = 5;
 constexpr size_t kMaxClickWindows = 512;
 /// Longest click window in samples (3 ms is 96 at 32 kHz, 144 at 48 kHz).
 constexpr size_t kMaxClickWindowLen = 256;
+/// Click events ToneReport keeps the details of.
+constexpr int kMaxClickEvents = 8;
+
+/// One click: where it is and how large, for telling a defect of the
+/// signal from one of the recording (block boundaries, see audio_diag.cpp).
+struct ClickEvent {
+  uint32_t sample = 0;     ///< index in the tone buffer of the first flagged window's centre
+  uint32_t windows = 0;    ///< flagged windows merged into this event
+  float ampDb = 0.0f;      ///< largest amplitude deviation from the median, dB
+  float phaseRad = 0.0f;   ///< largest phase step beyond the expected one, rad
+};
 
 struct ToneReport {
   float levelDbfs = -140.0f;  ///< fundamental
@@ -152,6 +163,9 @@ struct ToneReport {
   int windowsChecked = 0;
   int windowsTotal = 0;      ///< click windows the tone has (10 ms edges excluded)
   float windowSnrDb = 0.0f;  ///< median short-window SNR
+  /// The first kMaxClickEvents click events (clicks may count more).
+  ClickEvent clickEvents[kMaxClickEvents];
+  int clickEventsStored = 0;
 
   bool levelReliable = false;  ///< snrDb >= minSnrDb: level and THD are trustworthy
   /// levelReliable and the click check covered the tone (clicks >= 0).

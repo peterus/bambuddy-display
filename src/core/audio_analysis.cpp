@@ -120,9 +120,13 @@ struct ClickResult {
   int checked = 0;
   int total = 0;
   float windowSnrDb = 0.0f;
+  ClickEvent events[kMaxClickEvents];
+  int eventsStored = 0;
 };
 
-ClickResult detectClicks(Span tone, Span silence, float fs, float freqHz, const AnalysisLimits& lim) {
+/// `offset`: index of tone.x in the caller's buffer, for ClickEvent::sample.
+ClickResult detectClicks(Span tone, Span silence, float fs, float freqHz, const AnalysisLimits& lim,
+                         size_t offset) {
   ClickResult r;
   // At least 1.5 periods, so the negative-frequency image of the tone lies
   // >= 3 bins away in the Hann sidelobes (< -31 dB of ripple).
@@ -186,13 +190,31 @@ ClickResult detectClicks(Span tone, Span silence, float fs, float freqHz, const 
   r.clicks = 0;
   for (size_t i = 0; i < windows; ++i) {
     bool flagged = gAmp[i] > ampHi || gAmp[i] < ampLo;
-    for (int l = 0; l < 2 && !flagged; ++l) {
+    float phaseDev = 0.0f;
+    for (int l = 0; l < 2; ++l) {
       const size_t lag = kLags[l];
       if (i < lag || gAmp[i] < phaseGate || gAmp[i - lag] < phaseGate) continue;
-      flagged = fabsf(wrapPi(phaseStep(i, lag, expected[l]) - drift[l])) > phaseLimit;
+      const float dev = fabsf(wrapPi(phaseStep(i, lag, expected[l]) - drift[l]));
+      phaseDev = std::max(phaseDev, dev);
+      flagged = flagged || dev > phaseLimit;
     }
     if (!flagged) continue;
-    if (r.clicks == 0 || i - lastFlagged > mergeWindows) ++r.clicks;
+    const float ampDb = dbfs(gAmp[i]) - dbfs(med);
+    if (r.clicks == 0 || i - lastFlagged > mergeWindows) {
+      ++r.clicks;
+      if (r.eventsStored < kMaxClickEvents) {
+        ClickEvent& e = r.events[r.eventsStored++];
+        e.sample = static_cast<uint32_t>(offset + i * hop + len / 2);
+        e.windows = 0;
+      }
+    }
+    // Details of the event in progress (if it was stored)
+    if (r.eventsStored > 0 && r.clicks == r.eventsStored) {
+      ClickEvent& e = r.events[r.eventsStored - 1];
+      ++e.windows;
+      if (fabsf(ampDb) > fabsf(e.ampDb)) e.ampDb = ampDb;
+      e.phaseRad = std::max(e.phaseRad, phaseDev);
+    }
     lastFlagged = i;
   }
   r.checked = static_cast<int>(windows);
@@ -356,13 +378,17 @@ ToneReport analyzeTone(const float* tone, size_t n, const float* silence, size_t
     r.thdPercent = 100.0f * thd;
   }
 
-  const ClickResult c = detectClicks(t, s, fs, freqHz, limits);
+  const ClickResult c = detectClicks(t, s, fs, freqHz, limits, static_cast<size_t>(t.x - tone));
   r.windowsChecked = c.checked;
   r.windowsTotal = c.total;
   r.windowSnrDb = c.windowSnrDb;
   r.reliable = r.levelReliable && c.clicks >= 0 && c.checked > 0 &&
                static_cast<float>(c.checked) >= limits.minCoverage * static_cast<float>(c.total);
   r.clicks = r.reliable ? c.clicks : -1;
+  if (r.reliable) {
+    r.clickEventsStored = c.eventsStored;
+    for (int i = 0; i < c.eventsStored; ++i) r.clickEvents[i] = c.events[i];
+  }
   return r;
 }
 
