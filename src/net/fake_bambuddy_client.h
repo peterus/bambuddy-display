@@ -72,6 +72,11 @@ class FakeBambuddyClient : public IBambuddyClient {
   int64_t lastHistoryFrom = 0;
   int64_t lastHistoryTo = 0;
   int32_t lastSnapshotPrinterId = -1;
+  /// setServer() / setTimeZoneName(): the last values (copied) and calls.
+  char serverUrl[128] = {};
+  char apiKey[129] = {};
+  char timeZone[48] = {};
+  unsigned setServerCalls = 0;
   char lastSnapshotToken[64] = {};
   int32_t requestedStatusIds[kMaxRequestLog] = {};
   uint8_t requestedStatusCount = 0;  ///< entries used in requestedStatusIds
@@ -118,6 +123,13 @@ class FakeBambuddyClient : public IBambuddyClient {
   }
 
   // --- IBambuddyClient -------------------------------------------------------
+
+  void setServer(const char* baseUrl, const char* key) override {
+    copyString(serverUrl, baseUrl);
+    copyString(apiKey, key);
+    ++setServerCalls;
+  }
+  void setTimeZoneName(const char* name) override { copyString(timeZone, name); }
 
   FetchResult fetchPrinters(PrinterList& out) override {
     ++printersCalls;

@@ -41,19 +41,19 @@ ui::ConnError wifiError(WifiResult r) {
   return ui::ConnError::None;
 }
 
-void toConnection(const ConnectionView& cv, const UiContext& ctx, ui::ConnectionInfo& out) {
+void toConnection(const ConnectionView& cv, const char* server, ui::ConnectionInfo& out) {
   out.step(ui::ConnStep::Wifi) = toStep(cv.wifi);
   out.step(ui::ConnStep::Server) = toStep(cv.server);
   out.step(ui::ConnStep::ApiKey) = toStep(cv.apiKey);
   out.step(ui::ConnStep::Data) = toStep(cv.data);
-  copyString(out.server, ctx.server != nullptr ? ctx.server : "");
+  copyString(out.server, server != nullptr ? server : "");
   // The first failed step explains the failure.
   if (cv.wifi == StepState::Failed) {
     out.error = wifiError(cv.wifiResult);
   } else if (cv.server == StepState::Failed) {
     out.error = ui::ConnError::ServerUnreachable;
   } else if (cv.apiKey == StepState::Failed) {
-    // 401, 403 or a key that was never sent (invalid in secrets.h): the
+    // 401, 403 or a key that was never sent (invalid in the config): the
     // status is not known here, so none is shown.
     out.error = ui::ConnError::KeyRejected;
   } else if (cv.data == StepState::Failed) {
@@ -116,7 +116,7 @@ bool connectionFailed(const ConnectionView& c) {
 void toUiData(const ViewModel& m, const UiContext& ctx, ui::UiData& out) {
   out = ui::UiData{};
   out.now = m.nowEpoch;
-  out.tz = ctx.tz;
+  out.tz = m.tz != nullptr ? *m.tz : ctx.tz;
   out.pollIntervalSec = ctx.pollIntervalSec;
 
   out.wifi.connected = m.connection.wifi == StepState::Ok;
@@ -155,7 +155,7 @@ void toUiData(const ViewModel& m, const UiContext& ctx, ui::UiData& out) {
   info.sleepDrainMilliMahPerHour = m.device.sleepDrainMilliMahPerHour;
   toOta(m, out.ota);
 
-  toConnection(m.connection, ctx, out.connection);
+  toConnection(m.connection, m.server != nullptr ? m.server : ctx.server, out.connection);
 
   const DeviceCounters& c = m.device.counters;
   out.stats.wakes = c.wakes;

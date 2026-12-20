@@ -50,6 +50,7 @@
 #include "core/alerts.h"
 #include "core/model.h"
 #include "core/scheduler.h"
+#include "core/time_util.h"
 #include "net/bambuddy_client.h"
 #include "net/ota_updater.h"
 #include "core/settings.h"
@@ -156,6 +157,11 @@ struct ViewModel {
   /// Firmware update flow (settings menu "Firmware-Update").
   OtaStatus ota;
   bool otaConfigured = false;  ///< an update URL (and key / opt-in) is built in
+  /// Server label of the device config ("host:port", no secrets); null =
+  /// UiContext::server.
+  const char* server = nullptr;
+  /// Time zone of the device config; null = UiContext::tz.
+  const TimeZone* tz = nullptr;
 };
 
 /// What the view asks the app to do after an input.

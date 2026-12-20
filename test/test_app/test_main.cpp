@@ -2586,6 +2586,249 @@ void test_power_log_watchdog_skip_still_logged() {
   TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(PollOutcome::Unreachable), recs[3].outcome);
 }
 
+// --- Device config (app/config_service.h) ------------------------------------------
+
+namespace {
+
+/// A Rig with the device's settings flash (8 sectors: settings, learned
+/// values, device config) and a ConfigService on it, as main.cpp wires it.
+struct ConfigRig : Rig {
+  uint8_t flashBlock[8 * 4096];
+  MemoryNorFlash nor{flashBlock, sizeof flashBlock, 4096};
+  ConfigService service{&nor};
+  ConfigRig() {
+    extras.flash = &nor;
+    extras.config = &service;
+  }
+  App& bootWith(WakeCause cause, const DeviceConfig* seed = nullptr) {
+    service.begin(seed);
+    return boot(cause);
+  }
+};
+
+DeviceConfig homeConfig() {
+  DeviceConfig c = defaultDeviceConfig();
+  copyString(c.wifiSsid, "home");
+  copyString(c.wifiPassword, "secret-pass");
+  copyString(c.serverUrl, "http://192.0.2.5:8000");
+  copyString(c.apiKey, "bb_abcdefghijkl1234");
+  return c;
+}
+
+}  // namespace
+
+void test_config_is_handed_to_the_network_objects_at_boot() {
+  ConfigRig r;
+  const DeviceConfig seed = homeConfig();
+  App& app = r.bootWith(WakeCause::PowerOn, &seed);
+  TEST_ASSERT_TRUE(app.configured());
+  TEST_ASSERT_EQUAL_STRING("home", r.wifi.ssidSet.c_str());
+  TEST_ASSERT_EQUAL_STRING("secret-pass", r.wifi.passwordSet.c_str());
+  TEST_ASSERT_EQUAL_STRING("home", app.model().connection.ssid);
+  TEST_ASSERT_EQUAL_STRING("http://192.0.2.5:8000", r.client.serverUrl);
+  TEST_ASSERT_EQUAL_STRING("bb_abcdefghijkl1234", r.client.apiKey);
+  TEST_ASSERT_EQUAL_STRING(config::kTimeZoneName, r.client.timeZone);
+  TEST_ASSERT_EQUAL_STRING(config::kNtpServer, r.ntp.server.c_str());
+  TEST_ASSERT_EQUAL_UINT32(configSourceId(seed), app.config().sourceId);
+  TEST_ASSERT_EQUAL_UINT32(configSourceId(seed), app.state().sourceId);
+  TEST_ASSERT_EQUAL_STRING("192.0.2.5:8000", app.model().server);
+  TEST_ASSERT_EQUAL_PTR(&app.config().timeZone, app.model().tz);
+  TEST_ASSERT_EQUAL(1u, r.wifi.connects);
+  TEST_ASSERT_TRUE(app.model().hasData);
+  ui::UiData ui;
+  toUiData(app.model(), UiContext{}, ui);
+  TEST_ASSERT_EQUAL_STRING("192.0.2.5:8000", ui.connection.server);
+}
+
+void test_unconfigured_device_neither_joins_nor_alerts() {
+  ConfigRig r;
+  App& app = r.bootWith(WakeCause::PowerOn);
+  TEST_ASSERT_FALSE(app.configured());
+  TEST_ASSERT_EQUAL(AppMode::Interactive, app.mode());
+  TEST_ASSERT_EQUAL(0u, r.wifi.connects);
+  TEST_ASSERT_EQUAL(StepState::Failed, app.model().connection.wifi);
+  TEST_ASSERT_EQUAL(WifiResult::NotConfigured, app.model().connection.wifiResult);
+  TEST_ASSERT_EQUAL(StepState::Skipped, app.model().connection.server);
+  ui::UiData ui;
+  toUiData(app.model(), UiContext{}, ui);
+  TEST_ASSERT_EQUAL(ui::ConnError::NotConfigured, ui.connection.error);
+  TEST_ASSERT_EQUAL_STRING("", ui.connection.server);
+  // Refreshes while awake cost nothing (no join) and raise nothing.
+  r.run(25000);
+  TEST_ASSERT_EQUAL(0u, r.wifi.connects);
+  TEST_ASSERT_EQUAL(0u, r.ntp.syncs);
+  TEST_ASSERT_EQUAL(0u, r.client.printersCalls);
+  // Background wakes sleep the normal interval: no hot loop, no alert.
+  for (int i = 0; i < 5; ++i) r.bootWith(WakeCause::Timer);
+  TEST_ASSERT_EQUAL(AppMode::Sleeping, r.app->mode());
+  TEST_ASSERT_EQUAL_UINT32(config::kPollIntervalSec, r.power.sleeps.back());
+  TEST_ASSERT_EQUAL(0u, r.wifi.connects);
+  TEST_ASSERT_EQUAL(0u, r.app->state().log.size());
+  TEST_ASSERT_TRUE(r.buzzer.played.empty());
+  TEST_ASSERT_EQUAL_UINT32(0, r.app->state().counters.pollFailures);
+  TEST_ASSERT_EQUAL_UINT32(0, r.app->state().counters.wifiFailures);
+}
+
+void test_config_from_another_thread_applies_without_reboot() {
+  ConfigRig r;
+  App& app = r.bootWith(WakeCause::PowerOn);
+  TEST_ASSERT_FALSE(app.configured());
+  r.view.calls.clear();
+  // The shell sets the values one by one; the app picks them up in loop().
+  TEST_ASSERT_EQUAL(ConfigError::Ok, r.service.set("wifi.ssid", "home"));
+  TEST_ASSERT_EQUAL(ConfigError::Ok, r.service.set("wifi.password", "secret-pass"));
+  TEST_ASSERT_EQUAL(ConfigError::Ok, r.service.set("bambuddy.url", "http://192.0.2.5:8000"));
+  TEST_ASSERT_EQUAL(ConfigError::Ok, r.service.set("bambuddy.api_key", "bb_abcdefghijkl1234"));
+  const uint32_t seq = r.service.changeSeq();
+  r.clock.advanceMs(10);
+  app.loop();
+  TEST_ASSERT_TRUE(app.configured());
+  TEST_ASSERT_EQUAL_STRING("home", r.wifi.ssidSet.c_str());
+  TEST_ASSERT_EQUAL_STRING("bb_abcdefghijkl1234", r.client.apiKey);
+  // Refreshed at once, showing the steps on the lit display.
+  TEST_ASSERT_EQUAL(1u, r.wifi.connects);
+  TEST_ASSERT_TRUE(r.view.count("conn") >= 2);
+  TEST_ASSERT_EQUAL_STRING("data", r.view.calls.back().c_str());
+  TEST_ASSERT_TRUE(app.model().hasData);
+  TEST_ASSERT_EQUAL_UINT32(configSourceId(r.service.current()), app.state().sourceId);
+  bool ok = false;
+  TEST_ASSERT_TRUE(r.service.savedChange(seq, ok));
+  TEST_ASSERT_TRUE(ok);
+  // In flash: a reboot (power loss) comes up configured.
+  memset(r.block, 0, sizeof r.block);
+  r.wifi.connected = false;
+  App& again = r.bootWith(WakeCause::PowerOn);
+  TEST_ASSERT_TRUE(again.configured());
+  TEST_ASSERT_EQUAL_STRING("home", r.wifi.ssidSet.c_str());
+}
+
+void test_changed_network_drops_the_link_and_rejoins() {
+  ConfigRig r;
+  const DeviceConfig seed = homeConfig();
+  App& app = r.bootWith(WakeCause::PowerOn, &seed);
+  TEST_ASSERT_TRUE(r.wifi.connected);
+  TEST_ASSERT_EQUAL_UINT8(6, app.state().wifi.ap.channel);
+  const unsigned disconnects = r.wifi.disconnects;
+  const unsigned setServers = r.client.setServerCalls;
+  r.service.set("wifi.ssid", "other");
+  r.clock.advanceMs(10);
+  app.loop();
+  TEST_ASSERT_EQUAL(disconnects + 1, r.wifi.disconnects);
+  TEST_ASSERT_EQUAL_STRING("other", r.wifi.ssidSet.c_str());
+  TEST_ASSERT_EQUAL(2u, r.wifi.connects);
+  TEST_ASSERT_EQUAL_UINT8(0, r.wifi.hints.back().channel);  // the old channel is not tried
+  TEST_ASSERT_EQUAL(setServers, r.client.setServerCalls);   // the server did not change
+  TEST_ASSERT_TRUE(app.model().hasData);  // same server: data kept
+}
+
+void test_changed_server_drops_the_old_servers_data() {
+  ConfigRig r;
+  const DeviceConfig seed = homeConfig();
+  r.client.setStatus(makeStatus(1, PrintState::Failed));
+  App& app = r.bootWith(WakeCause::Timer, &seed);
+  TEST_ASSERT_EQUAL(AppMode::Alerting, app.mode());
+  TEST_ASSERT_EQUAL(1u, app.state().log.unacknowledgedCount());
+  const uint32_t oldSource = app.state().sourceId;
+  // A new key for the same server keeps everything.
+  r.service.set("bambuddy.api_key", "bb_other_key_000");
+  r.clock.advanceMs(10);
+  app.loop();
+  TEST_ASSERT_EQUAL_STRING("bb_other_key_000", r.client.apiKey);
+  TEST_ASSERT_EQUAL_UINT32(oldSource, app.state().sourceId);
+  TEST_ASSERT_EQUAL(1u, app.state().log.unacknowledgedCount());
+  // Another server: its data and alerts are not this one's.
+  r.client.setStatus(makeStatus(1, PrintState::Idle));
+  const size_t beeps = r.buzzer.played.size();
+  r.service.set("bambuddy.url", "http://192.0.2.6:8000");
+  r.clock.advanceMs(10);
+  app.loop();
+  TEST_ASSERT_NOT_EQUAL(oldSource, app.state().sourceId);
+  TEST_ASSERT_EQUAL_UINT32(configSourceId(r.service.current()), app.state().sourceId);
+  TEST_ASSERT_EQUAL(0u, app.state().log.size());
+  TEST_ASSERT_EQUAL(AppMode::Interactive, app.mode());
+  TEST_ASSERT_TRUE(app.model().hasData);  // the new server's first poll
+  TEST_ASSERT_EQUAL(PrintState::Idle, app.state().lastGoodPoll.printers[0].state);
+  TEST_ASSERT_EQUAL_STRING("192.0.2.6:8000", app.model().server);
+  r.run(config::kAlertBeepRepeatSec * 1000 + 500);
+  TEST_ASSERT_EQUAL(beeps, r.buzzer.played.size());  // no more beeping
+}
+
+void test_time_zone_and_ntp_changes_apply() {
+  ConfigRig r;
+  const DeviceConfig seed = homeConfig();
+  App& app = r.bootWith(WakeCause::PowerOn, &seed);
+  const unsigned syncs = r.ntp.syncs;
+  const unsigned history = r.client.historyCalls;
+  r.service.set("time.zone", "America/New_York");
+  r.service.set("time.utc_offset", "-300");
+  r.service.set("time.eu_dst", "off");
+  r.service.set("time.ntp_server", "192.0.2.1");
+  r.clock.advanceMs(10);
+  app.loop();
+  TEST_ASSERT_EQUAL_INT16(-300, app.config().timeZone.utcOffsetMin);
+  TEST_ASSERT_FALSE(app.config().timeZone.euDst);
+  TEST_ASSERT_EQUAL_STRING("America/New_York", r.client.timeZone);
+  TEST_ASSERT_EQUAL_STRING("192.0.2.1", r.ntp.server.c_str());
+  TEST_ASSERT_EQUAL(syncs + 1, r.ntp.syncs);  // asked the new server
+  TEST_ASSERT_EQUAL(history + 1, r.client.historyCalls);  // the day changed with the zone
+  ui::UiData ui;
+  toUiData(app.model(), UiContext{}, ui);
+  TEST_ASSERT_EQUAL_INT16(-300, ui.tz.utcOffsetMin);
+}
+
+void test_unchanged_config_does_not_refresh() {
+  ConfigRig r;
+  const DeviceConfig seed = homeConfig();
+  App& app = r.bootWith(WakeCause::PowerOn, &seed);
+  const unsigned polls = r.client.printersCalls;
+  r.service.set("wifi.ssid", "x");
+  r.service.set("wifi.ssid", "home");  // back to what is applied
+  r.clock.advanceMs(10);
+  app.loop();
+  TEST_ASSERT_EQUAL(polls, r.client.printersCalls);
+  TEST_ASSERT_EQUAL(1u, r.wifi.connects);
+}
+
+void test_reset_config_goes_offline_quietly() {
+  ConfigRig r;
+  const DeviceConfig seed = homeConfig();
+  App& app = r.bootWith(WakeCause::PowerOn, &seed);
+  r.service.reset();
+  r.clock.advanceMs(10);
+  app.loop();
+  TEST_ASSERT_FALSE(app.configured());
+  TEST_ASSERT_FALSE(r.wifi.connected);
+  TEST_ASSERT_EQUAL(WifiResult::NotConfigured, app.model().connection.wifiResult);
+  TEST_ASSERT_EQUAL(1u, r.wifi.connects);
+}
+
+void test_wifi_scan_runs_on_the_app_thread() {
+  ConfigRig r;
+  App& app = r.bootWith(WakeCause::PowerOn);
+  WifiScanEntry a;
+  copyString(a.ssid, "b-net");
+  a.rssi = -70;
+  WifiScanEntry b = a;
+  copyString(b.ssid, "a-net");
+  b.rssi = -40;
+  r.wifi.scanAps = {a, b, a};
+  app.loop();
+  TEST_ASSERT_EQUAL(0u, r.wifi.scans);  // nobody asked
+  r.service.requestScan();
+  app.loop();
+  TEST_ASSERT_EQUAL(1u, r.wifi.scans);
+  TEST_ASSERT_EQUAL_UINT32(1, r.service.scanSeq());
+  WifiScanList l;
+  TEST_ASSERT_TRUE(r.service.scanResult(l));
+  TEST_ASSERT_EQUAL_UINT8(2, l.count);
+  TEST_ASSERT_EQUAL_STRING("a-net", l.items[0].ssid);
+  r.wifi.scanOk = false;
+  r.service.requestScan();
+  app.loop();
+  TEST_ASSERT_FALSE(r.service.scanResult(l));
+  TEST_ASSERT_EQUAL_UINT32(2, r.service.scanSeq());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_power_on_shows_connection_then_data);
@@ -2726,5 +2969,14 @@ int main() {
   RUN_TEST(test_power_log_sleep_drain_on_info);
   RUN_TEST(test_power_log_failure_does_not_stop_the_wake);
   RUN_TEST(test_power_log_watchdog_skip_still_logged);
+  RUN_TEST(test_config_is_handed_to_the_network_objects_at_boot);
+  RUN_TEST(test_unconfigured_device_neither_joins_nor_alerts);
+  RUN_TEST(test_config_from_another_thread_applies_without_reboot);
+  RUN_TEST(test_changed_network_drops_the_link_and_rejoins);
+  RUN_TEST(test_changed_server_drops_the_old_servers_data);
+  RUN_TEST(test_time_zone_and_ntp_changes_apply);
+  RUN_TEST(test_unchanged_config_does_not_refresh);
+  RUN_TEST(test_reset_config_goes_offline_quietly);
+  RUN_TEST(test_wifi_scan_runs_on_the_app_thread);
   return UNITY_END();
 }

@@ -80,6 +80,18 @@
 // sensor (AppExtras::light) is read every kLightSampleMs and the filtered
 // level handed to IView::setBrightness(); otherwise the manual level.
 //
+// Device config (app/config_service.h, AppExtras::config): Wi-Fi, server,
+// API key, NTP server and time zone. begin() hands it to the network
+// objects (IWifi::setCredentials(), IBambuddyClient::setServer(), ...) and
+// derives AppConfig::sourceId and the time zone from it. A change made
+// from another thread (the serial shell) is picked up by loop(): saved to
+// flash, applied without a reboot (a changed network drops the connection
+// and rejoins, a changed server URL drops the data of the old one) and
+// followed by an immediate refresh. Wi-Fi scans the shell asks for run
+// here too. Without Wi-Fi, server URL or API key the device is "not
+// configured": no join is attempted (WifiResult::NotConfigured on the
+// connection screen), no server alert is raised, wakes stay cheap.
+//
 // Tones (app/tone_router.h): every beep goes to the output chosen in the
 // settings (buzzer, or AppExtras::speaker at the set volume). The test tone
 // (ViewAction::TestTone) plays once on it even in quiet hours or with tones
@@ -87,6 +99,7 @@
 
 #include <stdint.h>
 
+#include "app/config_service.h"
 #include "app/tone_router.h"
 #include "app/view.h"
 #include "config.h"
@@ -162,6 +175,8 @@ static_assert(sizeof(Settings) + sizeof(FlashSlotHeader) <= kFlashSlotBytes,
               "Settings outgrew its flash slot: every save would fail");
 static_assert(sizeof(LearnedValues) + sizeof(FlashSlotHeader) <= kFlashSlotBytes,
               "LearnedValues outgrew its flash slot: every save would fail");
+static_assert(kConfigFirstSector >= 2 * kFlashLogSectors,
+              "the device config overlaps the settings / learned values");
 /// Save attempts for one settings change, counted across wakes (every wake
 /// is a boot): a broken flash is not retried on every poll.
 constexpr uint8_t kMaxSettingsSaveTries = 3;
@@ -187,8 +202,11 @@ struct AppDeps {
 
 /// Optional hardware / services (nullptr = not present): settings flash,
 /// light sensor, firmware update, power log, speaker (alarm tones there
-/// when the settings choose it, app/tone_router.h).
+/// when the settings choose it, app/tone_router.h), device config (without
+/// it the network objects keep what they were constructed with and the
+/// device counts as configured: demo, host tests).
 struct AppExtras {
+  ConfigService* config = nullptr;
   INorFlash* flash = nullptr;
   IAmbientLight* light = nullptr;
   IOtaService* ota = nullptr;
@@ -251,6 +269,9 @@ class App {
   const AppConfig& config() const { return cfg_; }
   /// Result of reading the settings from flash (Empty if not read).
   LoadResult settingsLoadResult() const { return settingsLoad_; }
+  /// Wi-Fi, server URL and API key are configured (always true without
+  /// AppExtras::config).
+  bool configured() const { return configured_; }
 
  private:
   void wake(WakeCause cause);
@@ -287,6 +308,13 @@ class App {
   void onSettingsChanged();
   /// Copies settings_ into cfg_ and the view.
   void applySettings();
+  /// Hands the device config to the network objects, the time zone and
+  /// the source id. `atBoot`: before the persisted state is loaded (nothing
+  /// to drop or rejoin yet).
+  void applyDeviceConfig(const DeviceConfig& c, bool atBoot);
+  /// Runs a Wi-Fi scan and applies a config change requested by another
+  /// thread (AppExtras::config).
+  void pollConfig();
   void saveSettings();
   /// Copies the learned values to flash when due (`force`: now, e.g.
   /// before a firmware update).
@@ -320,6 +348,16 @@ class App {
   AppConfig base_;  ///< the constructor's config = the default settings
   AppConfig cfg_;
   AppExtras x_;
+  bool configured_ = true;
+  /// crc32 of the applied Wi-Fi credentials / server URL + key / NTP
+  /// server / time zone (applyDeviceConfig() acts on what changed).
+  uint32_t wifiHash_ = 0;
+  uint32_t serverHash_ = 0;
+  uint32_t ntpHash_ = 0;
+  uint32_t tzHash_ = 0;
+  /// The config changed: refresh at once (showing the steps if lit).
+  bool configRefresh_ = false;
+  char serverLabel_[72] = {};  ///< ViewModel::server ("host:port")
   Settings settings_;
   LoadResult settingsLoad_ = LoadResult::Empty;
   FlashLog settingsLog_;

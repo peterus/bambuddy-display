@@ -1,8 +1,9 @@
 #pragma once
 // Compile-time tunables. The values marked [setting] are only the defaults
 // of the on-device settings menu (core/settings.h, stored in flash); the
-// rest needs a rebuild. Secrets (Wi-Fi, Bambuddy URL, API key) live in
-// secrets.h.
+// rest needs a rebuild. Wi-Fi, Bambuddy URL, API key, NTP server and time
+// zone are the device config (core/device_config.h), set on the device;
+// include/secrets.h only seeds it on a developer's build.
 
 #include <stdint.h>
 
@@ -79,6 +80,8 @@ constexpr bool kBeepEnabled = true;
 constexpr uint8_t kSpeakerVolumePercent = 40;
 
 // --- Time zone -------------------------------------------------------------
+// Defaults of the device config (time.zone, time.utc_offset, time.eu_dst;
+// core/device_config.h), set on the device.
 
 /// Standard-time offset from UTC in minutes (Austria: CET = +60).
 constexpr int16_t kUtcOffsetMin = 60;
@@ -169,9 +172,12 @@ constexpr uint32_t kWifiJoinTimeoutMs = 12000;
 constexpr uint8_t kWifiJoinAttempts = 2;
 /// Whole-request budget (connect + send + head + body) per HTTP request.
 constexpr uint32_t kHttpTimeoutMs = 8000;
-/// SNTP request timeout and server (UDP 123).
+/// SNTP request timeout.
 constexpr uint32_t kNtpTimeoutMs = 3000;
+/// Default SNTP server of the device config (time.ntp_server).
 constexpr const char* kNtpServer = "pool.ntp.org";
+/// Budget of a Wi-Fi scan asked for by the shell (`pocket wifi scan`).
+constexpr uint32_t kWifiScanTimeoutMs = 10000;
 
 /// Maximum response body per endpoint. The status JSON is ~5 KB and the
 /// pending-only queue a few KB; the caps leave head room for many HMS errors

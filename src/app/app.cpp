@@ -3,6 +3,9 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <initializer_list>
+
+#include "app/ui_adapter.h"
 #include "core/version.h"
 
 namespace pocket {
@@ -121,6 +124,7 @@ App::App(const AppDeps& deps, const AppConfig& cfg, const AppExtras& extras)
   model_.alerts = &state_.log;
   model_.settings = &settings_;
   model_.device.firmware = kFirmwareVersion;
+  model_.tz = &cfg_.timeZone;
 }
 
 int64_t App::now() { return d_.clock.nowEpoch(); }
@@ -128,6 +132,8 @@ int64_t App::now() { return d_.clock.nowEpoch(); }
 uint32_t App::awakeMs() { return d_.clock.millis() - wakeStartMs_; }
 
 void App::begin() {
+  // The data source id comes from the config: before the state is loaded.
+  if (x_.config != nullptr) applyDeviceConfig(x_.config->current(), true);
   loadResult_ = loadRecord(d_.store, kPersistentStateVersion, state_);
   if (loadResult_ == LoadResult::Ok && state_.sourceId != cfg_.sourceId) {
     state_ = PersistentState{};
@@ -210,6 +216,104 @@ void App::applySettings() {
     if (mains_) onPowerChange();
   }
   updateBrightness(d_.clock.millis(), true);
+}
+
+namespace {
+
+/// crc32 over NUL-terminated strings (the NUL separates them).
+uint32_t hashStrings(std::initializer_list<const char*> parts) {
+  uint32_t h = 0;
+  for (const char* p : parts) h = crc32(p, strlen(p) + 1, h);
+  return h;
+}
+
+}  // namespace
+
+void App::applyDeviceConfig(const DeviceConfig& c, bool atBoot) {
+  const uint32_t wifiHash = hashStrings({c.wifiSsid, c.wifiPassword});
+  const uint32_t serverHash = hashStrings({c.serverUrl, c.apiKey});
+  const uint32_t ntpHash = hashStrings({c.ntpServer});
+  char tzBuf[8];
+  snprintf(tzBuf, sizeof tzBuf, "%d%c", static_cast<int>(c.utcOffsetMin), c.euDst ? 'D' : 'S');
+  const uint32_t tzHash = hashStrings({c.timeZone, tzBuf});
+  const bool wifiChanged = atBoot || wifiHash != wifiHash_;
+  const bool serverChanged = atBoot || serverHash != serverHash_;
+  const bool ntpChanged = atBoot || ntpHash != ntpHash_;
+  const bool tzChanged = atBoot || tzHash != tzHash_;
+  wifiHash_ = wifiHash;
+  serverHash_ = serverHash;
+  ntpHash_ = ntpHash;
+  tzHash_ = tzHash;
+  configured_ = configComplete(c);
+
+  if (wifiChanged) {
+    d_.wifi.setCredentials(c.wifiSsid, c.wifiPassword);
+    model_.connection.ssid = d_.wifi.ssid();
+  }
+  if (serverChanged) {
+    d_.client.setServer(c.serverUrl, c.apiKey);
+    formatServerLabel(c.serverUrl, serverLabel_, sizeof serverLabel_);
+    model_.server = serverLabel_;
+  }
+  if (ntpChanged) d_.timeSync.setServer(c.ntpServer);
+  if (tzChanged) {
+    d_.client.setTimeZoneName(c.timeZone);
+    TimeZone tz;
+    tz.utcOffsetMin = c.utcOffsetMin;
+    tz.euDst = c.euDst;
+    cfg_.timeZone = base_.timeZone = tz;
+  }
+  const uint32_t sourceId = configSourceId(c);
+  if (atBoot) {
+    cfg_.sourceId = base_.sourceId = sourceId;
+    return;
+  }
+
+  if (wifiChanged) {
+    // Another network: drop the link to the old one and its channel.
+    d_.wifi.disconnect();
+    state_.wifi = WifiCache{};
+    model_.device.ip[0] = '\0';
+  }
+  if (sourceId != cfg_.sourceId) {
+    // Another server: its data, alerts and history are not this one's (as
+    // a reboot with another source would drop them, see begin()).
+    cfg_.sourceId = base_.sourceId = state_.sourceId = sourceId;
+    state_.lastGoodPoll = PollSnapshot{};
+    state_.lastSuccessEpoch = 0;
+    state_.alerts = AlertState{};
+    state_.log = AlertLog{};
+    current_ = PollSnapshot{};
+    queueValid_ = amsValid_ = historyValid_ = false;
+    events_ = AlertEventList{};
+    if (mode_ == AppMode::Alerting) {
+      tone_.stop();
+      alertBeeping_ = false;
+      enterInteractive();
+    }
+  }
+  if (ntpChanged) ntpTried_ = false;
+  if (tzChanged) {
+    historyValid_ = false;
+    historyForce_ = true;
+  }
+  if (wifiChanged || serverChanged || ntpChanged || tzChanged) configRefresh_ = true;
+  persist();
+}
+
+void App::pollConfig() {
+  if (x_.config == nullptr) return;
+  if (x_.config->takeScanRequest()) {
+    WifiScanList list;
+    const bool ok = d_.wifi.scan(list, config::kWifiScanTimeoutMs);
+    d_.power.feedWatchdog();
+    x_.config->publishScan(list, ok);
+  }
+  DeviceConfig c;
+  if (!x_.config->takeChange(c)) return;
+  x_.config->save(c);
+  d_.power.feedWatchdog();
+  applyDeviceConfig(c, false);
 }
 
 void App::onSettingsChanged() {
@@ -450,6 +554,12 @@ void App::showCurrent() {
 
 void App::connectWifi(bool showSteps) {
   ConnectionView& cv = model_.connection;
+  if (!configured_) {
+    // Nothing to join (or no server to talk to): no radio time spent.
+    cv.wifi = StepState::Failed;
+    cv.wifiResult = WifiResult::NotConfigured;
+    return;
+  }
   if (d_.wifi.isConnected()) {
     cv.wifi = StepState::Ok;
     return;
@@ -572,7 +682,7 @@ uint8_t App::runCycle(bool showSteps, bool firstOfWake) {
     }
   }
 
-  bump(state_.counters.polls);
+  if (configured_) bump(state_.counters.polls);
   if (current_.outcome == PollOutcome::Ok) {
     state_.lastGoodPoll = current_;
     state_.lastSuccessEpoch = current_.epoch;
@@ -585,11 +695,14 @@ uint8_t App::runCycle(bool showSteps, bool firstOfWake) {
   } else {
     queueValid_ = false;
     amsValid_ = false;
-    bump(state_.counters.pollFailures);
+    if (configured_) bump(state_.counters.pollFailures);
   }
   historyForce_ = false;
 
-  if (current_.outcome == PollOutcome::Ok || firstOfWake) {
+  if (!configured_) {
+    // Not a failing server: none is set up. No alert, nothing logged.
+    events_ = AlertEventList{};
+  } else if (current_.outcome == PollOutcome::Ok || firstOfWake) {
     evaluateAlerts(current_, cfg_.alerts, state_.alerts, events_);
     // Switched-off kinds still update the engine state (no re-alert when
     // switched on again) but are not shown, logged or beeped.
@@ -862,6 +975,7 @@ void App::loop() {
   if (mode_ != AppMode::Interactive && mode_ != AppMode::Alerting) return;
   d_.power.feedWatchdog();
   tone_.update();
+  pollConfig();
 
   if (d_.clock.millis() - lastPowerSampleMs_ >= cfg_.powerSampleMs) samplePower();
   if (powerFilter_.mains() != mains_) onPowerChange();
@@ -919,12 +1033,15 @@ void App::loop() {
       refreshSec = cfg_.mainsWifiRetrySec;
     }
   }
-  if (ms - lastPollMs_ >= refreshSec * 1000u) {
+  if (configRefresh_ || ms - lastPollMs_ >= refreshSec * 1000u) {
     // On mains the wake never ends: one refresh per poll interval counts as
     // the scheduled poll, so the server alert still fires after N failures.
     const bool scheduled =
         mains_ && ms - lastScheduledPollMs_ >= cfg_.scheduler.pollIntervalSec * 1000u;
-    const uint8_t n = runCycle(false, scheduled);
+    // After a config change the user watches the steps (if the display is on).
+    const bool steps = configRefresh_ && displayOn_;
+    configRefresh_ = false;
+    const uint8_t n = runCycle(steps, scheduled);
     if (mains_) dailyOtaCheck();
     refreshModel();
     if (n > 0) {

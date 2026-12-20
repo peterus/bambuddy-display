@@ -96,6 +96,26 @@ class FakeWifi : public IWifi {
     ++powerOffs;
     connected = false;
   }
+  // Device config (setCredentials()) and scans.
+  std::string ssidSet;
+  std::string passwordSet;
+  unsigned credentialSets = 0;
+  void setCredentials(const char* s, const char* p) override {
+    ssidSet = s;
+    passwordSet = p;
+    ++credentialSets;
+    ssidName = ssidSet.c_str();
+  }
+  /// Access points scan() reports (false: the radio cannot scan).
+  std::vector<WifiScanEntry> scanAps;
+  bool scanOk = true;
+  unsigned scans = 0;
+  bool scan(WifiScanList& out, uint32_t /*timeoutMs*/) override {
+    ++scans;
+    out = WifiScanList{};
+    for (const WifiScanEntry& e : scanAps) out.add(e);
+    return scanOk;
+  }
 };
 
 class FakeTimeSync : public ITimeSync {
@@ -103,6 +123,8 @@ class FakeTimeSync : public ITimeSync {
   bool ok = true;
   int64_t epoch = 1797292800;  // 2026-12-15T00:00:00Z
   unsigned syncs = 0;
+  std::string server;  ///< setServer()
+  void setServer(const char* host) override { server = host; }
   bool sync(uint32_t /*timeoutMs*/, int64_t& out) override {
     ++syncs;
     if (!ok) return false;
