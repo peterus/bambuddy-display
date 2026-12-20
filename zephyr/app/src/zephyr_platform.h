@@ -225,10 +225,15 @@ class ZephyrBuzzer : public IBuzzer {
   bool ready_ = false;
 };
 
-/// Fuel gauge (alias fuel-gauge0) through the fuel_gauge API.
+/// Fuel gauge (alias fuel-gauge0) through the fuel_gauge API. A MAX17048
+/// has no current sense: charging comes from its charge rate (CRATE, read
+/// over I2C; core/charge_rate.h).
 class ZephyrBattery : public IBattery {
  public:
   BatteryInfo read() override;
+
+ private:
+  bool charging_ = false;  ///< last charge-rate decision (hysteresis)
 };
 
 /// The panel behind chosen zephyr,display (display API), backlight via the

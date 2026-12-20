@@ -631,6 +631,25 @@ void Gui::buildSubPageContent() {
             static_cast<unsigned long>(in.minFreeHeap / 1024));
         keyValue(c, m_, "Freier Speicher", buf);
       }
+      const BatteryInfo& b = data_.battery;
+      if (b.present) {
+        c = card(parent, m_);
+        fmt(buf, sizeof buf, "%u %%", static_cast<unsigned>(b.percent));
+        const Tone t = batteryTone(b);
+        keyValue(c, m_, "Akku", buf, t == Tone::Neutral ? palette::kText : toneHex(t));
+        if (b.millivolts > 0) {
+          fmt(buf, sizeof buf, "%u,%02u V", static_cast<unsigned>(b.millivolts / 1000),
+              static_cast<unsigned>(b.millivolts % 1000 / 10));
+          keyValue(c, m_, "Spannung", buf);
+        }
+        keyValue(c, m_, "Status", batteryStateLabel(b));
+        if (b.rateKnown) {
+          batteryRateText(b.rateDeciPctPerHour, buf, sizeof buf);
+          keyValue(c, m_, "Laderate", buf);
+        }
+        batteryLeftText(b, buf, sizeof buf);
+        keyValue(c, m_, "Restlaufzeit", buf);
+      }
       c = card(parent, m_);
       const DeviceStats& st = data_.stats;
       fmt(buf, sizeof buf, "%lu (%lu fehlgeschlagen)", static_cast<unsigned long>(st.polls),

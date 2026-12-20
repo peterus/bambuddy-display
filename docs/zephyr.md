@@ -507,6 +507,39 @@ three reasons:
 If the gauge ever became a sold module, a shield definition would be the
 right shape for it.
 
+**Charge level and charging.** `ZephyrBattery` reads the state of charge
+and the cell voltage through the fuel_gauge API. The MAX17048 has no
+current sense, and Zephyr's driver reports no current, so:
+
+- **Charging** comes from the gauge's charge rate CRATE (register 0x16,
+  0.208 %/h per LSB, positive while charging). The driver uses CRATE only
+  internally (for its run-time estimates), so `ZephyrBattery` reads the
+  register itself over I2C, only when the `fuel-gauge0` node is a
+  `maxim,max17048`. Charging starts at +2.0 %/h and ends below +0.5 %/h
+  (`core/charge_rate.h`, host-tested). We chose the gauge's own rate over a
+  voltage trend of our own: the gauge already filters the voltage with its
+  cell model, and a trend would need samples across sleeps. The TP4059
+  charger's CHRG/DONE lines go only to the STC8, so there is no direct
+  signal. CRATE lags by minutes after plugging in or out.
+- **Mains detection** (`core/power_source.h`) uses only "charging" with
+  this gauge (`BatteryInfo::currentKnown` is false). Without that flag, the
+  missing current (0 mA) would read as "full battery resting on the
+  cable", and the device would never sleep. Known limit: a full cell on
+  the charger shows a rate of about 0, so it counts as battery, and the
+  device sleeps as on battery.
+- **Countdown**: the learner (`core/battery_estimate.h`) normally works on
+  the remaining mAh. The MAX17048 reports none, so it works on the charge
+  in 0.01 % steps instead (`chargeUnits()`). The countdown is a ratio, so
+  the unit does not matter. The gauge reports whole percent, so a window
+  needs a drop of at least 2 %, or 48 h before a single step counts
+  (`estimateConfigFor()`).
+- **GUI**: the status bar shows the level icon and the percentage, with a
+  bolt while charging and a plug on external power. The colour is amber
+  at 20 % and below, red at 10 % and below. Einstellungen → Info has an
+  "Akku" card with the charge, voltage, state, charge rate and countdown.
+  The `[dev]` log line shows `chg` while charging and the rate as
+  `cur=-3.1%/h` instead of a current.
+
 **GUI size** (`CONFIG_POCKET_UI_DENSITY_COMPACT` / `_NORMAL` / `_LARGE`):
 the default "Anzeigegröße" of the board (src/ui/theme.h), passed to the
 code as `POCKET_UI_DENSITY=Compact|Normal|Large`. 800x480 is 133 dpi on the
@@ -530,7 +563,7 @@ links all three font sets.
 | Power log CSV dump (`powerlog`) | **not wired yet** (would become a shell command) |
 | Firmware update | **not wired yet** (MCUboot, see below) |
 | Deep sleep / touch wake | **not implemented** (`sleep()` waits awake) |
-| Battery | fuel_gauge API; battery variant only (plain boards = mains) |
+| Battery | fuel_gauge API + MAX17048 CRATE; status bar and Info page; battery variant only (plain boards = mains) |
 | Alarm sound on the speaker | buzzer API on the `i2s-buzzer` (alias `speaker0`) |
 
 ## Feasibility

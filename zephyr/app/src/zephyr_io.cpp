@@ -5,6 +5,8 @@
 #include "zephyr_platform.h"
 #include "perf.h"
 
+#include "core/charge_rate.h"
+
 #include <string.h>
 
 #include <zephyr/cache.h>
@@ -13,6 +15,7 @@
 #include <zephyr/drivers/buzzer.h>
 #include <zephyr/drivers/display.h>
 #include <zephyr/drivers/fuel_gauge.h>
+#include <zephyr/drivers/i2c.h>
 #include <zephyr/drivers/led.h>
 #include <zephyr/input/input.h>
 #include <zephyr/kernel.h>
@@ -60,6 +63,16 @@ const struct device* const kSpeaker = nullptr;
 const struct device* const kFuelGauge = DEVICE_DT_GET(DT_ALIAS(fuel_gauge0));
 #else
 const struct device* const kFuelGauge = nullptr;
+#endif
+
+// The MAX17048 driver does not expose CRATE, the gauge's charge rate and
+// the only charging signal of a gauge without current sense: read directly
+// (docs/zephyr.md, "Battery variant").
+#if DT_NODE_HAS_STATUS_OKAY(DT_ALIAS(fuel_gauge0)) && defined(CONFIG_FUEL_GAUGE) && \
+    DT_NODE_HAS_COMPAT(DT_ALIAS(fuel_gauge0), maxim_max17048)
+#define POCKET_MAX17048_CRATE 1
+const struct i2c_dt_spec kGaugeI2c = I2C_DT_SPEC_GET(DT_ALIAS(fuel_gauge0));
+constexpr uint8_t kMax17048Crate = 0x16;  ///< CRATE register, big-endian
 #endif
 
 // Latest pointer state from the input thread: x | y << 16 and the button,
@@ -192,17 +205,45 @@ BatteryInfo ZephyrBattery::read() {
   if (fuel_gauge_get_prop(kFuelGauge, FUEL_GAUGE_VOLTAGE_UV, &v) == 0) {
     b.millivolts = static_cast<uint16_t>(v.voltage_uv / 1000);
   }
-  // Optional on simple gauges (MAX17048 has no current sense).
-  if (fuel_gauge_get_prop(kFuelGauge, FUEL_GAUGE_CURRENT_UA, &v) == 0) {
+  // Optional on simple gauges (MAX17048: no current sense, no mAh). Only
+  // -ENOTSUP says the gauge lacks it; another error is a failed read.
+  int rc = fuel_gauge_get_prop(kFuelGauge, FUEL_GAUGE_CURRENT_UA, &v);
+  if (rc == 0) {
     b.currentMa = static_cast<int16_t>(v.current_ua / 1000);
     b.charging = b.currentMa > 0;
+  } else if (rc == -ENOTSUP) {
+    b.currentKnown = false;
   }
-  if (fuel_gauge_get_prop(kFuelGauge, FUEL_GAUGE_REMAINING_CAPACITY_UAH, &v) == 0) {
+#ifdef POCKET_MAX17048_CRATE
+  uint8_t raw[2];
+  if (i2c_burst_read_dt(&kGaugeI2c, kMax17048Crate, raw, sizeof raw) == 0) {
+    b.rateKnown = true;
+    b.rateDeciPctPerHour = max17048RateDeciPctPerHour(static_cast<int16_t>(sys_get_be16(raw)));
+    charging_ = chargingFromRate(b.rateDeciPctPerHour, charging_);
+  }
+#endif
+  rc = fuel_gauge_get_prop(kFuelGauge, FUEL_GAUGE_REMAINING_CAPACITY_UAH, &v);
+  if (rc == 0) {
     b.remainingMah = static_cast<uint16_t>(v.remaining_capacity_uah / 1000);
+  } else if (rc == -ENOTSUP) {
+    b.mahKnown = false;
   }
   if (fuel_gauge_get_prop(kFuelGauge, FUEL_GAUGE_FULL_CHARGE_CAPACITY_UAH, &v) == 0) {
     b.fullMah = static_cast<uint16_t>(v.full_charge_capacity_uah / 1000);
   }
+#ifdef POCKET_MAX17048_CRATE
+  // The MAX17048 has neither current sense nor mAh. Its driver reads the
+  // registers before it returns -ENOTSUP, so a failed I2C read above would
+  // leave both "known" with 0: a weak mains signal and a skipped charging
+  // hold. The gauge's capability decides, not single reads; a failed CRATE
+  // read keeps the last charging decision.
+  b.currentKnown = false;
+  b.currentMa = 0;
+  b.charging = charging_;
+  b.mahKnown = false;
+  b.remainingMah = 0;
+  b.fullMah = 0;
+#endif
 #endif
   return b;
 }

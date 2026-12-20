@@ -7,6 +7,7 @@
 
 #include "core/battery_estimate.h"
 #include "core/brightness.h"
+#include "core/charge_rate.h"
 #include "core/rtc_rate.h"
 
 using namespace pocket;
@@ -232,6 +233,61 @@ void test_bat_epoch_beyond_2106_ignored() {
 
 // --- Brightness --------------------------------------------------------------
 
+void test_bat_charge_units_fall_back_to_percent() {
+  TEST_ASSERT_EQUAL_UINT16(1234, chargeUnits(1234, 50, true));
+  // A failed mAh read of a gauge that has mAh stays unknown, not percent.
+  TEST_ASSERT_EQUAL_UINT16(0, chargeUnits(0, 76, true));
+  TEST_ASSERT_EQUAL_UINT16(7600, chargeUnits(0, 76, false));
+  TEST_ASSERT_EQUAL_UINT16(10000, chargeUnits(0, 130, false));
+  TEST_ASSERT_EQUAL_UINT16(0, chargeUnits(0, 0, false));
+}
+
+void test_bat_countdown_from_percent_units() {
+  // A gauge without mAh: 1 % per 2 h learned over a 6 h window.
+  BatteryEstimate s;
+  const BatteryEstimateConfig cfg = estimateConfigFor(false);
+  TEST_ASSERT_FALSE(observe(s, cfg, kT0, chargeUnits(0, 80, false), false));
+  TEST_ASSERT_TRUE(observe(s, cfg, kT0 + 6 * 3600, chargeUnits(0, 77, false), false));
+  // 77 % at 0.5 %/h: 154 h.
+  TEST_ASSERT_EQUAL_INT32(154 * 60, minutesToEmpty(s, chargeUnits(0, 77, false)));
+}
+
+void test_bat_percent_units_need_two_steps() {
+  const BatteryEstimateConfig cfg = estimateConfigFor(false);
+  BatteryEstimate s;
+  TEST_ASSERT_FALSE(observe(s, cfg, kT0, chargeUnits(0, 80, false), false));
+  // One whole-percent step after 6 h, and no step after 12 h: not yet.
+  TEST_ASSERT_FALSE(observe(s, cfg, kT0 + 6 * 3600, chargeUnits(0, 79, false), false));
+  TEST_ASSERT_FALSE(observe(s, cfg, kT0 + 24 * 3600, chargeUnits(0, 79, false), false));
+  // Two steps: learned over the whole window (2 % in 30 h).
+  TEST_ASSERT_TRUE(observe(s, cfg, kT0 + 30 * 3600, chargeUnits(0, 78, false), false));
+  TEST_ASSERT_INT32_WITHIN(10, 78 * 15 * 60, minutesToEmpty(s, chargeUnits(0, 78, false)));
+  // Past 48 h a single step counts.
+  TEST_ASSERT_TRUE(observe(s, cfg, kT0 + 30 * 3600 + 49 * 3600, chargeUnits(0, 77, false), false));
+  // The mAh config is unchanged.
+  TEST_ASSERT_EQUAL_UINT16(BatteryEstimateConfig{}.minDeltaMah, estimateConfigFor(true).minDeltaMah);
+}
+
+void test_charge_rate_from_crate() {
+  TEST_ASSERT_EQUAL_INT16(0, max17048RateDeciPctPerHour(0));
+  TEST_ASSERT_EQUAL_INT16(2, max17048RateDeciPctPerHour(1));     // 0.208 %/h
+  TEST_ASSERT_EQUAL_INT16(-2, max17048RateDeciPctPerHour(-1));
+  TEST_ASSERT_EQUAL_INT16(104, max17048RateDeciPctPerHour(50));  // 10.4 %/h
+  TEST_ASSERT_EQUAL_INT16(31408, max17048RateDeciPctPerHour(15100));
+  TEST_ASSERT_EQUAL_INT16(INT16_MAX, max17048RateDeciPctPerHour(32767));
+  TEST_ASSERT_EQUAL_INT16(-INT16_MAX, max17048RateDeciPctPerHour(-32768));
+}
+
+void test_charging_from_rate_hysteresis() {
+  // Enter at +2.0 %/h, leave below +0.5 %/h.
+  TEST_ASSERT_FALSE(chargingFromRate(19, false));
+  TEST_ASSERT_TRUE(chargingFromRate(20, false));
+  TEST_ASSERT_TRUE(chargingFromRate(5, true));
+  TEST_ASSERT_FALSE(chargingFromRate(4, true));
+  TEST_ASSERT_FALSE(chargingFromRate(-30, true));
+  TEST_ASSERT_FALSE(chargingFromRate(0, false));
+}
+
 void test_light_map_monotonic_and_bounded() {
   uint8_t prev = 0;
   for (int16_t raw = -10; raw <= 1100; ++raw) {
@@ -447,6 +503,11 @@ void test_rtc_garbage_state_clamped() {
 
 int main() {
   UNITY_BEGIN();
+  RUN_TEST(test_bat_charge_units_fall_back_to_percent);
+  RUN_TEST(test_bat_countdown_from_percent_units);
+  RUN_TEST(test_bat_percent_units_need_two_steps);
+  RUN_TEST(test_charge_rate_from_crate);
+  RUN_TEST(test_charging_from_rate_hysteresis);
   RUN_TEST(test_bat_first_observation_only_anchors);
   RUN_TEST(test_bat_short_windows_accumulate);
   RUN_TEST(test_bat_external_drops_anchor);

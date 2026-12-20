@@ -225,6 +225,19 @@ class FakeBattery : public IBattery {
     return b;
   }
   static BatteryInfo noChassis() { return BatteryInfo{}; }
+  /// MAX17048: no current sense, charge rate only (`rate` in 0.1 %/h).
+  static BatteryInfo voltageGauge(int16_t rate, bool charging) {
+    BatteryInfo b = discharging();
+    b.currentMa = 0;
+    b.currentKnown = false;
+    b.remainingMah = 0;
+    b.fullMah = 0;
+    b.mahKnown = false;
+    b.rateKnown = true;
+    b.rateDeciPctPerHour = rate;
+    b.charging = charging;
+    return b;
+  }
 };
 
 /// Records view calls as short strings ("on", "off", "conn", "data",

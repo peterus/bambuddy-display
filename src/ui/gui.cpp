@@ -13,6 +13,13 @@ Gui* Gui::instance_ = nullptr;
 
 namespace {
 
+/// What the status bar shows of the battery (redrawn when it changes).
+uint16_t batteryKey(const BatteryInfo& b) {
+  if (!b.present) return 0;
+  return static_cast<uint16_t>(0x400u | (b.charging ? 0x200u : 0u) | (b.external ? 0x100u : 0u) |
+                               b.percent);
+}
+
 struct TabInfo {
   const char* icon;
   const char* name;
@@ -209,6 +216,10 @@ void Gui::buildStatusBar(lv_obj_t* parent) {
   statusFresh_ = labelDots(text, m_.fonts.small, palette::kTextDim, "");
   lv_obj_set_width(statusFresh_, lv_pct(100));
 
+  statusBattery_ = label(bar, m_.fonts.body, palette::kTextDim, "");
+  lv_obj_set_style_pad_hor(statusBattery_, m_.dim(6), 0);
+  lv_obj_add_flag(statusBattery_, LV_OBJ_FLAG_HIDDEN);
+
   statusBell_ = iconButton(bar, m_, icon::kBell, onBell, nullptr, palette::kAmber);
   statusBellCount_ = badge(statusBell_, m_, "0", palette::kRed);
   lv_obj_align(statusBellCount_, LV_ALIGN_TOP_RIGHT, 2, m_.dim(4));
@@ -351,7 +362,7 @@ void Gui::update(const UiData& d) {
 void Gui::tick(const UiData& d) {
   data_ = d;
   const int64_t minute = d.now / 60;
-  if (minute != chromeMinute_) updateChrome();
+  if (minute != chromeMinute_ || batteryKey(d.battery) != chromeBattery_) updateChrome();
   if (dirty_ && !pointerDown_) refreshVisible(false);
 }
 
@@ -379,6 +390,16 @@ void Gui::updateChrome() {
   }
   setText(statusFresh_, buf);
   setTextColor(statusFresh_, warn ? palette::kAmber : palette::kTextDim);
+
+  const BatteryInfo& b = data_.battery;
+  chromeBattery_ = batteryKey(b);
+  setHidden(statusBattery_, !b.present);
+  if (b.present) {
+    batteryStatusText(b, buf, sizeof buf);
+    setText(statusBattery_, buf);
+    const Tone t = batteryTone(b);
+    setTextColor(statusBattery_, t == Tone::Neutral ? palette::kTextDim : toneHex(t));
+  }
 
   const size_t unack = data_.unacknowledgedAlerts();
   setHidden(statusBell_, unack == 0);

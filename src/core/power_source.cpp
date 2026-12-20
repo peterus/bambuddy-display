@@ -7,6 +7,8 @@ bool looksLikeMains(const PowerSample& s, bool onMains, const PowerSourceConfig&
   // Wio Terminal's own USB-C port neither powered the device nor charged the
   // battery (only the chassis port did) — measured on the device.
   if (!s.batteryPresent || s.charging) return true;
+  // Without current sense a missing current is no "resting on the cable".
+  if (!s.currentKnown) return false;
   return onMains ? s.currentMa >= cfg.exitMa : s.currentMa >= cfg.enterMa;
 }
 

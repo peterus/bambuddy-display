@@ -204,6 +204,7 @@ class Gui {
   lv_obj_t* statusFresh_ = nullptr;
   lv_obj_t* statusBell_ = nullptr;
   lv_obj_t* statusBellCount_ = nullptr;
+  lv_obj_t* statusBattery_ = nullptr;  ///< level and charging; hidden without a battery
 
   lv_obj_t* subScreen_ = nullptr;
   lv_obj_t* subContent_ = nullptr;
@@ -246,6 +247,7 @@ class Gui {
   bool asyncPending_ = false;   ///< requestRefresh() queued
   bool pointerDown_ = false;
   int64_t chromeMinute_ = -1;   ///< minute the clock / freshness were drawn
+  uint16_t chromeBattery_ = 0xFFFF;  ///< batteryKey() of the drawn battery
 
   struct Pending {
     Action action = Action::None;

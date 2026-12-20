@@ -126,6 +126,8 @@ void toUiData(const ViewModel& m, const UiContext& ctx, ui::UiData& out) {
   out.battery.percent = b.percent > 100 ? 100 : b.percent;
   out.battery.millivolts = b.millivolts;
   out.battery.charging = b.charging;
+  out.battery.rateDeciPctPerHour = b.rateDeciPctPerHour;
+  out.battery.rateKnown = b.rateKnown;
   out.battery.external = m.device.mains;
   out.battery.minutesLeft = m.device.minutesLeft;
   out.battery.onCable = m.device.onCable;

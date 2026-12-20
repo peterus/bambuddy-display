@@ -751,6 +751,33 @@ void test_wall_charger_full_battery_detected_while_in_use() {
   TEST_ASSERT_TRUE(r.view.displayOn);
 }
 
+void test_gauge_without_current_sense_keeps_battery_rules() {
+  Rig r;
+  // MAX17048 at rest (rate 0): its missing current must not read as "full
+  // on the cable" (0 mA >= kMainsEnterCurrentMa), or the device would
+  // never sleep again.
+  r.battery.info = FakeBattery::voltageGauge(0, false);
+  App& app = r.boot(WakeCause::Button);
+  r.run(config::kIdleTimeoutSec * 1000 - 2000);
+  TEST_ASSERT_FALSE(app.onMains());
+  TEST_ASSERT_TRUE(r.power.sleeps.empty());
+  // Asleep after the idle timeout, although the weak debounce would have
+  // passed by now.
+  r.run(config::kPowerWeakDebounceMs);
+  TEST_ASSERT_FALSE(app.onMains());
+  TEST_ASSERT_FALSE(r.power.sleeps.empty());
+}
+
+void test_gauge_without_current_sense_charging_is_mains() {
+  Rig r;
+  r.battery.info = FakeBattery::voltageGauge(150, true);
+  App& app = r.boot(WakeCause::Button);
+  r.run(kDebounceMs + 1000);
+  TEST_ASSERT_TRUE(app.onMains());
+  r.run(config::kIdleTimeoutSec * 2000);
+  TEST_ASSERT_TRUE(r.power.sleeps.empty());
+}
+
 void test_battery_timer_wake_slow_poll_does_not_confirm_mains() {
   Rig r;
   // The poll blocks longer than the debounce; the lagging average reads
@@ -1101,6 +1128,18 @@ void test_log_view_runs_end_to_end() {
   TEST_ASSERT_NOT_EQUAL(std::string::npos, g_log.find("[data]  P1S FAILED"));
   TEST_ASSERT_NOT_EQUAL(std::string::npos, g_log.find("[dev]  pwr=batt bat=76% 3912mV cur=-110mA"));
   TEST_ASSERT_EQUAL(ViewAction::None, view.tick(app.model()));  // no input of its own
+
+  // A gauge without current sense: the charge rate instead of a current.
+  battery.info = FakeBattery::voltageGauge(-31, false);
+  clock.advanceMs(config::kPowerSampleMs);
+  app.loop();
+  view.showData(app.model());
+  TEST_ASSERT_NOT_EQUAL(std::string::npos, g_log.find("bat=76% 3912mV cur=-3.1%/h "));
+  battery.info = FakeBattery::voltageGauge(182, true);
+  clock.advanceMs(config::kPowerSampleMs);
+  app.loop();
+  view.showData(app.model());
+  TEST_ASSERT_NOT_EQUAL(std::string::npos, g_log.find("bat=76% 3912mV chg cur=+18.2%/h "));
 }
 
 
@@ -1847,6 +1886,27 @@ void test_battery_countdown_unknown_while_charging() {
   TEST_ASSERT_EQUAL_UINT16(0, app.state().battery.windows);  // charging window not learned
 }
 
+void test_full_cell_on_charger_is_not_learned() {
+  // MAX17048 (percent units): a full cell resting on the charger reads rate
+  // 0 and "not charging". Its zero-drop 48 h windows must not decay the
+  // learned rate.
+  Rig r;
+  r.battery.info = FakeBattery::voltageGauge(0, false);
+  r.battery.info.percent = 100;
+  r.boot(WakeCause::Timer);
+  r.ntp.epoch = kDay + 49 * 3600;
+  App& app = r.boot(WakeCause::Button);
+  TEST_ASSERT_EQUAL_UINT16(0, app.state().battery.windows);
+  // Only the learner skips it: on its own the device still reads as battery.
+  TEST_ASSERT_FALSE(app.model().device.onCable);
+  // Below full it learns again.
+  r.battery.info.percent = 90;
+  r.boot(WakeCause::Timer);
+  r.ntp.epoch = kDay + 59 * 3600;
+  r.battery.info.percent = 85;
+  TEST_ASSERT_EQUAL_UINT16(1, r.boot(WakeCause::Timer).state().battery.windows);
+}
+
 void test_failed_settings_save_is_retried_and_shown() {
   FlashRig r;
   r.boot(WakeCause::PowerOn);
@@ -2565,6 +2625,8 @@ int main() {
   RUN_TEST(test_battery_timer_wake_with_lagging_current_sleeps);
   RUN_TEST(test_battery_timer_wake_with_stale_current_never_lights_display);
   RUN_TEST(test_wall_charger_full_battery_detected_while_in_use);
+  RUN_TEST(test_gauge_without_current_sense_keeps_battery_rules);
+  RUN_TEST(test_gauge_without_current_sense_charging_is_mains);
   RUN_TEST(test_battery_timer_wake_slow_poll_does_not_confirm_mains);
   RUN_TEST(test_plug_in_while_awake_switches_to_mains);
   RUN_TEST(test_unplug_falls_back_to_battery);
@@ -2613,6 +2675,7 @@ int main() {
   RUN_TEST(test_mains_mode_switched_off_returns_to_battery_rules);
   RUN_TEST(test_battery_countdown_learns_over_wakes);
   RUN_TEST(test_battery_countdown_unknown_while_charging);
+  RUN_TEST(test_full_cell_on_charger_is_not_learned);
   RUN_TEST(test_failed_settings_save_is_retried_and_shown);
   RUN_TEST(test_failed_save_gives_up_across_wakes);
   RUN_TEST(test_unsaved_change_is_saved_on_next_wake);

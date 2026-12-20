@@ -38,6 +38,10 @@ struct BatteryInfo {
   uint8_t percent = 0;      ///< state of charge 0..100
   uint16_t millivolts = 0;  ///< 0 = unknown
   bool charging = false;
+  /// Change of the charge in 0.1 %/h (> 0 charging), when rateKnown
+  /// (gauges without current sense, MAX17048).
+  int16_t rateDeciPctPerHour = 0;
+  bool rateKnown = false;
   bool external = false;    ///< on external power (mains mode)
   /// On the cable without mains mode (USB host, charging): no countdown.
   bool onCable = false;

@@ -187,6 +187,17 @@ void sampleAlerts(Data& s, bool acknowledged) {
 
 // --- Screenshot scenarios ---------------------------------------------------------------
 
+/// A battery board (MAX17048: charge rate, no current) on battery.
+ui::BatteryInfo onBattery(uint8_t percent) {
+  ui::BatteryInfo b;
+  b.present = true;
+  b.percent = percent;
+  b.millivolts = static_cast<uint16_t>(3300 + percent * 9);
+  b.rateKnown = true;
+  b.rateDeciPctPerHour = -31;
+  return b;
+}
+
 struct Shot {
   std::string name;
   std::function<Data()> data;
@@ -231,6 +242,24 @@ std::vector<Shot> shots() {
     return s;
   }, [](GuiRig& r, Data& s) { r.gui->showConnection(s.bind()); });
   add("03_overview", [] { return base(); });
+  add("03b_overview_battery", [] {
+    Data s = base();
+    s.d.battery = onBattery(76);
+    return s;
+  });
+  add("03c_overview_battery_charging", [] {
+    Data s = base();
+    s.d.battery = onBattery(43);
+    s.d.battery.charging = true;
+    s.d.battery.external = true;
+    s.d.battery.rateDeciPctPerHour = 182;
+    return s;
+  });
+  add("03d_overview_battery_low", [] {
+    Data s = base();
+    s.d.battery = onBattery(8);
+    return s;
+  });
   add("04_overview_four_alert", [] {
     Data s = base();
     s.poll.printers[2] = statusFrom(kFailed, 3, "X1C Keller");
@@ -366,6 +395,12 @@ std::vector<Shot> shots() {
   }, [](GuiRig& r, Data&) { r.gui->openSubPage(Gui::SubPage::Update); });
   add("27_info", [] { return base(); },
       [](GuiRig& r, Data&) { r.gui->openSubPage(Gui::SubPage::Info); });
+  add("27b_info_battery", [] {
+    Data s = base();
+    s.d.battery = onBattery(76);
+    s.d.battery.minutesLeft = 2 * 24 * 60 + 5 * 60;
+    return s;
+  }, [](GuiRig& r, Data&) { r.gui->openSubPage(Gui::SubPage::Info); });
   add("28_factory_reset", [] { return base(); }, [](GuiRig& r, Data&) {
     tab(r, Tab::Settings);
     r.gui->openConfirmReset();
@@ -431,6 +466,77 @@ void test_freshness_text() {
   d.poll = nullptr;
   freshnessText(d, buf, sizeof buf, warn);
   TEST_ASSERT_EQUAL_STRING("Noch keine Daten", buf);
+}
+
+void test_battery_texts() {
+  ui::BatteryInfo b;
+  b.present = true;
+  b.percent = 76;
+  char buf[48];
+  batteryStatusText(b, buf, sizeof buf);
+  TEST_ASSERT_EQUAL_STRING("\xEF\x89\x80 76 %", buf);  // battery-full
+  TEST_ASSERT_EQUAL(Tone::Neutral, batteryTone(b));
+  TEST_ASSERT_EQUAL_STRING("Akkubetrieb", batteryStateLabel(b));
+  b.percent = 20;
+  TEST_ASSERT_EQUAL(Tone::Warn, batteryTone(b));
+  TEST_ASSERT_EQUAL_STRING(icon::kBatteryLow, batteryIcon(b.percent));
+  b.percent = 10;
+  TEST_ASSERT_EQUAL(Tone::Error, batteryTone(b));
+  TEST_ASSERT_EQUAL_STRING(icon::kBatteryEmpty, batteryIcon(b.percent));
+  TEST_ASSERT_EQUAL_STRING(icon::kBatteryHalf, batteryIcon(40));
+  TEST_ASSERT_EQUAL_STRING(icon::kBatteryFull, batteryIcon(75));
+
+  b.minutesLeft = -1;
+  batteryLeftText(b, buf, sizeof buf);
+  TEST_ASSERT_EQUAL_STRING("–", buf);
+  b.minutesLeft = 3 * 60 + 20;
+  batteryLeftText(b, buf, sizeof buf);
+  TEST_ASSERT_EQUAL_STRING("ca. 3 h 20 min", buf);
+  b.minutesLeft = 2 * 24 * 60 + 5 * 60;
+  batteryLeftText(b, buf, sizeof buf);
+  TEST_ASSERT_EQUAL_STRING("ca. 2 T 5 h", buf);
+  b.minutesLeft = 60 * 24 * 60;  // beyond 49.7 days in ms
+  batteryLeftText(b, buf, sizeof buf);
+  TEST_ASSERT_EQUAL_STRING("ca. 60 T 0 h", buf);
+
+  b.charging = true;
+  b.external = true;
+  batteryStatusText(b, buf, sizeof buf);
+  TEST_ASSERT_EQUAL_STRING("\xEF\x83\xA7 \xEF\x89\x84 10 %", buf);  // bolt, empty
+  TEST_ASSERT_EQUAL(Tone::Ok, batteryTone(b));
+  TEST_ASSERT_EQUAL_STRING("lädt", batteryStateLabel(b));
+  batteryLeftText(b, buf, sizeof buf);
+  TEST_ASSERT_EQUAL_STRING("– (lädt)", buf);
+  b.charging = false;
+  batteryStatusText(b, buf, sizeof buf);
+  TEST_ASSERT_EQUAL_STRING("\xEF\x87\xA6 \xEF\x89\x84 10 %", buf);  // plug
+  TEST_ASSERT_EQUAL(Tone::Neutral, batteryTone(b));
+  TEST_ASSERT_EQUAL_STRING("Netzbetrieb", batteryStateLabel(b));
+  batteryLeftText(b, buf, sizeof buf);
+  TEST_ASSERT_EQUAL_STRING("– (Netz)", buf);
+
+  batteryRateText(125, buf, sizeof buf);
+  TEST_ASSERT_EQUAL_STRING("+12,5 %/h", buf);
+  batteryRateText(-31, buf, sizeof buf);
+  TEST_ASSERT_EQUAL_STRING("-3,1 %/h", buf);
+  batteryRateText(0, buf, sizeof buf);
+  TEST_ASSERT_EQUAL_STRING("0,0 %/h", buf);
+}
+
+void test_status_bar_battery_follows_data() {
+  GuiRig r(800, 480);
+  Data s = base();
+  r.gui->update(s.bind());
+  r.advance(100);
+  TEST_ASSERT_NULL(r.find("76 %"));
+  s.d.battery = onBattery(76);
+  r.gui->tick(s.bind());  // no update(): the bar follows within the minute
+  r.advance(100);
+  TEST_ASSERT_NOT_NULL(r.find("\xEF\x89\x80 76 %"));
+  s.d.battery.charging = true;
+  r.gui->tick(s.bind());
+  r.advance(100);
+  TEST_ASSERT_NOT_NULL(r.find("\xEF\x83\xA7 \xEF\x89\x80 76 %"));
 }
 
 void test_times_and_temperatures() {
@@ -1842,6 +1948,8 @@ int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_fmt_never_cuts_utf8);
   RUN_TEST(test_freshness_text);
+  RUN_TEST(test_battery_texts);
+  RUN_TEST(test_status_bar_battery_follows_data);
   RUN_TEST(test_times_and_temperatures);
   RUN_TEST(test_rail_switches_tabs);
   RUN_TEST(test_swipe_changes_tab);

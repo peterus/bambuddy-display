@@ -7,7 +7,7 @@ namespace pocket {
 
 namespace {
 
-constexpr size_t kLineLen = 224;
+constexpr size_t kLineLen = 256;
 
 const char* outcomeName(PollOutcome o) {
   switch (o) {
@@ -131,11 +131,20 @@ void LogView::showData(const ViewModel& m) {
     emit(line);
   }
   const DeviceStatus& d = m.device;
+  // Gauges without current sense (MAX17048) give the charge rate instead.
+  char cur[24];
+  if (d.battery.currentKnown) {
+    snprintf(cur, sizeof cur, "%dmA", static_cast<int>(d.battery.currentMa));
+  } else if (d.battery.rateKnown) {
+    snprintf(cur, sizeof cur, "%+.1f%%/h", static_cast<double>(d.battery.rateDeciPctPerHour) / 10.0);
+  } else {
+    snprintf(cur, sizeof cur, "-");
+  }
   snprintf(line, sizeof line,
-           "[dev]  pwr=%s bat=%s%u%% %umV cur=%dmA rssi=%d wake=%s join=%s/%u/%lums polls=%lu fail=%lu "
+           "[dev]  pwr=%s bat=%s%u%% %umV%s cur=%s rssi=%d wake=%s join=%s/%u/%lums polls=%lu fail=%lu "
            "next=%s left=%ldmin mah=%u corr=%lds rtc=%ldppm",
            d.mains ? "mains" : "batt", d.battery.present ? "" : "none/", static_cast<unsigned>(d.battery.percent),
-           static_cast<unsigned>(d.battery.millivolts), static_cast<int>(d.battery.currentMa),
+           static_cast<unsigned>(d.battery.millivolts), d.battery.charging ? " chg" : "", cur,
            static_cast<int>(d.rssi),
            wakeCauseName(d.wakeCause), wifiJoinPathName(m.connection.wifiJoinPath),
            static_cast<unsigned>(m.connection.wifiAttempts),
