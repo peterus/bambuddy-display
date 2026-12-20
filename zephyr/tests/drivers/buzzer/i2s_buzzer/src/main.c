@@ -495,12 +495,12 @@ ZTEST(i2s_buzzer, test_tone_level_is_absolute)
 {
 	size_t start;
 
-	/* At volume 1 %, -6 dBFS still plays at half full scale */
+	/* At volume 1 %, -12 dBFS (below max-amplitude) still plays at 1/4 full scale */
 	zassert_ok(buzzer_set_volume(speaker, 1));
-	zassert_ok(buzzer_i2s_tone_level(speaker, 1000, 100, -60));
+	zassert_ok(buzzer_i2s_tone_level(speaker, 1000, 100, -120));
 	wait_idle();
 	start = first_sound() + RAMP;
-	zassert_within(peak(start, RATE / 20), 32767 / 2, 300, "%d", peak(start, RATE / 20));
+	zassert_within(peak(start, RATE / 20), 8231, 100, "%d", peak(start, RATE / 20));
 
 	/* 0 dBFS is above max-amplitude (16384 here): capped at it */
 	fake_i2s_reset();

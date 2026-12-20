@@ -216,7 +216,7 @@ constexpr uint32_t kMicFrameRate = 32000;
 constexpr uint32_t kPdmClock = kMicFrameRate * 2 * 32;
 constexpr uint32_t kDecimation = 64;
 constexpr float kPcmRate = static_cast<float>(kPdmClock / kDecimation);
-// GPIO of the microphone clock (audio-diag.overlay: I2S1_O_BCK_GPIO19)
+// GPIO of the microphone clock (audio-diag.overlay: I2S1_I_BCK_GPIO19, the RX bit clock)
 constexpr uint32_t kMicClockPin = 19;
 
 // 4 ms of PDM per block, 16 ms queued: the shell thread empties them at a
@@ -268,7 +268,7 @@ Capture record(float* out, size_t n, size_t skip, bool invertClock) {
   Capture c;
   c.error = configureMic();
   if (c.error < 0) return c;
-  esp_rom_gpio_connect_out_signal(kMicClockPin, I2S1O_BCK_OUT_IDX, invertClock, false);
+  esp_rom_gpio_connect_out_signal(kMicClockPin, I2S1I_BCK_OUT_IDX, invertClock, false);
 
   PdmDecimator dec;
   dec.reset(kDecimation, static_cast<float>(kPdmClock));

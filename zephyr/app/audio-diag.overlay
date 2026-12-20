@@ -19,7 +19,8 @@
 &pinctrl {
 	i2s1_mic: i2s1_mic {
 		group1 {
-			pinmux = <I2S1_O_BCK_GPIO19>;
+			/* An RX-only controller drives the RX bit clock */
+			pinmux = <I2S1_I_BCK_GPIO19>;
 			output-low;
 		};
 		group2 {
