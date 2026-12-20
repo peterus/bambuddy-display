@@ -87,7 +87,10 @@
 // from another thread (the serial shell) is picked up by loop(): saved to
 // flash, applied without a reboot (a changed network drops the connection
 // and rejoins, a changed server URL drops the data of the old one) and
-// followed by an immediate refresh. Wi-Fi scans the shell asks for run
+// followed by an immediate refresh. A refresh or connection test the user
+// asks for (ViewAction::RefreshNow / RetryConnection) first applies a change
+// made in the same pass (the GUI's setup wizard and settings pages), so it
+// tests the new values. Wi-Fi scans the shell or the GUI asks for run
 // here too. Without Wi-Fi, server URL or API key the device is "not
 // configured": no join is attempted (WifiResult::NotConfigured on the
 // connection screen), no server alert is raised, wakes stay cheap.

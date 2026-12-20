@@ -2735,6 +2735,40 @@ void test_config_from_another_thread_applies_without_reboot() {
   TEST_ASSERT_EQUAL_STRING("home", r.wifi.ssidSet.c_str());
 }
 
+void test_connection_test_applies_the_guis_change_first() {
+  ConfigRig r;
+  App& app = r.bootWith(WakeCause::PowerOn);
+  TEST_ASSERT_FALSE(app.configured());
+  r.view.calls.clear();
+  // The setup wizard stores its last value and asks for the test in the
+  // same pass: the test must run with the new values, and only once.
+  r.view.onTick = [&r] {
+    r.view.onTick = nullptr;
+    const ConfigAssignment all[] = {{"wifi.ssid", "home"},
+                                    {"wifi.password", "secret-pass"},
+                                    {"bambuddy.url", "http://192.0.2.5:8000"},
+                                    {"bambuddy.api_key", "bb_abcdefghijkl1234"}};
+    TEST_ASSERT_EQUAL(ConfigError::Ok, r.service.set(all, 4));
+  };
+  r.view.nextAction = ViewAction::RetryConnection;
+  r.clock.advanceMs(10);
+  app.loop();
+  TEST_ASSERT_TRUE(app.configured());
+  TEST_ASSERT_EQUAL(1u, r.wifi.connects);
+  TEST_ASSERT_TRUE(r.view.count("conn") >= 2);  // the steps
+  TEST_ASSERT_EQUAL_STRING("data", r.view.calls.back().c_str());
+  TEST_ASSERT_TRUE(app.model().hasData);
+  bool ok = false;
+  TEST_ASSERT_TRUE(r.service.savedChange(r.service.changeSeq(), ok));
+  TEST_ASSERT_TRUE(ok);
+  // The change's own refresh was this test.
+  const unsigned polls = r.client.printersCalls;
+  r.clock.advanceMs(10);
+  app.loop();
+  TEST_ASSERT_EQUAL(1u, r.wifi.connects);
+  TEST_ASSERT_EQUAL(polls, r.client.printersCalls);
+}
+
 void test_changed_network_drops_the_link_and_rejoins() {
   ConfigRig r;
   const DeviceConfig seed = homeConfig();
@@ -3024,6 +3058,7 @@ int main() {
   RUN_TEST(test_config_is_handed_to_the_network_objects_at_boot);
   RUN_TEST(test_unconfigured_device_neither_joins_nor_alerts);
   RUN_TEST(test_config_from_another_thread_applies_without_reboot);
+  RUN_TEST(test_connection_test_applies_the_guis_change_first);
   RUN_TEST(test_changed_network_drops_the_link_and_rejoins);
   RUN_TEST(test_changed_server_drops_the_old_servers_data);
   RUN_TEST(test_time_zone_and_ntp_changes_apply);

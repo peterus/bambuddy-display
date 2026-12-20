@@ -958,6 +958,11 @@ void App::handleAction(ViewAction action) {
     d_.view.showData(model_);
     return;
   }
+  // A config change made in this pass (the GUI's setup pages) is applied
+  // first: a connection test right after it tests the new values, and is
+  // the refresh the change asks for.
+  pollConfig(false);
+  configRefresh_ = false;
   historyForce_ = action == ViewAction::RefreshNow;
   const uint8_t n = runCycle(action == ViewAction::RetryConnection, false);
   // The refresh may have blocked for seconds (Wi-Fi join); idle starts now.
