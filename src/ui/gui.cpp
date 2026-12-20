@@ -457,13 +457,15 @@ void Gui::refreshVisible(bool all) {
     subStale_ = false;
     // Display: the calibration row's text follows the stored calibration;
     // Alarme: the volume row is there for the speaker only. Netzwerk /
-    // Bambuddy: only after an edit or when the save of one failed (their
+    // Bambuddy: only after a change (here or from the shell) or when the
+    // save of one failed (their
     // test card follows showConnection() / the test's update()); not on
     // every poll, which would close an open dropdown.
     const bool configPage = subPage_ == SubPage::Network || subPage_ == SubPage::Server;
     if (subRebuild_ || subPage_ == SubPage::Log || subPage_ == SubPage::Info ||
         subPage_ == SubPage::Update ||
-        (configPage && config_ != nullptr && config_->saveFailed() != subSaveFailed_) ||
+        (configPage && config_ != nullptr &&
+         (config_->saveFailed() != subSaveFailed_ || config_->changeSeq() != subConfigSeq_)) ||
         (subPage_ == SubPage::Display && settings().touchCalibrated != subCalibrated_) ||
         (subPage_ == SubPage::Alerts && settings().toneOutput != subTone_)) {
       subRebuild_ = false;

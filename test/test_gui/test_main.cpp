@@ -2607,6 +2607,11 @@ void test_settings_pages_store_through_the_config() {
   TEST_ASSERT_EQUAL_PTR(poll, r.controlOf("Abfrage", &lv_dropdown_class));
   TEST_ASSERT_TRUE(lv_dropdown_is_open(poll));
   lv_dropdown_close(poll);
+  // A change from the serial shell shows up with the next data.
+  TEST_ASSERT_EQUAL(ConfigError::Ok, fx.service.set("bambuddy.url", "http://10.0.0.9"));
+  r.gui->update(s.bind());
+  r.advance(100);
+  TEST_ASSERT_NOT_NULL(r.find("http://10.0.0.9"));
   // A failed flash write of a change shows up with the next data.
   DeviceConfig taken;
   TEST_ASSERT_TRUE(fx.service.takeChange(taken));
@@ -2630,7 +2635,7 @@ void test_settings_pages_store_through_the_config() {
   TEST_ASSERT_NOT_NULL(r.find("Keine gültige Adresse – z. B. http://192.168.1.10:8000"));
   r.tapText("Abbrechen");
   r.advance(100);
-  TEST_ASSERT_EQUAL_STRING("http://192.168.1.10:8000", fx.get("bambuddy.url").c_str());
+  TEST_ASSERT_EQUAL_STRING("http://10.0.0.9", fx.get("bambuddy.url").c_str());
 
   // "Verbindung testen": the steps on the page, not the connection screen.
   r.tapText("Verbindung testen");

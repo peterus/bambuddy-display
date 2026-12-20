@@ -291,6 +291,7 @@ class Gui {
   TestState test_ = TestState::Idle;
   bool subRebuild_ = false;       ///< requestSubRebuild() pending
   bool subSaveFailed_ = false;    ///< ConfigPort::saveFailed() when the config page was built
+  uint32_t subConfigSeq_ = 0;     ///< ConfigPort::changeSeq() then
 
   lv_obj_t* connScreen_ = nullptr;
   bool connStay_ = false;  ///< a step failed: stays until "Weiter" / success

@@ -26,6 +26,7 @@ class ServiceConfigPort : public ui::ConfigPort {
     failed = i == 0 ? ConfigKey::WifiSsid : ConfigKey::WifiPassword;
     return e;
   }
+  uint32_t changeSeq() const override { return s_.changeSeq(); }
   bool saveFailed() const override {
     bool ok = true;
     const uint32_t seq = s_.changeSeq();

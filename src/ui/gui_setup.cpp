@@ -693,6 +693,7 @@ void Gui::buildConfigPage(lv_obj_t* parent) {
       return;
   }
   subSaveFailed_ = config_->saveFailed();
+  subConfigSeq_ = config_->changeSeq();
   if (subSaveFailed_) {
     hint(parent, m_, "Nicht gespeichert (Flash-Fehler) – gilt bis zum Neustart.", palette::kRed);
   }

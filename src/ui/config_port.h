@@ -29,6 +29,8 @@ class ConfigPort {
   /// A network and its password, all or nothing; `failed` names the
   /// rejected value.
   virtual ConfigError setWifi(const char* ssid, const char* password, ConfigKey& failed) = 0;
+  /// Counts changes (any source: the GUI, the serial shell).
+  virtual uint32_t changeSeq() const = 0;
   /// The app saved the latest change, and the flash write failed.
   virtual bool saveFailed() const = 0;
 
