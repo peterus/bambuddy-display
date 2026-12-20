@@ -422,41 +422,35 @@ void Gui::editPassword() {
 void Gui::editField(Field f) {
   if (config_ == nullptr || f == Field::None) return;
   const FieldInfo fi = fieldInfo(f);
-  // The longest value (API key) plus its terminator.
-  char initial[kApiKeyMax + 1] = {};
+  char initial[kServerUrlMax + 1] = {};
   char title[kWifiSsidMax + 24];
   EntryOptions o;
   o.title = fi.title;
   o.hint = fi.hint;
   o.maxBytes = fi.maxBytes;
   o.secret = fi.secret;
+  // A stored secret is never put back on screen (the eye would show it to
+  // anyone at the device): its entry starts empty, "Abbrechen" keeps it.
   switch (f) {
-    case Field::Ssid: break;  // a new name
-    case Field::WifiPassword: {
-      // The stored password only for its own network.
-      char ssid[kWifiSsidMax + 1];
-      config_->value(ConfigKey::WifiSsid, true, ssid, sizeof ssid);
-      if (strcmp(ssid, pendingSsid_) == 0) {
-        config_->value(ConfigKey::WifiPassword, false, initial, sizeof initial);
-      }
+    case Field::Ssid:
+    case Field::ApiKey:
+      break;
+    case Field::WifiPassword:
       fmt(title, sizeof title, "Passwort für %s", pendingSsid_);
       o.title = title;
       o.hint = "Leer lassen bei einem offenen Netzwerk";
       break;
-    }
     case Field::ServerUrl:
       config_->value(fi.key, false, initial, sizeof initial);
       if (initial[0] == '\0') snprintf(initial, sizeof initial, "http://");
       break;
     default:
-      config_->value(fi.key, false, initial, sizeof initial);
+      config_->value(fi.key, true, initial, sizeof initial);
       break;
   }
   o.initial = initial;
   entryField_ = f;
   entry_.open(m_, o, onEntryDone, this);
-  // The secret now lives in the text field only.
-  memset(initial, 0, sizeof initial);
 }
 
 void Gui::entryDone(bool ok, const char* text) {
@@ -605,6 +599,13 @@ void Gui::fillTestCard() {
   lv_obj_set_flex_align(btns, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_flex_flow(btns, LV_FLEX_FLOW_ROW_WRAP);
   if (!testSetup_) {
+    if (test_ == TestState::Idle) {
+      lv_obj_set_flex_align(btns, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER,
+                            LV_FLEX_ALIGN_CENTER);
+      lv_obj_t* l = label(btns, m_.fonts.small, palette::kTextDim, "WLAN, Server und Schlüssel prüfen");
+      lv_obj_set_flex_grow(l, 1);
+      lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
+    }
     lv_obj_t* b = button(btns, m_, icon::kRefresh, "Verbindung testen", onTest, nullptr);
     if (busy) lv_obj_add_state(b, LV_STATE_DISABLED);
     return;

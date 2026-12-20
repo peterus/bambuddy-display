@@ -189,6 +189,128 @@ void sampleAlerts(Data& s, bool acknowledged) {
   if (acknowledged) s.alerts.acknowledgeAll();
 }
 
+}  // namespace
+
+namespace {
+
+/// The device config in RAM, as the app hands it to the GUI.
+struct ConfigFixture {
+  ConfigService service{nullptr};
+  ServiceConfigPort port{service};
+  ConfigFixture() { service.begin(); }
+  void fill() {
+    const ConfigAssignment all[] = {{"wifi.ssid", "Werkstatt"},
+                                    {"wifi.password", "geheim-123"},
+                                    {"bambuddy.url", "http://192.168.1.10:8000"},
+                                    {"bambuddy.api_key", "bb_abcdefghijklmnop9876"}};
+    TEST_ASSERT_EQUAL(ConfigError::Ok, service.set(all, 4));
+  }
+  void scan() {
+    WifiScanList l;
+    WifiScanEntry e;
+    copyString(e.ssid, "Werkstatt");
+    e.rssi = -52;
+    e.security = WifiSecurity::WpaPsk;
+    l.add(e);
+    copyString(e.ssid, "Küche");
+    e.rssi = -67;
+    l.add(e);
+    copyString(e.ssid, "Gast");
+    e.rssi = -80;
+    e.security = WifiSecurity::Open;
+    l.add(e);
+    copyString(e.ssid, "Firma");
+    e.rssi = -75;
+    e.security = WifiSecurity::Enterprise;
+    l.add(e);
+    service.takeScanRequest();
+    service.publishScan(l, true);
+  }
+  std::string get(const char* key, bool masked = false) {
+    char buf[200];
+    service.get(key, masked, buf, sizeof buf);
+    return buf;
+  }
+};
+
+/// Types `text` (UTF-8) on the entry's keyboard, switching layers as a
+/// finger would.
+void typeText(TextEntry& t, const char* text) {
+  for (const char* p = text; *p != '\0';) {
+    size_t n = 1;
+    const auto c = static_cast<unsigned char>(*p);
+    if (c >= 0xC0) n = c >= 0xE0 ? 3 : 2;
+    const std::string ch(p, n);
+    p += n;
+    bool typed = false;
+    for (int attempt = 0; attempt < 4 && !typed; ++attempt) {
+      const KeyboardModel& k = t.model();
+      for (uint16_t i = 0; i < k.buttonCount(); ++i) {
+        if (ch == k.label(i)) {
+          t.onKey(i);
+          typed = true;
+          break;
+        }
+      }
+      if (typed) break;
+      const char* next = k.layer() == KeyLayer::Lower    ? icon::kShift
+                         : k.layer() == KeyLayer::Upper  ? "?123"
+                                                         : "ABC";
+      for (uint16_t i = 0; i < k.buttonCount(); ++i) {
+        if (strcmp(k.label(i), next) == 0) {
+          t.onKey(i);
+          break;
+        }
+      }
+    }
+    std::string msg = "cannot type " + ch;
+    TEST_ASSERT_TRUE_MESSAGE(typed, msg.c_str());
+  }
+}
+
+/// Taps the key `label` of the keyboard with the finger.
+void tapKey(GuiRig& r, const char* label) {
+  r.advance(40);  // a pending layer switch
+  lv_obj_t* kb = r.gui->entry().keyboard();
+  TEST_ASSERT_NOT_NULL(kb);
+  lv_obj_update_layout(kb);
+  const KeyboardModel& k = r.gui->entry().model();
+  for (uint16_t i = 0; i < k.buttonCount(); ++i) {
+    if (strcmp(k.label(i), label) != 0) continue;
+    const lv_area_t a = reinterpret_cast<lv_buttonmatrix_t*>(kb)->button_areas[i];
+    lv_area_t o;
+    lv_obj_get_coords(kb, &o);
+    r.tap(o.x1 + (a.x1 + a.x2) / 2, o.y1 + (a.y1 + a.y2) / 2);
+    return;
+  }
+  std::string msg = std::string("no key ") + label;
+  TEST_FAIL_MESSAGE(msg.c_str());
+}
+
+lv_obj_t* screen(GuiRig& r) { return lv_display_get_screen_active(r.disp); }
+
+/// The screenshots' device config: complete, or empty (setup wizard).
+ConfigFixture& shotConfig(bool complete) {
+  static ConfigFixture fx;
+  fx.service.reset();
+  if (complete) fx.fill();
+  return fx;
+}
+
+/// Scrolls the object showing `text` into view and taps it.
+void tapShown(GuiRig& r, const char* text) {
+  lv_obj_t* o = r.find(text);
+  std::string msg = std::string("not on screen: ") + text;
+  TEST_ASSERT_NOT_NULL_MESSAGE(o, msg.c_str());
+  lv_obj_scroll_to_view_recursive(o, LV_ANIM_OFF);
+  lv_obj_update_layout(screen(r));
+  r.tapText(text);
+}
+
+}  // namespace
+
+namespace {
+
 // --- Screenshot scenarios ---------------------------------------------------------------
 
 /// A battery board (MAX17048: charge rate, no current) on battery.
@@ -352,7 +474,10 @@ std::vector<Shot> shots() {
     Data s = base();
     sampleAlerts(s, false);
     return s;
-  }, [](GuiRig& r, Data&) { tab(r, Tab::Settings); });
+  }, [](GuiRig& r, Data&) {
+    r.gui->setConfig(&shotConfig(true).port);
+    tab(r, Tab::Settings);
+  });
   add("19_settings_display", [] { return base(); },
       [](GuiRig& r, Data&) { r.gui->openSubPage(Gui::SubPage::Display); });
   add("20_settings_startpage_dropdown", [] { return base(); }, [](GuiRig& r, Data&) {
@@ -433,6 +558,139 @@ std::vector<Shot> shots() {
     CameraInfo c;
     c.state = CameraState::NoCamera;
     r.gui->showCameraResult(c);
+  });
+  // --- Device config: setup wizard, keyboard, settings pages ---
+  add("40_setup_wifi_scan", [] { return base(); }, [](GuiRig& r, Data&) {
+    ConfigFixture& fx = shotConfig(false);
+    r.gui->setConfig(&fx.port);
+    fx.scan();
+    r.gui->tick(r.gui->data());
+  });
+  add("41_setup_password_hidden", [] { return base(); }, [](GuiRig& r, Data&) {
+    ConfigFixture& fx = shotConfig(false);
+    r.gui->setConfig(&fx.port);
+    fx.scan();
+    r.gui->tick(r.gui->data());
+    r.gui->pickNetwork(0);
+    typeText(r.gui->entry(), "Geheim-123");
+  });
+  add("42_setup_password_shown", [] { return base(); }, [](GuiRig& r, Data&) {
+    ConfigFixture& fx = shotConfig(false);
+    r.gui->setConfig(&fx.port);
+    fx.scan();
+    r.gui->tick(r.gui->data());
+    r.gui->pickNetwork(0);
+    typeText(r.gui->entry(), "Geheim-123");
+    r.gui->entry().setRevealed(true);
+  });
+  add("43_setup_server", [] { return base(); }, [](GuiRig& r, Data&) {
+    ConfigFixture& fx = shotConfig(false);
+    fx.service.set("wifi.ssid", "Werkstatt");
+    fx.service.set("bambuddy.url", "http://192.168.1.10:8000");
+    r.gui->setConfig(&fx.port);
+    r.gui->openSetup(Gui::SetupStep::Server);
+  });
+  add("44_setup_api_key", [] { return base(); }, [](GuiRig& r, Data&) {
+    ConfigFixture& fx = shotConfig(false);
+    fx.service.set("wifi.ssid", "Werkstatt");
+    fx.service.set("bambuddy.url", "http://192.168.1.10:8000");
+    fx.service.set("bambuddy.api_key", "bb_abcdefghijklmnop9876");
+    r.gui->setConfig(&fx.port);
+    r.gui->openSetup(Gui::SetupStep::ApiKey);
+  });
+  add("45_setup_test_running", [] { return base(); }, [](GuiRig& r, Data& s) {
+    ConfigFixture& fx = shotConfig(false);
+    fx.service.set("wifi.ssid", "Werkstatt");
+    r.gui->setConfig(&fx.port);
+    r.gui->openSetup(Gui::SetupStep::Test);
+    r.gui->takeAction();
+    for (auto& st : s.d.connection.steps) st = ui::StepState::Pending;
+    s.d.connection.step(ConnStep::Wifi) = ui::StepState::Ok;
+    s.d.connection.step(ConnStep::Server) = ui::StepState::Active;
+    r.gui->showConnection(s.bind());
+  });
+  add("46_setup_test_ok", [] { return base(); }, [](GuiRig& r, Data& s) {
+    ConfigFixture& fx = shotConfig(false);
+    fx.service.set("wifi.ssid", "Werkstatt");
+    r.gui->setConfig(&fx.port);
+    r.gui->openSetup(Gui::SetupStep::Test);
+    r.gui->takeAction();
+    r.gui->update(s.bind());
+  });
+  add("47_setup_test_key_rejected", [] { return base(); }, [](GuiRig& r, Data& s) {
+    ConfigFixture& fx = shotConfig(false);
+    fx.service.set("wifi.ssid", "Werkstatt");
+    r.gui->setConfig(&fx.port);
+    r.gui->openSetup(Gui::SetupStep::Test);
+    r.gui->takeAction();
+    s.d.connection.step(ConnStep::ApiKey) = ui::StepState::Failed;
+    s.d.connection.step(ConnStep::Data) = ui::StepState::Pending;
+    s.d.connection.error = ConnError::KeyRejected;
+    s.d.connection.httpStatus = 401;
+    r.gui->update(s.bind());
+  });
+  add("48_keyboard_letters", [] { return base(); }, [](GuiRig& r, Data&) {
+    r.gui->setConfig(&shotConfig(true).port);
+    r.gui->openSubPage(Gui::SubPage::Server);
+    r.gui->editField(Gui::Field::ServerUrl);
+    lv_textarea_set_text(r.gui->entry().field(), "http://bambuddy.local");
+  });
+  add("49_keyboard_shift", [] { return base(); }, [](GuiRig& r, Data&) {
+    r.gui->setConfig(&shotConfig(true).port);
+    r.gui->openSubPage(Gui::SubPage::Network);
+    r.gui->editField(Gui::Field::Ssid);
+    typeText(r.gui->entry(), "Wohnzimmer");
+    const KeyboardModel& k = r.gui->entry().model();
+    for (uint16_t i = 0; i < k.buttonCount(); ++i) {
+      if (strcmp(k.label(i), icon::kShift) == 0) r.gui->entry().onKey(i);
+    }
+  });
+  add("50_keyboard_symbols", [] { return base(); }, [](GuiRig& r, Data&) {
+    r.gui->setConfig(&shotConfig(true).port);
+    r.gui->openSubPage(Gui::SubPage::Network);
+    r.gui->editPassword();
+    r.gui->entry().setRevealed(true);
+    lv_textarea_set_text(r.gui->entry().field(), "");
+    typeText(r.gui->entry(), "S3cret#");
+  });
+  add("51_keyboard_error", [] { return base(); }, [](GuiRig& r, Data&) {
+    r.gui->setConfig(&shotConfig(true).port);
+    r.gui->openSubPage(Gui::SubPage::Network);
+    r.gui->editPassword();
+    lv_textarea_set_text(r.gui->entry().field(), "kurz");
+    r.gui->entryDone(true, "kurz");
+  });
+  add("52_settings_network", [] { return base(); }, [](GuiRig& r, Data&) {
+    r.gui->setConfig(&shotConfig(true).port);
+    r.gui->openSubPage(Gui::SubPage::Network);
+  });
+  add("52b_settings_network_scrolled", [] { return base(); }, [](GuiRig& r, Data&) {
+    ConfigFixture& fx = shotConfig(true);
+    fx.service.set("time.zone", "America/New_York");
+    fx.service.set("time.utc_offset", "-300");
+    fx.service.set("time.eu_dst", "off");
+    r.gui->setConfig(&fx.port);
+    r.gui->openSubPage(Gui::SubPage::Network);
+    r.advance(400);
+    lv_obj_scroll_to_view_recursive(r.find("Zeitserver (NTP)"), LV_ANIM_OFF);
+  });
+  add("53_settings_wifi_pick", [] { return base(); }, [](GuiRig& r, Data&) {
+    ConfigFixture& fx = shotConfig(true);
+    r.gui->setConfig(&fx.port);
+    r.gui->openSubPage(Gui::SubPage::WifiPick);
+    fx.scan();
+    r.gui->tick(r.gui->data());
+  });
+  add("54_settings_bambuddy_test", [] { return base(); }, [](GuiRig& r, Data& s) {
+    r.gui->setConfig(&shotConfig(true).port);
+    r.gui->openSubPage(Gui::SubPage::Server);
+    r.gui->testConnection();
+    r.gui->takeAction();
+    s.d.connection.step(ConnStep::Server) = ui::StepState::Failed;
+    s.d.connection.step(ConnStep::ApiKey) = ui::StepState::Pending;
+    s.d.connection.step(ConnStep::Data) = ui::StepState::Pending;
+    s.d.connection.error = ConnError::ServerUnreachable;
+    r.gui->update(s.bind());
   });
   return v;
 }
@@ -2108,116 +2366,6 @@ void test_fits_bytes_counts_utf8_bytes() {
 
 // --- Device config: setup wizard, keyboard, Netzwerk / Bambuddy -------------------------
 
-namespace {
-
-/// The device config in RAM, as the app hands it to the GUI.
-struct ConfigFixture {
-  ConfigService service{nullptr};
-  ServiceConfigPort port{service};
-  ConfigFixture() { service.begin(); }
-  void fill() {
-    const ConfigAssignment all[] = {{"wifi.ssid", "Werkstatt"},
-                                    {"wifi.password", "geheim-123"},
-                                    {"bambuddy.url", "http://192.168.1.10:8000"},
-                                    {"bambuddy.api_key", "bb_abcdefghijklmnop9876"}};
-    TEST_ASSERT_EQUAL(ConfigError::Ok, service.set(all, 4));
-  }
-  void scan() {
-    WifiScanList l;
-    WifiScanEntry e;
-    copyString(e.ssid, "Werkstatt");
-    e.rssi = -52;
-    e.security = WifiSecurity::WpaPsk;
-    l.add(e);
-    copyString(e.ssid, "Küche");
-    e.rssi = -67;
-    l.add(e);
-    copyString(e.ssid, "Gast");
-    e.rssi = -80;
-    e.security = WifiSecurity::Open;
-    l.add(e);
-    copyString(e.ssid, "Firma");
-    e.rssi = -75;
-    e.security = WifiSecurity::Enterprise;
-    l.add(e);
-    service.takeScanRequest();
-    service.publishScan(l, true);
-  }
-  std::string get(const char* key, bool masked = false) {
-    char buf[200];
-    service.get(key, masked, buf, sizeof buf);
-    return buf;
-  }
-};
-
-/// Types `text` (UTF-8) on the entry's keyboard, switching layers as a
-/// finger would.
-void typeText(TextEntry& t, const char* text) {
-  for (const char* p = text; *p != '\0';) {
-    size_t n = 1;
-    const auto c = static_cast<unsigned char>(*p);
-    if (c >= 0xC0) n = c >= 0xE0 ? 3 : 2;
-    const std::string ch(p, n);
-    p += n;
-    bool typed = false;
-    for (int attempt = 0; attempt < 4 && !typed; ++attempt) {
-      const KeyboardModel& k = t.model();
-      for (uint16_t i = 0; i < k.buttonCount(); ++i) {
-        if (ch == k.label(i)) {
-          t.onKey(i);
-          typed = true;
-          break;
-        }
-      }
-      if (typed) break;
-      const char* next = k.layer() == KeyLayer::Lower    ? icon::kShift
-                         : k.layer() == KeyLayer::Upper  ? "?123"
-                                                         : "ABC";
-      for (uint16_t i = 0; i < k.buttonCount(); ++i) {
-        if (strcmp(k.label(i), next) == 0) {
-          t.onKey(i);
-          break;
-        }
-      }
-    }
-    std::string msg = "cannot type " + ch;
-    TEST_ASSERT_TRUE_MESSAGE(typed, msg.c_str());
-  }
-}
-
-/// Taps the key `label` of the keyboard with the finger.
-void tapKey(GuiRig& r, const char* label) {
-  r.advance(40);  // a pending layer switch
-  lv_obj_t* kb = r.gui->entry().keyboard();
-  TEST_ASSERT_NOT_NULL(kb);
-  lv_obj_update_layout(kb);
-  const KeyboardModel& k = r.gui->entry().model();
-  for (uint16_t i = 0; i < k.buttonCount(); ++i) {
-    if (strcmp(k.label(i), label) != 0) continue;
-    const lv_area_t a = reinterpret_cast<lv_buttonmatrix_t*>(kb)->button_areas[i];
-    lv_area_t o;
-    lv_obj_get_coords(kb, &o);
-    r.tap(o.x1 + (a.x1 + a.x2) / 2, o.y1 + (a.y1 + a.y2) / 2);
-    return;
-  }
-  std::string msg = std::string("no key ") + label;
-  TEST_FAIL_MESSAGE(msg.c_str());
-}
-
-lv_obj_t* screen(GuiRig& r) { return lv_display_get_screen_active(r.disp); }
-
-/// Scrolls the object showing `text` into view and taps it.
-void tapShown(GuiRig& r, const char* text) {
-  lv_obj_t* o = r.find(text);
-  std::string msg = std::string("not on screen: ") + text;
-  TEST_ASSERT_NOT_NULL_MESSAGE(o, msg.c_str());
-  lv_obj_scroll_to_view_recursive(o, LV_ANIM_OFF);
-  lv_obj_update_layout(screen(r));
-  r.tapText(text);
-}
-
-}  // namespace
-
 void test_setup_skipped_when_config_complete() {
   ConfigFixture fx;
   fx.fill();
@@ -2446,7 +2594,7 @@ void test_settings_pages_store_through_the_config() {
   // The key: hidden while edited, stored at OK, shown masked again.
   r.tapText("API-Schlüssel");
   TEST_ASSERT_TRUE(lv_textarea_get_password_mode(r.gui->entry().field()));
-  lv_textarea_set_text(r.gui->entry().field(), "");
+  TEST_ASSERT_EQUAL_STRING("", r.gui->entry().text());  // the stored key stays hidden
   typeText(r.gui->entry(), "bb_zyxwvutsrqpo4321");
   r.tapText("OK");
   r.advance(100);
@@ -2486,12 +2634,14 @@ void test_network_page_wifi_and_time() {
   TEST_ASSERT_NOT_NULL(r.find("Werkstatt"));
   TEST_ASSERT_NOT_NULL(r.find("********"));
   TEST_ASSERT_NULL(r.find("geheim-123"));
-  // The password of the configured network.
+  // The password of the configured network: never shown again, a new one
+  // replaces it, "Abbrechen" keeps it.
   r.tapText("Passwort");
   TEST_ASSERT_TRUE(r.gui->entry().isOpen());
-  TEST_ASSERT_EQUAL_STRING("geheim-123", r.gui->entry().text());
+  TEST_ASSERT_EQUAL_STRING("", r.gui->entry().text());
   r.tapText("Abbrechen");
   r.advance(100);
+  TEST_ASSERT_EQUAL_STRING("geheim-123", fx.get("wifi.password").c_str());
   // Another network from the scan list, back to Netzwerk after the password.
   r.tapText("WLAN");
   r.advance(100);
