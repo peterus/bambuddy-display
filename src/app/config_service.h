@@ -51,6 +51,12 @@ enum class ConfigSource : uint8_t {
 
 const char* configSourceName(ConfigSource s);
 
+/// One key and its new value, for ConfigService::set() of several keys.
+struct ConfigAssignment {
+  const char* key;
+  const char* value;
+};
+
 class ConfigService {
  public:
   /// `flash` null: the configuration lives in RAM only (save() fails).
@@ -76,6 +82,10 @@ class ConfigService {
   /// Validates and stores `value` for `key`; the app applies and saves it
   /// on its next loop pass. An unchanged value counts as Ok, no change.
   ConfigError set(const char* key, const char* value);
+  /// Several keys at once, all or nothing (a Wi-Fi network and its
+  /// password): on an error nothing is changed and `failed` (if given)
+  /// receives the index of the rejected entry.
+  ConfigError set(const ConfigAssignment* list, size_t n, size_t* failed = nullptr);
   /// Value of `key` (masked: secrets as configValue() masks them).
   ConfigError get(const char* key, bool masked, char* buf, size_t size) const;
   /// Back to defaultDeviceConfig() (stored as such, see the header).

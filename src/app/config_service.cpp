@@ -87,14 +87,24 @@ void ConfigService::markChanged() {
 }
 
 ConfigError ConfigService::set(const char* key, const char* value) {
-  ConfigKey k;
-  if (!findConfigKey(key, k)) return ConfigError::UnknownKey;
+  const ConfigAssignment a{key, value};
+  return set(&a, 1);
+}
+
+ConfigError ConfigService::set(const ConfigAssignment* list, size_t n, size_t* failed) {
   LockGuard g(lock_);
   // The candidate lives in the object, not on the caller's stack: the
   // shell thread's stack is small (2 KB).
   scratch_ = current_;
-  const ConfigError e = setConfigValue(scratch_, k, value);
-  if (e != ConfigError::Ok) return e;
+  for (size_t i = 0; i < n; ++i) {
+    ConfigKey k;
+    ConfigError e = ConfigError::UnknownKey;
+    if (findConfigKey(list[i].key, k)) e = setConfigValue(scratch_, k, list[i].value);
+    if (e != ConfigError::Ok) {
+      if (failed != nullptr) *failed = i;
+      return e;
+    }
+  }
   if (memcmp(&scratch_, &current_, sizeof scratch_) == 0) return ConfigError::Ok;
   current_ = scratch_;
   markChanged();
