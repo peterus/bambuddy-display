@@ -251,6 +251,12 @@ void test_masking_hides_secrets() {
   // A short key shows nothing of itself; no prefix without '_' near the start.
   set(c, "bambuddy.api_key", "bb_short");
   TEST_ASSERT_EQUAL_STRING("********", get(c, ConfigKey::ApiKey, true).c_str());
+  set(c, "bambuddy.api_key", "bb_abcde1234");  // 12: would show 7 of 9 secret chars
+  TEST_ASSERT_EQUAL_STRING("********", get(c, ConfigKey::ApiKey, true).c_str());
+  set(c, "bambuddy.api_key", "bb_abcdefgh1234");  // 15: 8 stay hidden
+  TEST_ASSERT_EQUAL_STRING("bb_...1234", get(c, ConfigKey::ApiKey, true).c_str());
+  set(c, "bambuddy.api_key", "abcdefghijk");  // 11, no prefix
+  TEST_ASSERT_EQUAL_STRING("********", get(c, ConfigKey::ApiKey, true).c_str());
   set(c, "bambuddy.api_key", "abcdefghijklmnop");
   TEST_ASSERT_EQUAL_STRING("...mnop", get(c, ConfigKey::ApiKey, true).c_str());
   // Unset secrets stay empty (the shell shows "(not set)").

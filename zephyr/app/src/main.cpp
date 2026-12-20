@@ -100,7 +100,7 @@ BambuddyHttpClient g_client(g_tcp, "", "", config::kHttpTimeoutMs);
 constexpr const char* kServerLabel = "";
 K_MUTEX_DEFINE(g_configMutex);
 zp::ZephyrLock g_configLock(&g_configMutex);
-// ~1 KB that internal RAM cannot spare: in PSRAM where there is one. Only
+// ~1.6 KB that internal RAM cannot spare: in PSRAM where there is one. Only
 // the app and shell threads use it, never an ISR, and the flash driver
 // never reads or writes it directly (FlashLog copies through the stack).
 #ifdef CONFIG_ESP_SPIRAM
@@ -156,9 +156,11 @@ void logConfig() {
   const DeviceConfig c = g_config.current();
   char key[24];
   maskApiKey(c.apiKey, key, sizeof key);
+  char ssid[kMaskedSsidLen];
+  maskSsid(c.wifiSsid, ssid, sizeof ssid);  // as the [conn] lines
   printk("config: %s%s ssid=%s url=%s key=%s ntp=%s tz=%s\n", configSourceName(g_config.source()),
          configComplete(c) ? "" : " (not configured: pocket config set ...)",
-         c.wifiSsid[0] != '\0' ? c.wifiSsid : "-", c.serverUrl[0] != '\0' ? c.serverUrl : "-",
+         ssid[0] != '\0' ? ssid : "-", c.serverUrl[0] != '\0' ? c.serverUrl : "-",
          key[0] != '\0' ? key : "-", c.ntpServer[0] != '\0' ? c.ntpServer : "-", c.timeZone);
 }
 #endif

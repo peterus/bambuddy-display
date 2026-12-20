@@ -34,12 +34,6 @@ void LogView::setDisplayOn(bool on) {
   emit(on ? "[view] display on" : "[view] display off");
 }
 
-/// The SSID as it may appear in a log: its first character (a whole UTF-8
-/// sequence), then one '*' per further character (logs leave the device;
-/// the length still helps to tell networks apart). `out` holds at least
-/// kMaskedSsidLen bytes; an SSID is at most 32 bytes.
-constexpr size_t kMaskedSsidLen = 40;
-
 /// Length of the well-formed UTF-8 sequence at `s` (1..4), or 0 if it is
 /// none (stray continuation byte, invalid lead, truncated sequence).
 static size_t utf8Len(const char* s) {
@@ -70,7 +64,7 @@ static size_t utf8Len(const char* s) {
   return len;
 }
 
-static void maskSsid(const char* ssid, char* out, size_t size) {
+void maskSsid(const char* ssid, char* out, size_t size) {
   if (size == 0) return;
   size_t n = 0;
   if (ssid != nullptr && ssid[0] != '\0') {

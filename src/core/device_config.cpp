@@ -359,14 +359,15 @@ void maskApiKey(const char* key, char* buf, size_t size) {
     buf[0] = '\0';
     return;
   }
-  // At least 8 characters stay hidden; the prefix ("bb_") is no secret.
-  if (n < 12) {
-    put(buf, size, "********");
-    return;
-  }
+  // The prefix ("bb_") is no secret; at least 8 characters between it and
+  // the last 4 stay hidden, else nothing is shown.
   size_t prefix = 0;
   const char* us = strchr(key, '_');
   if (us != nullptr && us - key < 4) prefix = static_cast<size_t>(us - key) + 1;
+  if (n < prefix + 4 + 8) {
+    put(buf, size, "********");
+    return;
+  }
   snprintf(buf, size, "%.*s...%s", static_cast<int>(prefix), key, key + n - 4);
 }
 

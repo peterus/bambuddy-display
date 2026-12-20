@@ -258,7 +258,7 @@ Internal RAM (`dram0_0_seg`, 399108 B) cost, measured against main
 Of that, the shell thread stack is 2048 B, its context ~900 B and the UART
 RX ring 256 B (the shell thread has the lowest priority: pasted input must
 wait there while the app is busy); the
-`ConfigService` (~1.1 KB) lives in PSRAM (`.ext_ram.bss`), and the shell's
+`ConfigService` (~1.6 KB) lives in PSRAM (`.ext_ram.bss`), and the shell's
 own log backend is off (saves ~600 B).
 
 ### Applying a change

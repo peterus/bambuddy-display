@@ -80,6 +80,11 @@ void doSet(const struct shell* sh, ConfigService& c, const char* key, const char
 char g_entry[kApiKeyMax + 2];
 size_t g_entryLen = 0;
 bool g_entryOverflow = false;
+/// A byte other than a leading LF arrived. A CRLF terminal ends the command
+/// line with CR (which ran the command) and LF, and that LF reaches the
+/// entry first: it must not end the entry, or the secret would then be
+/// typed into the normal, echoing command line.
+bool g_entryStarted = false;
 ConfigKey g_entryKey = ConfigKey::Count;
 
 void wipeEntry() {
@@ -87,6 +92,7 @@ void wipeEntry() {
   for (size_t i = 0; i < sizeof g_entry; ++i) p[i] = '\0';
   g_entryLen = 0;
   g_entryOverflow = false;
+  g_entryStarted = false;
 }
 
 void finishEntry(const struct shell* sh, bool accept) {
@@ -112,6 +118,8 @@ void finishEntry(const struct shell* sh, bool accept) {
 void onEntryBytes(const struct shell* sh, uint8_t* data, size_t len, void* /*user*/) {
   for (size_t i = 0; i < len; ++i) {
     const uint8_t ch = data[i];
+    if (ch == '\n' && !g_entryStarted) continue;
+    g_entryStarted = true;
     if (ch == '\r' || ch == '\n') {
       finishEntry(sh, true);
       return;

@@ -2835,6 +2835,24 @@ void test_reset_config_goes_offline_quietly() {
   TEST_ASSERT_EQUAL(1u, r.wifi.connects);
 }
 
+void test_config_change_during_sleep_entry_is_saved() {
+  ConfigRig r;
+  const DeviceConfig seed = homeConfig();
+  // The shell sets a value while the background wake runs; the wake ends
+  // in goToSleep() without another loop() pass (a deep sleep resets).
+  r.wifi.onConnect = [&r] { r.service.set("time.ntp_server", "192.0.2.1"); };
+  App& app = r.bootWith(WakeCause::Timer, &seed);
+  TEST_ASSERT_EQUAL(AppMode::Sleeping, app.mode());
+  bool ok = false;
+  TEST_ASSERT_TRUE(r.service.savedChange(r.service.changeSeq(), ok));
+  TEST_ASSERT_TRUE(ok);
+  TEST_ASSERT_EQUAL_STRING("192.0.2.1", r.ntp.server.c_str());
+  // In flash: the next boot (after the reset of a deep sleep) has it.
+  ConfigService again(&r.nor);
+  again.begin();
+  TEST_ASSERT_EQUAL_STRING("192.0.2.1", again.current().ntpServer);
+}
+
 void test_wifi_scan_runs_on_the_app_thread() {
   ConfigRig r;
   App& app = r.bootWith(WakeCause::PowerOn);
@@ -3011,6 +3029,7 @@ int main() {
   RUN_TEST(test_time_zone_and_ntp_changes_apply);
   RUN_TEST(test_unchanged_config_does_not_refresh);
   RUN_TEST(test_reset_config_goes_offline_quietly);
+  RUN_TEST(test_config_change_during_sleep_entry_is_saved);
   RUN_TEST(test_wifi_scan_runs_on_the_app_thread);
   return UNITY_END();
 }

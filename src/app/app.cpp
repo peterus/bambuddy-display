@@ -301,9 +301,9 @@ void App::applyDeviceConfig(const DeviceConfig& c, bool atBoot) {
   persist();
 }
 
-void App::pollConfig() {
+void App::pollConfig(bool scans) {
   if (x_.config == nullptr) return;
-  if (x_.config->takeScanRequest()) {
+  if (scans && x_.config->takeScanRequest()) {
     WifiScanList list;
     const bool ok = d_.wifi.scan(list, config::kWifiScanTimeoutMs);
     d_.power.feedWatchdog();
@@ -850,6 +850,9 @@ void App::goToSleep() {
                                           config::kMotionWakeMaxStreak);
   d_.power.setMotionWake(motion);
   logSleep(plan.reason, static_cast<uint32_t>(seconds), motion);
+  // A config change the shell made while this was going on: into flash
+  // before a deep sleep resets the MCU (no scan: the radio is off).
+  pollConfig(false);
   // The RTC counts ticks of the (inaccurate) ULP oscillator: convert the
   // real sleep into ticks with the learned rate (1:1 until learned).
   d_.power.sleep(rtcTicksFor(state_.rtc, static_cast<uint32_t>(seconds)));
@@ -975,7 +978,7 @@ void App::loop() {
   if (mode_ != AppMode::Interactive && mode_ != AppMode::Alerting) return;
   d_.power.feedWatchdog();
   tone_.update();
-  pollConfig();
+  pollConfig(true);
 
   if (d_.clock.millis() - lastPowerSampleMs_ >= cfg_.powerSampleMs) samplePower();
   if (powerFilter_.mains() != mains_) onPowerChange();

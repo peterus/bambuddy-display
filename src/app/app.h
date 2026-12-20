@@ -312,9 +312,9 @@ class App {
   /// the source id. `atBoot`: before the persisted state is loaded (nothing
   /// to drop or rejoin yet).
   void applyDeviceConfig(const DeviceConfig& c, bool atBoot);
-  /// Runs a Wi-Fi scan and applies a config change requested by another
-  /// thread (AppExtras::config).
-  void pollConfig();
+  /// Runs a requested Wi-Fi scan (`scans`) and saves and applies a config
+  /// change made by another thread (AppExtras::config).
+  void pollConfig(bool scans);
   void saveSettings();
   /// Copies the learned values to flash when due (`force`: now, e.g.
   /// before a firmware update).

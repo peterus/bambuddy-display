@@ -23,6 +23,15 @@ namespace {
 
 constexpr uint32_t kSector = 4096;
 uint8_t g_block[8 * kSector];
+K_MUTEX_DEFINE(g_mutex);
+
+/// As zp::ZephyrLock: the shell and the "app" thread share the service.
+class MutexLock : public ILock {
+ public:
+  void lock() override { k_mutex_lock(&g_mutex, K_FOREVER); }
+  void unlock() override { k_mutex_unlock(&g_mutex); }
+};
+MutexLock g_lock;
 MemoryNorFlash g_nor(g_block, sizeof g_block, kSector);
 ConfigService* g_config;
 WifiScanList g_aps;
@@ -53,7 +62,7 @@ const char* run(const char* cmd, int expectRc = 0) {
 }
 
 void* setupSuite() {
-  static ConfigService config(&g_nor);
+  static ConfigService config(&g_nor, &g_lock);
   config.begin();
   g_config = &config;
   zp::shellAttach(config);
@@ -133,6 +142,21 @@ ZTEST(pocket_shell, test_hidden_entry_reads_without_echo) {
   out = shell_backend_dummy_get_output(sh(), &len);
   zassert_not_null(strstr(out, "cancelled"), "%s", out);
   zassert_equal(strcmp(g_config->current().wifiPassword, "hidden-password"), 0);
+  // A CRLF terminal: the LF after the command line must not end the entry
+  // (the secret would then be typed into the echoing command line).
+  shell_backend_dummy_clear_output(sh());
+  const char crlf[] = "pocket config set wifi.password\r\n";
+  shell_backend_dummy_push_input(sh(), crlf, sizeof crlf - 1);
+  k_msleep(300);
+  const char value[] = "crlf-password\r\n";
+  shell_backend_dummy_push_input(sh(), value, sizeof value - 1);
+  k_msleep(300);
+  out = shell_backend_dummy_get_output(sh(), &len);
+  zassert_not_null(strstr(out, "not shown"), "%s", out);
+  zassert_is_null(strstr(out, "crlf-password"), "%s", out);
+  zassert_not_null(strstr(out, "saved and applied"), "%s", out);
+  zassert_equal(strcmp(g_config->current().wifiPassword, "crlf-password"), 0, "%s",
+                g_config->current().wifiPassword);
   // A stray Enter does not clear the secret.
   run("pocket config set wifi.password");
   shell_backend_dummy_clear_output(sh());
@@ -140,7 +164,7 @@ ZTEST(pocket_shell, test_hidden_entry_reads_without_echo) {
   k_msleep(300);
   out = shell_backend_dummy_get_output(sh(), &len);
   zassert_not_null(strstr(out, "nothing entered, unchanged"), "%s", out);
-  zassert_equal(strcmp(g_config->current().wifiPassword, "hidden-password"), 0);
+  zassert_equal(strcmp(g_config->current().wifiPassword, "crlf-password"), 0);
 }
 
 ZTEST(pocket_shell, test_reset_clears) {

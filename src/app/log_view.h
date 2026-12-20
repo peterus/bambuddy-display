@@ -10,6 +10,14 @@
 
 namespace pocket {
 
+/// Room for maskSsid()'s output; an SSID is at most 32 bytes.
+constexpr size_t kMaskedSsidLen = 40;
+
+/// The SSID as it may appear in a log: its first character (a whole UTF-8
+/// sequence, else '*'), then one '*' per further character (logs leave the
+/// device; the length still helps to tell networks apart).
+void maskSsid(const char* ssid, char* out, size_t size);
+
 class LogView : public IView {
  public:
   using Sink = void (*)(const char* line);
