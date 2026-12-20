@@ -24,6 +24,7 @@
 #include <stdint.h>
 
 #include "config.h"
+#include "core/device_config.h"
 #include "core/json_parse.h"
 #include "net/bambuddy_client.h"
 #include "net/http.h"
@@ -57,6 +58,7 @@ struct BodyCaps {
 
 /// Longest API key accepted (Bambuddy keys are far shorter).
 constexpr size_t kMaxApiKeyLen = 128;
+static_assert(kMaxApiKeyLen == kApiKeyMax, "the device config must hold every valid key");
 
 /// True if `token` is 1..kMaxCameraTokenLen (bambuddy_client.h) characters
 /// of [A-Za-z0-9-_.~] (URL-safe without encoding).
@@ -76,11 +78,17 @@ constexpr const char* kCameraTokenPath = "/api/v1/printers/camera/stream-token";
 
 class BambuddyHttpClient : public IBambuddyClient {
  public:
-  /// `baseUrl` (e.g. "http://192.0.2.5:8000") is parsed once; `apiKey` is not
-  /// copied and must outlive the client. If the URL or key is invalid every
-  /// request fails with FetchError::Unreachable / Unauthorized (see valid()).
+  /// `baseUrl` (e.g. "http://192.0.2.5:8000") is parsed and `apiKey`
+  /// copied (setServer()). If the URL or key is invalid every request fails
+  /// with FetchError::Unreachable / Unauthorized (see urlValid(), keyValid()).
   BambuddyHttpClient(ITcpConnection& tcp, const char* baseUrl, const char* apiKey,
                      uint32_t timeoutMs, const BodyCaps& caps = BodyCaps{});
+
+  /// New server and key for the following requests (null counts as "").
+  void setServer(const char* baseUrl, const char* apiKey) override;
+  /// Default config::kTimeZoneName; a name that cannot be put into the
+  /// query (buildHistoryPath()) fails the history request (Unreachable).
+  void setTimeZoneName(const char* name) override;
 
   /// Budget of the snapshot request (default config::kCameraTimeoutMs).
   void setCameraTimeoutMs(uint32_t ms) { cameraTimeoutMs_ = ms; }
@@ -121,7 +129,8 @@ class BambuddyHttpClient : public IBambuddyClient {
 
   ITcpConnection& tcp_;
   UrlParts url_;
-  const char* apiKey_;
+  char apiKey_[kMaxApiKeyLen + 1] = {};
+  char timeZone_[kTimeZoneNameMax + 1] = {};
   uint32_t timeoutMs_;
   uint32_t cameraTimeoutMs_ = config::kCameraTimeoutMs;
   BodyCaps caps_;

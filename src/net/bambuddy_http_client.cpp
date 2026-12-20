@@ -10,10 +10,10 @@ namespace {
 
 /// Longest path: the history path with a 63-character zone (~155) or the
 /// snapshot path with a kMaxCameraTokenLen token (147).
-constexpr size_t kPathBufLen = 192;
+constexpr size_t kPathBufLen = 256;  // history: a long, encoded zone name
 /// Request line + headers. Worst case with a kUrlPathLen base path, a
-/// kPathBufLen path, a kUrlHostLen host and a kMaxApiKeyLen key is ~600.
-constexpr size_t kRequestBufLen = 640;
+/// kPathBufLen path, a kUrlHostLen host and a kMaxApiKeyLen key is ~660.
+constexpr size_t kRequestBufLen = 704;
 
 /// Closes the connection on every exit path.
 class StopGuard {
@@ -80,9 +80,20 @@ bool buildCameraSnapshotPath(int32_t printerId, const char* token, char* buf, si
 BambuddyHttpClient::BambuddyHttpClient(ITcpConnection& tcp, const char* baseUrl,
                                        const char* apiKey, uint32_t timeoutMs,
                                        const BodyCaps& caps)
-    : tcp_(tcp), apiKey_(apiKey), timeoutMs_(timeoutMs), caps_(caps) {
-  urlValid_ = parseBaseUrl(baseUrl, url_);
-  keyValid_ = isHeaderSafe(apiKey) && strlen(apiKey) <= kMaxApiKeyLen;
+    : tcp_(tcp), timeoutMs_(timeoutMs), caps_(caps) {
+  setServer(baseUrl, apiKey);
+  setTimeZoneName(config::kTimeZoneName);
+}
+
+void BambuddyHttpClient::setServer(const char* baseUrl, const char* apiKey) {
+  urlValid_ = baseUrl != nullptr && parseBaseUrl(baseUrl, url_);
+  keyValid_ = apiKey != nullptr && isHeaderSafe(apiKey) && strlen(apiKey) <= kMaxApiKeyLen;
+  // An invalid key is never sent (send() checks keyValid_); keep none.
+  copyString(apiKey_, keyValid_ ? apiKey : "");
+}
+
+void BambuddyHttpClient::setTimeZoneName(const char* name) {
+  copyString(timeZone_, name != nullptr ? name : "");
 }
 
 template <typename Parse>
@@ -176,7 +187,7 @@ FetchResult BambuddyHttpClient::fetchPendingQueue(int32_t printerId, QueueSnapsh
 FetchResult BambuddyHttpClient::fetchHistory(const char* day, int64_t dayStartEpoch,
                                              int64_t dayEndEpoch, HistorySnapshot& out) {
   char path[kPathBufLen];
-  if (!buildHistoryPath(day, config::kTimeZoneName, config::kHistoryFetchLimit, path,
+  if (!buildHistoryPath(day, timeZone_, config::kHistoryFetchLimit, path,
                         sizeof path)) {
     return FetchResult{FetchError::Unreachable};
   }

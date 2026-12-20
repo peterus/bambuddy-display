@@ -55,6 +55,13 @@ class IBambuddyClient {
  public:
   virtual ~IBambuddyClient() = default;
 
+  /// Server and API key to use from now on (copied; see the
+  /// implementation for invalid values). Called by the app when the device
+  /// configuration changes (core/device_config.h).
+  virtual void setServer(const char* /*baseUrl*/, const char* /*apiKey*/) {}
+  /// IANA time zone sent with the history request ("Heute" page).
+  virtual void setTimeZoneName(const char* /*name*/) {}
+
   /// GET /api/v1/printers/
   virtual FetchResult fetchPrinters(PrinterList& out) = 0;
   /// GET /api/v1/printers/{id}/status. With `ams` set, its AMS / external
@@ -94,7 +101,8 @@ bool buildPendingQueuePath(int32_t printerId, char* buf, size_t size);
 
 /// Writes the history path for local day `day` ("YYYY-MM-DD"), the IANA
 /// zone `tz` and at most `limit` entries. Returns false if `size` is too
-/// small or `day` / `tz` contain characters that are not URL safe.
+/// small or `day` / `tz` contain characters that are not URL safe ('/'
+/// and '+' in `tz` are percent-encoded).
 bool buildHistoryPath(const char* day, const char* tz, int limit, char* buf, size_t size);
 
 /// Polls printers + their status into `snap` (outcome/epoch set). A failed

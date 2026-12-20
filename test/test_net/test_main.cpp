@@ -5,6 +5,8 @@
 #include <string.h>
 #include <unity.h>
 
+#include <string>
+
 #include "net/bambuddy_client.h"
 #include "net/fake_bambuddy_client.h"
 
@@ -301,6 +303,13 @@ void test_history_path() {
   TEST_ASSERT_FALSE(buildHistoryPath("2026-12-15", nullptr, 1, buf, sizeof buf));
   TEST_ASSERT_FALSE(buildHistoryPath("2026-12-15", "UTC", 0, buf, sizeof buf));
   TEST_ASSERT_FALSE(buildHistoryPath("2026-12-15", "Europe/Vienna", 40, buf, 60));
+  // '+' would decode as a space; the longest zone name still fits.
+  TEST_ASSERT_TRUE(buildHistoryPath("2026-12-15", "Etc/GMT+5", 1, buf, sizeof buf));
+  TEST_ASSERT_NOT_NULL(strstr(buf, "&tz=Etc%2FGMT%2B5&"));
+  char big[256];
+  const std::string slashes(47, '/');
+  TEST_ASSERT_TRUE(buildHistoryPath("2026-12-15", slashes.c_str(), 1, big, sizeof big));
+  TEST_ASSERT_FALSE(buildHistoryPath("2026-12-15", "", 1, buf, sizeof buf));
 }
 
 void test_poll_all_collects_ams_index_aligned() {

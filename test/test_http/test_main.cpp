@@ -480,6 +480,52 @@ void test_client_longest_key_fits_and_longer_is_rejected() {
   TEST_ASSERT_EQUAL(2u, tcp.connects);
 }
 
+void test_client_set_server_switches_at_run_time() {
+  FakeTcpConnection tcp;
+  tcp.response = ok200("[]");
+  BambuddyHttpClient client(tcp, "", "", 1000);  // unconfigured device
+  PrinterList list;
+  TEST_ASSERT_FALSE(client.urlValid());
+  TEST_ASSERT_EQUAL(FetchError::Unreachable, client.fetchPrinters(list).error);
+  TEST_ASSERT_EQUAL(0u, tcp.connects);
+  // The caller's buffers may change afterwards: the client keeps copies.
+  char url[32] = "http://192.0.2.7:8080/bb";
+  char key[32] = "bb_newkey";
+  client.setServer(url, key);
+  memset(url, 'x', sizeof url - 1);
+  memset(key, 'x', sizeof key - 1);
+  TEST_ASSERT_TRUE(client.urlValid());
+  TEST_ASSERT_TRUE(client.keyValid());
+  TEST_ASSERT_TRUE(client.fetchPrinters(list).ok());
+  TEST_ASSERT_EQUAL_STRING("192.0.2.7", tcp.host.c_str());
+  TEST_ASSERT_EQUAL(8080, tcp.port);
+  TEST_ASSERT_EQUAL(0u, tcp.sent.find("GET /bb/api/v1/printers/ HTTP/1.0\r\n"));
+  TEST_ASSERT_TRUE(tcp.sent.find("X-API-Key: bb_newkey\r\n") != std::string::npos);
+  // Back to invalid: nothing is sent, the old key is gone.
+  client.setServer(nullptr, "bad key");
+  TEST_ASSERT_FALSE(client.urlValid());
+  TEST_ASSERT_FALSE(client.keyValid());
+  client.setServer("http://h", nullptr);
+  TEST_ASSERT_EQUAL(FetchError::Unauthorized, client.fetchPrinters(list).error);
+  TEST_ASSERT_EQUAL(1u, tcp.connects);
+}
+
+void test_client_history_uses_the_configured_zone() {
+  FakeTcpConnection tcp;
+  tcp.response = ok200("{\"items\":[],\"total\":0}");
+  BambuddyHttpClient client(tcp, "http://h", kKey, 1000);
+  HistorySnapshot h;
+  client.setTimeZoneName("America/New_York");
+  TEST_ASSERT_TRUE(client.fetchHistory("2026-12-16", 0, 1, h).ok());
+  TEST_ASSERT_TRUE(tcp.sent.find("&tz=America%2FNew_York&") != std::string::npos);
+  // A name that cannot go into the query fails before anything is sent.
+  client.setTimeZoneName("bad zone");
+  TEST_ASSERT_EQUAL(FetchError::Unreachable, client.fetchHistory("2026-12-16", 0, 1, h).error);
+  client.setTimeZoneName(nullptr);
+  TEST_ASSERT_EQUAL(FetchError::Unreachable, client.fetchHistory("2026-12-16", 0, 1, h).error);
+  TEST_ASSERT_EQUAL(1u, tcp.connects);
+}
+
 void test_client_fetch_status_passes_ams_through() {
   FakeTcpConnection tcp;
   tcp.response = ok200(loadFixture("bambuddy-1.4.0/derived/status_two_ams.json"));
@@ -800,6 +846,8 @@ int main() {
   RUN_TEST(test_client_fetch_status_passes_ams_through);
   RUN_TEST(test_client_fetch_history);
   RUN_TEST(test_client_history_cap);
+  RUN_TEST(test_client_set_server_switches_at_run_time);
+  RUN_TEST(test_client_history_uses_the_configured_zone);
   RUN_TEST(test_camera_token_validation);
   RUN_TEST(test_client_camera_token_ok);
   RUN_TEST(test_client_camera_token_unauthorized);
