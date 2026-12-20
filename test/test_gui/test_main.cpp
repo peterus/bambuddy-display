@@ -22,6 +22,7 @@
 #include "ui/camera_image.h"
 #include "ui/format.h"
 #include "ui/icons.h"
+#include "ui/keyboard.h"
 
 using namespace pocket;
 using namespace pocket::ui;
@@ -1961,6 +1962,129 @@ void test_render_cost_probe() {
   }
 }
 
+// --- Keyboard ---------------------------------------------------------------------------
+
+namespace {
+
+/// Button id of `label` on the model's current layer (fails if missing).
+uint16_t keyId(const KeyboardModel& k, const char* label) {
+  for (uint16_t i = 0; i < k.buttonCount(); ++i) {
+    if (strcmp(k.label(i), label) == 0) return i;
+  }
+  std::string msg = std::string("no key ") + label;
+  TEST_FAIL_MESSAGE(msg.c_str());
+  return 0;
+}
+
+std::string pressText(KeyboardModel& k, const char* label) {
+  const KeyPress p = k.press(keyId(k, label));
+  return p.kind == KeyKind::Text ? std::string(p.text) : std::string();
+}
+
+}  // namespace
+
+void test_keyboard_types_every_ascii_character_and_umlauts() {
+  KeyboardModel k;
+  std::string all;
+  const KeyLayer layers[] = {KeyLayer::Lower, KeyLayer::Upper, KeyLayer::Symbols};
+  for (KeyLayer want : layers) {
+    k.reset();
+    if (want == KeyLayer::Upper) k.press(keyId(k, icon::kShift));
+    if (want == KeyLayer::Symbols) k.press(keyId(k, "?123"));
+    TEST_ASSERT_EQUAL(want, k.layer());
+    // The map and the per-button accessors agree.
+    uint16_t n = 0;
+    for (const char* const* m = k.map(); (*m)[0] != '\0'; ++m) {
+      if (strcmp(*m, "\n") != 0) {
+        TEST_ASSERT_EQUAL_STRING(*m, k.label(n));
+        TEST_ASSERT_TRUE(k.width(n) >= 1 && k.width(n) <= 15);
+        ++n;
+      }
+    }
+    TEST_ASSERT_EQUAL_UINT16(n, k.buttonCount());
+    TEST_ASSERT_NULL(k.label(n));
+    for (uint16_t i = 0; i < n; ++i) {
+      KeyboardModel probe = k;
+      const KeyPress p = probe.press(i);
+      if (p.kind == KeyKind::Text) all += p.text;
+    }
+  }
+  for (char c = 0x20; c < 0x7F; ++c) {
+    std::string msg = std::string("missing '") + c + "'";
+    TEST_ASSERT_TRUE_MESSAGE(all.find(c) != std::string::npos, msg.c_str());
+  }
+  for (const char* u : {"ä", "ö", "ü", "ß", "Ä", "Ö", "Ü"}) {
+    TEST_ASSERT_TRUE_MESSAGE(all.find(u) != std::string::npos, u);
+  }
+}
+
+void test_keyboard_qwertz_rows() {
+  KeyboardModel k;
+  // German layout: z next to t, y bottom left, umlauts at the right end.
+  TEST_ASSERT_EQUAL_UINT16(keyId(k, "t") + 1, keyId(k, "z"));
+  TEST_ASSERT_EQUAL_UINT16(keyId(k, icon::kShift) + 1, keyId(k, "y"));
+  TEST_ASSERT_EQUAL_UINT16(keyId(k, "p") + 1, keyId(k, "ü"));
+  TEST_ASSERT_EQUAL_UINT16(keyId(k, "l") + 1, keyId(k, "ö"));
+  TEST_ASSERT_EQUAL_UINT16(keyId(k, "ö") + 1, keyId(k, "ä"));
+  TEST_ASSERT_EQUAL_UINT16(keyId(k, "0") + 1, keyId(k, "ß"));
+}
+
+void test_keyboard_shift_once_then_caps_lock() {
+  KeyboardModel k;
+  TEST_ASSERT_EQUAL_STRING("a", pressText(k, "a").c_str());
+  k.press(keyId(k, icon::kShift));
+  TEST_ASSERT_TRUE(k.shiftOnce());
+  TEST_ASSERT_EQUAL_STRING("Ä", pressText(k, "Ä").c_str());
+  // One letter, then lower case again.
+  TEST_ASSERT_EQUAL(KeyLayer::Lower, k.layer());
+  TEST_ASSERT_EQUAL_STRING("b", pressText(k, "b").c_str());
+  // Twice: caps lock until shift is pressed again.
+  k.press(keyId(k, icon::kShift));
+  k.press(keyId(k, icon::kShift));
+  TEST_ASSERT_TRUE(k.capsLock());
+  TEST_ASSERT_EQUAL_STRING("C", pressText(k, "C").c_str());
+  TEST_ASSERT_EQUAL_STRING("D", pressText(k, "D").c_str());
+  TEST_ASSERT_EQUAL_STRING("1", pressText(k, "1").c_str());
+  TEST_ASSERT_EQUAL(KeyLayer::Upper, k.layer());
+  // The locked shift key shows a lock.
+  k.press(keyId(k, icon::kLock));
+  TEST_ASSERT_FALSE(k.capsLock());
+  TEST_ASSERT_EQUAL(KeyLayer::Lower, k.layer());
+  // A digit or symbol after a single shift keeps the shift for the letter.
+  k.press(keyId(k, icon::kShift));
+  TEST_ASSERT_EQUAL_STRING("-", pressText(k, "-").c_str());
+  TEST_ASSERT_TRUE(k.shiftOnce());
+}
+
+void test_keyboard_symbols_layer_and_back() {
+  KeyboardModel k;
+  k.press(keyId(k, "?123"));
+  TEST_ASSERT_EQUAL(KeyLayer::Symbols, k.layer());
+  TEST_ASSERT_EQUAL_STRING("#", pressText(k, "#").c_str());
+  TEST_ASSERT_EQUAL(KeyLayer::Symbols, k.layer());  // stays for more symbols
+  TEST_ASSERT_EQUAL(KeyKind::Backspace, k.press(keyId(k, icon::kBackspace)).kind);
+  TEST_ASSERT_EQUAL(KeyKind::Ok, k.press(keyId(k, "OK")).kind);
+  TEST_ASSERT_EQUAL_STRING(" ", pressText(k, " ").c_str());
+  k.press(keyId(k, "ABC"));
+  TEST_ASSERT_EQUAL(KeyLayer::Lower, k.layer());
+  // Caps lock survives a trip to the symbols.
+  k.press(keyId(k, icon::kShift));
+  k.press(keyId(k, icon::kShift));
+  k.press(keyId(k, "?123"));
+  k.press(keyId(k, "ABC"));
+  TEST_ASSERT_TRUE(k.capsLock());
+  TEST_ASSERT_EQUAL(KeyLayer::Upper, k.layer());
+  TEST_ASSERT_EQUAL(KeyKind::None, k.press(999).kind);
+}
+
+void test_fits_bytes_counts_utf8_bytes() {
+  TEST_ASSERT_TRUE(fitsBytes(30, "ä", 32));
+  TEST_ASSERT_FALSE(fitsBytes(31, "ä", 32));
+  TEST_ASSERT_TRUE(fitsBytes(31, "a", 32));
+  TEST_ASSERT_FALSE(fitsBytes(32, "a", 32));
+  TEST_ASSERT_FALSE(fitsBytes(40, "", 32));
+}
+
 // --- Screenshots --------------------------------------------------------------------------------------
 
 void test_render_all_screens() {
@@ -2027,6 +2151,11 @@ int main(int, char**) {
   RUN_TEST(test_unchanged_data_redraws_nothing);
   RUN_TEST(test_unchanged_pages_not_rebuilt);
   RUN_TEST(test_gui_heap_budget);
+  RUN_TEST(test_keyboard_types_every_ascii_character_and_umlauts);
+  RUN_TEST(test_keyboard_qwertz_rows);
+  RUN_TEST(test_keyboard_shift_once_then_caps_lock);
+  RUN_TEST(test_keyboard_symbols_layer_and_back);
+  RUN_TEST(test_fits_bytes_counts_utf8_bytes);
   RUN_TEST(test_render_all_screens);
   RUN_TEST(test_render_cost_probe);
   return UNITY_END();

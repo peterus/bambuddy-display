@@ -71,7 +71,7 @@
 #define LV_USE_SPINBOX 0
 #define LV_USE_SPINNER 1
 #define LV_USE_SWITCH 1
-#define LV_USE_TEXTAREA 0
+#define LV_USE_TEXTAREA 1
 #define LV_USE_TABLE 0
 #define LV_USE_TABVIEW 1
 #define LV_USE_TILEVIEW 0
