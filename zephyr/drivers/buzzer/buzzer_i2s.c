@@ -7,6 +7,7 @@
 #define DT_DRV_COMPAT i2s_buzzer
 
 #include <zephyr/drivers/buzzer.h>
+#include <zephyr/drivers/buzzer/i2s_buzzer.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/i2s.h>
 #include <zephyr/kernel.h>
@@ -28,6 +29,13 @@ LOG_MODULE_REGISTER(buzzer_i2s, CONFIG_BUZZER_LOG_LEVEL);
 
 #define BUZZER_I2S_Q15_ONE 32767
 #define BUZZER_I2S_FOREVER UINT32_MAX
+
+/* Sample rates buzzer_i2s_set_sample_rate() takes */
+#define BUZZER_I2S_RATE_MIN 8000U
+#define BUZZER_I2S_RATE_MAX 96000U
+
+/* req_amplitude of a tone at the volume */
+#define BUZZER_I2S_AMPLITUDE_VOLUME (-1)
 
 /* 10^(-k/20) in Q15 for k = 0..19 dB; each further 20 dB divide by 10 */
 static const uint16_t buzzer_i2s_db_q15[20] = {
@@ -61,12 +69,22 @@ struct buzzer_i2s_data {
 	struct k_spinlock lock;
 	struct k_sem wake;
 	struct k_thread thread;
+	/* Held by the feeder thread while a stream runs, and by a rate change */
+	struct k_mutex stream_mutex;
 
 	/* Request of the API calls, under lock */
 	uint32_t req_freq;
 	uint32_t req_duration_ms;
 	uint32_t req_seq;
+	/* Peak of the requested tone, or BUZZER_I2S_AMPLITUDE_VOLUME */
+	int32_t req_amplitude;
 	uint8_t volume;
+
+	/* Statistics, under lock */
+	struct buzzer_i2s_stats stats;
+
+	/* Stream format, changed under stream_mutex only */
+	uint32_t sample_rate;
 
 	/* Synthesizer, feeder thread only */
 	uint32_t seen_seq;
@@ -81,15 +99,16 @@ struct buzzer_i2s_data {
 	/* Level the tone plays at, following the volume within a fade time */
 	int32_t level;
 	uint32_t hold_samples;
+	/* The queue was full once in this stream (see stats.min_queued) */
+	bool primed;
 };
 
-/* One sample of the full-scale sine at the phase (a full period is 2^32) */
-static int16_t buzzer_i2s_sine(uint32_t phase)
+/* The full-scale sine at idx * 2 pi / 256, idx taken modulo 256 */
+static int32_t buzzer_i2s_sine_step(uint32_t idx)
 {
-	uint32_t idx = phase >> 24;
 	uint32_t i = idx & 63U;
 
-	switch (idx >> 6) {
+	switch ((idx >> 6) & 3U) {
 	case 0:
 		return buzzer_i2s_quarter_sine[i];
 	case 1:
@@ -99,6 +118,23 @@ static int16_t buzzer_i2s_sine(uint32_t phase)
 	default:
 		return -buzzer_i2s_quarter_sine[64U - i];
 	}
+}
+
+/*
+ * One sample of the full-scale sine at the phase (a full period is 2^32),
+ * interpolated between the 256 steps of the table. Truncated to the steps,
+ * every frequency whose phase does not fall on them (1800 Hz at 16 kHz, but
+ * not 3000 Hz) carries spurs at -48 dBc; interpolated they are below -90 dBc.
+ */
+static int16_t buzzer_i2s_sine(uint32_t phase)
+{
+	uint32_t idx = phase >> 24;
+	int32_t frac = (int32_t)((phase >> 8) & 0xFFFFU);
+	int32_t a = buzzer_i2s_sine_step(idx);
+	int32_t b = buzzer_i2s_sine_step(idx + 1U);
+
+	/* |b - a| <= 804, so the product fits */
+	return (int16_t)(a + (((b - a) * frac) >> 16));
 }
 
 /* 10^(-tenths/200) in Q15: the gain of an attenuation in tenths of a dB */
@@ -167,19 +203,21 @@ static int32_t buzzer_i2s_take_request(const struct device *dev)
 	const struct buzzer_i2s_config *cfg = dev->config;
 	struct buzzer_i2s_data *data = dev->data;
 	k_spinlock_key_t key = k_spin_lock(&data->lock);
-	int32_t level = buzzer_i2s_amplitude(cfg, data->volume);
+	int32_t level = (data->req_amplitude != BUZZER_I2S_AMPLITUDE_VOLUME)
+				? data->req_amplitude
+				: buzzer_i2s_amplitude(cfg, data->volume);
 
 	if (data->req_seq != data->seen_seq) {
 		data->seen_seq = data->req_seq;
 		if (data->req_freq == BUZZER_FREQ_REST) {
 			data->samples_left = 0U;
 		} else {
-			data->phase_inc = buzzer_i2s_phase_inc(data->req_freq, cfg->sample_rate);
+			data->phase_inc = buzzer_i2s_phase_inc(data->req_freq, data->sample_rate);
 			data->samples_left =
 				(data->req_duration_ms == BUZZER_DURATION_FOREVER)
 					? BUZZER_I2S_FOREVER
 					: (uint32_t)MAX(1ULL, (uint64_t)data->req_duration_ms *
-								      cfg->sample_rate / 1000U);
+								      data->sample_rate / 1000U);
 		}
 	}
 	k_spin_unlock(&data->lock, key);
@@ -234,7 +272,8 @@ static bool buzzer_i2s_fill(const struct device *dev, int16_t *buf)
 			 * cancels the tone, which then fades out at its level.
 			 */
 			int32_t target = (level > 0) ? level : data->level;
-			int32_t step = MAX(1, cfg->max_amplitude / (int32_t)data->ramp_len);
+			int32_t step = MAX(1, MAX((int32_t)cfg->max_amplitude, target) /
+						      (int32_t)data->ramp_len);
 
 			if (data->level < target) {
 				data->level = MIN(data->level + step, target);
@@ -275,10 +314,38 @@ static int buzzer_i2s_set_enable(const struct device *dev, int value)
 	return ret;
 }
 
+/*
+ * Takes the blocks queued ahead of the one just allocated into the
+ * statistics, once the queue was full in this stream: fewer then means the
+ * feeder was late.
+ */
+static void buzzer_i2s_note_queue(const struct device *dev)
+{
+	const struct buzzer_i2s_config *cfg = dev->config;
+	struct buzzer_i2s_data *data = dev->data;
+	uint32_t queued = CONFIG_BUZZER_I2S_BLOCK_COUNT - 1U - k_mem_slab_num_free_get(cfg->slab);
+	k_spinlock_key_t key;
+
+	if (queued >= CONFIG_BUZZER_I2S_BLOCK_COUNT - 1U) {
+		data->primed = true;
+	}
+	if (!data->primed) {
+		return;
+	}
+
+	key = k_spin_lock(&data->lock);
+	data->stats.min_queued = MIN(data->stats.min_queued, queued);
+	k_spin_unlock(&data->lock, key);
+}
+
 /* Allocates, fills and queues one block; *done as buzzer_i2s_fill() */
 static int buzzer_i2s_write_block(const struct device *dev, k_timeout_t timeout, bool *done)
 {
 	const struct buzzer_i2s_config *cfg = dev->config;
+	struct buzzer_i2s_data *data = dev->data;
+	k_spinlock_key_t key;
+	uint32_t start;
+	uint32_t fill_us;
 	void *block;
 	int ret;
 
@@ -287,12 +354,25 @@ static int buzzer_i2s_write_block(const struct device *dev, k_timeout_t timeout,
 		return ret;
 	}
 
+	buzzer_i2s_note_queue(dev);
+
+	start = k_cycle_get_32();
 	*done = buzzer_i2s_fill(dev, block);
+	fill_us = k_cyc_to_us_ceil32(k_cycle_get_32() - start);
 
 	ret = i2s_write(cfg->i2s, block, BUZZER_I2S_BLOCK_BYTES);
 	if (ret < 0) {
 		k_mem_slab_free(cfg->slab, block);
 	}
+
+	key = k_spin_lock(&data->lock);
+	data->stats.max_fill_us = MAX(data->stats.max_fill_us, fill_us);
+	if (ret == 0) {
+		data->stats.blocks++;
+	} else if (ret == -EIO) {
+		data->stats.underruns++;
+	}
+	k_spin_unlock(&data->lock, key);
 
 	return ret;
 }
@@ -322,10 +402,34 @@ static int buzzer_i2s_start(const struct device *dev, bool *done)
 static uint32_t buzzer_i2s_settle_samples(const struct device *dev)
 {
 	const struct buzzer_i2s_config *cfg = dev->config;
-	uint32_t delay = (uint32_t)cfg->enable_delay_ms * cfg->sample_rate / 1000U;
+	const struct buzzer_i2s_data *data = dev->data;
+	uint32_t delay = (uint32_t)cfg->enable_delay_ms * data->sample_rate / 1000U;
 	uint32_t queued = (CONFIG_BUZZER_I2S_BLOCK_COUNT - 1U) * CONFIG_BUZZER_I2S_BLOCK_FRAMES;
 
 	return (delay > queued) ? delay - queued : 0U;
+}
+
+/* Increments a statistics counter */
+static void buzzer_i2s_count(const struct device *dev, uint32_t *counter)
+{
+	struct buzzer_i2s_data *data = dev->data;
+	k_spinlock_key_t key = k_spin_lock(&data->lock);
+
+	(*counter)++;
+	k_spin_unlock(&data->lock, key);
+}
+
+/* Whether a stream runs, for the statistics */
+static void buzzer_i2s_set_streaming(const struct device *dev, bool streaming)
+{
+	struct buzzer_i2s_data *data = dev->data;
+	k_spinlock_key_t key = k_spin_lock(&data->lock);
+
+	data->stats.streaming = streaming;
+	if (streaming) {
+		data->stats.streams++;
+	}
+	k_spin_unlock(&data->lock, key);
 }
 
 /*
@@ -344,13 +448,13 @@ static int buzzer_i2s_stream(const struct device *dev)
 	/* Longer than the whole queue takes to play */
 	k_timeout_t timeout =
 		K_MSEC(100U + 2U * CONFIG_BUZZER_I2S_BLOCK_COUNT * CONFIG_BUZZER_I2S_BLOCK_FRAMES *
-				      1000U / cfg->sample_rate);
+				      1000U / data->sample_rate);
 	/*
 	 * A block has played once the queue is full behind it: after writing
 	 * block n, at least n - BLOCK_COUNT blocks have played.
 	 */
 	uint32_t enable_after = CONFIG_BUZZER_I2S_BLOCK_COUNT +
-				DIV_ROUND_UP(CONFIG_BUZZER_I2S_LEAD_MS * cfg->sample_rate / 1000U,
+				DIV_ROUND_UP(CONFIG_BUZZER_I2S_LEAD_MS * data->sample_rate / 1000U,
 					     CONFIG_BUZZER_I2S_BLOCK_FRAMES);
 	uint32_t written = 0U;
 	bool amp_on = false;
@@ -361,6 +465,7 @@ static int buzzer_i2s_stream(const struct device *dev)
 	data->silent_samples = 0U;
 	data->ramp_pos = 0U;
 	data->mute_samples = BUZZER_I2S_FOREVER;
+	data->primed = false;
 
 	ret = buzzer_i2s_start(dev, &done);
 	written = BUZZER_I2S_PREFILL;
@@ -383,6 +488,7 @@ static int buzzer_i2s_stream(const struct device *dev)
 			 */
 			LOG_WRN("Stream underrun, restarting");
 			restarted = true;
+			buzzer_i2s_count(dev, &data->stats.restarts);
 			ret = buzzer_i2s_set_enable(dev, 0);
 			if (ret < 0) {
 				break;
@@ -390,6 +496,7 @@ static int buzzer_i2s_stream(const struct device *dev)
 			amp_on = false;
 			data->ramp_pos = 0U;
 			data->mute_samples = BUZZER_I2S_FOREVER;
+			data->primed = false;
 			(void)i2s_trigger(cfg->i2s, I2S_DIR_TX, I2S_TRIGGER_PREPARE);
 			ret = buzzer_i2s_start(dev, &done);
 			written = BUZZER_I2S_PREFILL;
@@ -400,6 +507,7 @@ static int buzzer_i2s_stream(const struct device *dev)
 
 	if (ret < 0) {
 		LOG_ERR("Stream failed (%d)", ret);
+		buzzer_i2s_count(dev, &data->stats.errors);
 	}
 
 	/* Mute first, so stopping the clocks cannot be heard */
@@ -436,20 +544,29 @@ static void buzzer_i2s_thread(void *p1, void *p2, void *p3)
 
 	for (;;) {
 		k_sem_take(&data->wake, K_FOREVER);
+		(void)k_mutex_lock(&data->stream_mutex, K_FOREVER);
 		if (buzzer_i2s_tone_pending(dev)) {
+			buzzer_i2s_set_streaming(dev, true);
 			(void)buzzer_i2s_stream(dev);
+			buzzer_i2s_set_streaming(dev, false);
 		}
+		(void)k_mutex_unlock(&data->stream_mutex);
 	}
 }
 
-static int buzzer_i2s_tone(const struct device *dev, uint32_t freq_hz, uint32_t duration_ms)
+/* A tone request; amplitude BUZZER_I2S_AMPLITUDE_VOLUME plays at the volume */
+static int buzzer_i2s_request(const struct device *dev, uint32_t freq_hz, uint32_t duration_ms,
+			      int32_t amplitude)
 {
 	struct buzzer_i2s_data *data = dev->data;
 	k_spinlock_key_t key = k_spin_lock(&data->lock);
-	bool active = (freq_hz != BUZZER_FREQ_REST) && (duration_ms != 0U) && (data->volume != 0U);
+	bool audible =
+		(amplitude == BUZZER_I2S_AMPLITUDE_VOLUME) ? (data->volume != 0U) : (amplitude > 0);
+	bool active = (freq_hz != BUZZER_FREQ_REST) && (duration_ms != 0U) && audible;
 
 	data->req_freq = active ? freq_hz : BUZZER_FREQ_REST;
 	data->req_duration_ms = duration_ms;
+	data->req_amplitude = amplitude;
 	data->req_seq++;
 	k_spin_unlock(&data->lock, key);
 
@@ -458,6 +575,106 @@ static int buzzer_i2s_tone(const struct device *dev, uint32_t freq_hz, uint32_t 
 	}
 
 	return 0;
+}
+
+static int buzzer_i2s_tone(const struct device *dev, uint32_t freq_hz, uint32_t duration_ms)
+{
+	return buzzer_i2s_request(dev, freq_hz, duration_ms, BUZZER_I2S_AMPLITUDE_VOLUME);
+}
+
+int buzzer_i2s_tone_level(const struct device *dev, uint32_t freq_hz, uint32_t duration_ms,
+			  int16_t level_db10)
+{
+	if (level_db10 > 0 || level_db10 < BUZZER_I2S_LEVEL_MIN_DB10) {
+		return -EINVAL;
+	}
+
+	return buzzer_i2s_request(dev, freq_hz, duration_ms,
+				  (int32_t)buzzer_i2s_attenuation((uint32_t)-level_db10));
+}
+
+/* Applies a sample rate to the I2S controller and the timing derived from it */
+static int buzzer_i2s_apply_rate(const struct device *dev, uint32_t rate)
+{
+	const struct buzzer_i2s_config *cfg = dev->config;
+	struct buzzer_i2s_data *data = dev->data;
+	struct i2s_config i2s_cfg = {
+		.word_size = 16U,
+		.channels = BUZZER_I2S_CHANNELS,
+		.format = I2S_FMT_DATA_FORMAT_I2S,
+		.options = I2S_OPT_BIT_CLK_CONTROLLER | I2S_OPT_FRAME_CLK_CONTROLLER,
+		.frame_clk_freq = rate,
+		.mem_slab = cfg->slab,
+		.block_size = BUZZER_I2S_BLOCK_BYTES,
+		.timeout = 100,
+	};
+	k_spinlock_key_t key;
+	int ret;
+
+	ret = i2s_configure(cfg->i2s, I2S_DIR_TX, &i2s_cfg);
+	if (ret < 0) {
+		LOG_ERR("Failed to configure I2S at %u Hz (%d)", rate, ret);
+		return ret;
+	}
+
+	key = k_spin_lock(&data->lock);
+	data->sample_rate = rate;
+	data->stats.sample_rate = rate;
+	data->ramp_len = MAX(1U, (uint32_t)((uint64_t)rate * BUZZER_I2S_RAMP_US / 1000000U));
+	data->hold_samples = (uint32_t)((uint64_t)CONFIG_BUZZER_I2S_HOLD_MS * rate / 1000U);
+	k_spin_unlock(&data->lock, key);
+
+	return 0;
+}
+
+int buzzer_i2s_set_sample_rate(const struct device *dev, uint32_t rate)
+{
+	struct buzzer_i2s_data *data = dev->data;
+	uint32_t old;
+	int ret;
+
+	if (rate < BUZZER_I2S_RATE_MIN || rate > BUZZER_I2S_RATE_MAX ||
+	    (uint64_t)rate * CONFIG_BUZZER_I2S_HOLD_MS / 1000U <=
+		    CONFIG_BUZZER_I2S_BLOCK_COUNT * CONFIG_BUZZER_I2S_BLOCK_FRAMES) {
+		return -EINVAL;
+	}
+
+	if (k_mutex_lock(&data->stream_mutex, K_NO_WAIT) < 0) {
+		return -EBUSY;
+	}
+
+	old = data->sample_rate;
+	ret = buzzer_i2s_apply_rate(dev, rate);
+	if (ret < 0) {
+		(void)buzzer_i2s_apply_rate(dev, old);
+	}
+	(void)k_mutex_unlock(&data->stream_mutex);
+
+	return ret;
+}
+
+void buzzer_i2s_get_stats(const struct device *dev, struct buzzer_i2s_stats *stats)
+{
+	struct buzzer_i2s_data *data = dev->data;
+	k_spinlock_key_t key = k_spin_lock(&data->lock);
+
+	*stats = data->stats;
+	k_spin_unlock(&data->lock, key);
+}
+
+void buzzer_i2s_reset_stats(const struct device *dev)
+{
+	struct buzzer_i2s_data *data = dev->data;
+	k_spinlock_key_t key = k_spin_lock(&data->lock);
+	bool streaming = data->stats.streaming;
+	uint32_t rate = data->stats.sample_rate;
+
+	data->stats = (struct buzzer_i2s_stats){
+		.min_queued = UINT32_MAX,
+		.sample_rate = rate,
+		.streaming = streaming,
+	};
+	k_spin_unlock(&data->lock, key);
 }
 
 static int buzzer_i2s_set_volume(const struct device *dev, uint8_t percent)
@@ -496,16 +713,6 @@ static int buzzer_i2s_init(const struct device *dev)
 {
 	const struct buzzer_i2s_config *cfg = dev->config;
 	struct buzzer_i2s_data *data = dev->data;
-	struct i2s_config i2s_cfg = {
-		.word_size = 16U,
-		.channels = BUZZER_I2S_CHANNELS,
-		.format = I2S_FMT_DATA_FORMAT_I2S,
-		.options = I2S_OPT_BIT_CLK_CONTROLLER | I2S_OPT_FRAME_CLK_CONTROLLER,
-		.frame_clk_freq = cfg->sample_rate,
-		.mem_slab = cfg->slab,
-		.block_size = BUZZER_I2S_BLOCK_BYTES,
-		.timeout = 100,
-	};
 	k_tid_t tid;
 	int ret;
 
@@ -526,18 +733,16 @@ static int buzzer_i2s_init(const struct device *dev)
 		}
 	}
 
-	ret = i2s_configure(cfg->i2s, I2S_DIR_TX, &i2s_cfg);
+	ret = buzzer_i2s_apply_rate(dev, cfg->sample_rate);
 	if (ret < 0) {
-		LOG_ERR("Failed to configure I2S (%d)", ret);
 		return ret;
 	}
 
 	data->volume = BUZZER_VOLUME_MAX;
-	data->ramp_len =
-		MAX(1U, (uint32_t)((uint64_t)cfg->sample_rate * BUZZER_I2S_RAMP_US / 1000000U));
-	data->hold_samples =
-		(uint32_t)((uint64_t)CONFIG_BUZZER_I2S_HOLD_MS * cfg->sample_rate / 1000U);
+	data->req_amplitude = BUZZER_I2S_AMPLITUDE_VOLUME;
+	data->stats.min_queued = UINT32_MAX;
 	k_sem_init(&data->wake, 0, 1);
+	k_mutex_init(&data->stream_mutex);
 
 	tid = k_thread_create(&data->thread, cfg->stack, cfg->stack_size, buzzer_i2s_thread,
 			      (void *)dev, NULL, NULL, CONFIG_BUZZER_I2S_THREAD_PRIORITY, 0,
