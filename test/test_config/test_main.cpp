@@ -409,6 +409,9 @@ void test_set_get_and_persist_across_boots() {
   TEST_ASSERT_EQUAL(LoadResult::Ok, s.begin());
   TEST_ASSERT_EQUAL_STRING("home", s.current().wifiSsid);
   TEST_ASSERT_EQUAL_STRING("bb_abcdefghijkl1234", s.current().apiKey);
+  TEST_ASSERT_FALSE(s.complete());  // no URL yet
+  TEST_ASSERT_EQUAL(ConfigError::Ok, s.set("bambuddy.url", "http://h"));
+  TEST_ASSERT_TRUE(s.complete());
 }
 
 void test_change_hand_over_and_saved_status() {
@@ -617,8 +620,12 @@ void test_every_shared_call_takes_the_lock() {
   s.scanSeq();
   WifiScanList l;
   s.scanResult(l);
+  WifiScanEntry e;
+  s.scanEntry(0, e);
+  s.scanOk();
   s.reset();
-  TEST_ASSERT_EQUAL_UINT(before + 9, lock.locks);
+  s.complete();
+  TEST_ASSERT_EQUAL_UINT(before + 12, lock.locks);
   DeviceConfig c;
   s.takeChange(c);
   s.save(c);
@@ -646,6 +653,15 @@ void test_scan_request_and_result() {
   TEST_ASSERT_TRUE(s.scanResult(out));
   TEST_ASSERT_EQUAL_UINT8(1, out.count);
   TEST_ASSERT_EQUAL_STRING("home", out.items[0].ssid);
+  WifiScanEntry one;
+  TEST_ASSERT_TRUE(s.scanEntry(0, one));
+  TEST_ASSERT_EQUAL_STRING("home", one.ssid);
+  TEST_ASSERT_EQUAL_INT8(-40, one.rssi);
+  TEST_ASSERT_FALSE(s.scanEntry(1, one));
+  TEST_ASSERT_TRUE(s.scanOk());
+  s.publishScan(WifiScanList{}, false);
+  TEST_ASSERT_FALSE(s.scanOk());
+  TEST_ASSERT_FALSE(s.scanEntry(0, one));
 }
 
 // --- Wi-Fi scan list ------------------------------------------------------------

@@ -7,6 +7,11 @@
 //
 // CONFIG_POCKET_DEMO: no Wi-Fi and no server; the scripted demo story of
 // src/app/demo.h drives the same app and screens (native_sim default).
+//
+// Otherwise Wi-Fi, server, API key, NTP server and time zone come from the
+// device config in flash (src/app/config_service.h), set with the serial
+// shell (`pocket config`, zephyr_shell.cpp). include/secrets.h is optional:
+// if present, it seeds an empty config on the first boot.
 
 #include <stdio.h>
 #include <string.h>
@@ -29,14 +34,13 @@
 #ifdef CONFIG_POCKET_DEMO
 #include "app/demo.h"
 #else
+#include "app/config_service.h"
 #include "net/bambuddy_http_client.h"
+#include "zephyr_shell.h"
 #if __has_include("secrets.h")
+// A developer's build: seeds an empty config (never a stored one).
 #include "secrets.h"
-#else
-// CI and first builds: placeholders from the committed example. The device
-// will fail to join Wi-Fi and show that on the connection screen.
-#warning "include/secrets.h missing - building with secrets.example.h placeholders"
-#include "secrets.example.h"
+#define POCKET_HAVE_SECRETS 1
 #endif
 #endif
 
@@ -87,13 +91,76 @@ DemoTimeSync g_timeSync(g_clock);
 DemoClient g_client;
 constexpr const char* kServerLabel = "Demo";
 #else
-zp::ZephyrWifi g_wifi(POCKET_WIFI_SSID, POCKET_WIFI_PASSWORD);
-zp::ZephyrTimeSync g_timeSync(config::kNtpServer);
+// Configured by App::begin() from the device config.
+zp::ZephyrWifi g_wifi;
+zp::ZephyrTimeSync g_timeSync;
 zp::ZephyrTcpConnection g_tcp;
-BambuddyHttpClient g_client(g_tcp, POCKET_BAMBUDDY_URL, POCKET_BAMBUDDY_API_KEY,
-                            config::kHttpTimeoutMs);
-char g_serverLabelBuf[kUrlHostLen + 7];  // host + ":65535"
-const char* const kServerLabel = g_serverLabelBuf;
+BambuddyHttpClient g_client(g_tcp, "", "", config::kHttpTimeoutMs);
+// The server label comes with the ViewModel (App, from the config).
+constexpr const char* kServerLabel = "";
+K_MUTEX_DEFINE(g_configMutex);
+zp::ZephyrLock g_configLock(&g_configMutex);
+// ~1 KB that internal RAM cannot spare: in PSRAM where there is one. Only
+// the app and shell threads use it, never an ISR, and the flash driver
+// never reads or writes it directly (FlashLog copies through the stack).
+#ifdef CONFIG_ESP_SPIRAM
+__attribute__((section(".ext_ram.bss")))
+#endif
+ConfigService g_config(kSettingsArea >= 0 ? &g_flash : nullptr, &g_configLock);
+
+/// The values of include/secrets.h as a config (false: no secrets.h). The
+/// values are never logged; a rejected one is named by its key only.
+bool secretsSeed(DeviceConfig& c) {
+#ifdef POCKET_HAVE_SECRETS
+  c = defaultDeviceConfig();
+  const struct {
+    ConfigKey key;
+    const char* value;
+  } values[] = {
+#ifdef POCKET_WIFI_SSID
+      {ConfigKey::WifiSsid, POCKET_WIFI_SSID},
+#endif
+#ifdef POCKET_WIFI_PASSWORD
+      {ConfigKey::WifiPassword, POCKET_WIFI_PASSWORD},
+#endif
+#ifdef POCKET_BAMBUDDY_URL
+      {ConfigKey::ServerUrl, POCKET_BAMBUDDY_URL},
+#endif
+#ifdef POCKET_BAMBUDDY_API_KEY
+      {ConfigKey::ApiKey, POCKET_BAMBUDDY_API_KEY},
+#endif
+#ifdef POCKET_NTP_SERVER
+      {ConfigKey::NtpServer, POCKET_NTP_SERVER},
+#endif
+#ifdef POCKET_TIME_ZONE
+      {ConfigKey::TimeZone, POCKET_TIME_ZONE},
+#endif
+      {ConfigKey::Count, nullptr},
+  };
+  for (const auto& v : values) {
+    if (v.value == nullptr) continue;
+    const ConfigError e = setConfigValue(c, v.key, v.value);
+    if (e != ConfigError::Ok) {
+      LOG_WRN("secrets.h: %s ignored (%s)", configKeyName(v.key), configErrorText(e));
+    }
+  }
+  return true;
+#else
+  ARG_UNUSED(c);
+  return false;
+#endif
+}
+
+/// One boot line about the config; secrets masked.
+void logConfig() {
+  const DeviceConfig c = g_config.current();
+  char key[24];
+  maskApiKey(c.apiKey, key, sizeof key);
+  printk("config: %s%s ssid=%s url=%s key=%s ntp=%s tz=%s\n", configSourceName(g_config.source()),
+         configComplete(c) ? "" : " (not configured: pocket config set ...)",
+         c.wifiSsid[0] != '\0' ? c.wifiSsid : "-", c.serverUrl[0] != '\0' ? c.serverUrl : "-",
+         key[0] != '\0' ? key : "-", c.ntpServer[0] != '\0' ? c.ntpServer : "-", c.timeZone);
+}
 #endif
 
 UiContext uiContext() {
@@ -120,9 +187,8 @@ AppConfig appConfig() {
   AppConfig c;
 #ifdef CONFIG_POCKET_DEMO
   c.sourceId = 0xDE70DE70u;
-#else
-  c.sourceId = crc32(POCKET_BAMBUDDY_URL, strlen(POCKET_BAMBUDDY_URL));
 #endif
+  // Otherwise App::begin() derives it from the device config's URL.
   return c;
 }
 
@@ -131,6 +197,9 @@ AppExtras appExtras() {
   x.flash = &g_flash;
   x.powerLog = &g_powerLog;
   if (g_speaker.ready()) x.speaker = &g_speaker;
+#ifndef CONFIG_POCKET_DEMO
+  x.config = &g_config;
+#endif
   return x;
 }
 
@@ -139,6 +208,15 @@ AppExtras appExtras() {
 int main() {
   g_power.begin();  // reset cause, watchdog — first
   g_clock.begin();
+#ifndef CONFIG_POCKET_DEMO
+  {
+    DeviceConfig seed;
+    const bool haveSeed = secretsSeed(seed);
+    g_config.begin(haveSeed ? &seed : nullptr);
+    // From now on the shell may edit it (App applies the changes).
+    zp::shellAttach(g_config);
+  }
+#endif
   g_buzzer.begin();
   g_speaker.begin();
   // Constructed here, not as globals: the panel queries its driver, and
@@ -165,10 +243,9 @@ int main() {
          wakeCauseName(g_power.wakeCause()));
   g_client.setPollCounter(&app.state().counters.polls);
 #else
-  formatServerLabel(POCKET_BAMBUDDY_URL, g_serverLabelBuf, sizeof g_serverLabelBuf);
-  printk("Bambuddy Pocket %s (Zephyr) wake=%s url=%s key=%s\n", kFirmwareVersion,
-         wakeCauseName(g_power.wakeCause()), g_client.urlValid() ? "ok" : "INVALID",
-         g_client.keyValid() ? "ok" : "INVALID");
+  printk("Bambuddy Pocket %s (Zephyr) wake=%s\n", kFirmwareVersion,
+         wakeCauseName(g_power.wakeCause()));
+  logConfig();
 #endif
 
   // The persisted record must fit the state store, otherwise every save

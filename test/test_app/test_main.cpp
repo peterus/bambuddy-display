@@ -1100,6 +1100,39 @@ void test_log_view_masks_ssid() {
   }
 }
 
+void test_log_view_says_not_configured_and_uses_the_config_zone() {
+  g_log.clear();
+  LogView view(captureLine);
+  ViewModel m;
+  m.connection.wifi = StepState::Failed;
+  m.connection.wifiResult = WifiResult::NotConfigured;
+  m.connection.ssid = "";
+  view.showConnection(m);
+  TEST_ASSERT_NOT_EQUAL(std::string::npos, g_log.find(" NOT CONFIGURED) server="));
+  g_log.clear();
+  m.connection.wifiResult = WifiResult::Timeout;
+  view.showConnection(m);
+  TEST_ASSERT_EQUAL(std::string::npos, g_log.find("NOT CONFIGURED"));
+  // Times in the zone of the device config (the ViewModel's), not the
+  // constructor's default.
+  PollSnapshot poll;
+  poll.outcome = PollOutcome::Ok;
+  m.poll = &poll;
+  m.hasData = true;
+  m.lastSuccessEpoch = kDay;  // 10:00 UTC
+  TimeZone utc;
+  utc.utcOffsetMin = 0;
+  utc.euDst = false;
+  m.tz = &utc;
+  g_log.clear();
+  view.showData(m);
+  TEST_ASSERT_NOT_EQUAL(std::string::npos, g_log.find("[data] updated 10:00"));
+  m.tz = nullptr;  // the default (Vienna)
+  g_log.clear();
+  view.showData(m);
+  TEST_ASSERT_NOT_EQUAL(std::string::npos, g_log.find("[data] updated 11:00"));
+}
+
 void test_log_view_runs_end_to_end() {
   g_log.clear();
   FakeClock clock;
@@ -2873,6 +2906,7 @@ int main() {
   RUN_TEST(test_failed_ntp_not_retried_on_refresh);
   RUN_TEST(test_manual_refresh_restarts_idle_timer);
   RUN_TEST(test_log_view_masks_ssid);
+  RUN_TEST(test_log_view_says_not_configured_and_uses_the_config_zone);
   RUN_TEST(test_log_view_runs_end_to_end);
   RUN_TEST(test_state_from_other_source_discarded);
   RUN_TEST(test_mains_detected_never_sleeps_and_polls_every_30s);

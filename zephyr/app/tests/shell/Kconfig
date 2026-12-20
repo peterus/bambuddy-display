@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# The app's option that builds the shell commands (zephyr/app/Kconfig).
+config POCKET_SHELL
+	bool
+	default y
+
+source "Kconfig.zephyr"

@@ -41,3 +41,24 @@ tests:
       regex:
         - "\\[perf\\] frame timing log on \\(\\d+x\\d+\\)"
         - "\\[perf\\] fps=[0-9]+ refr=[0-9.]+/[0-9.]+ sync=[0-9.]+ render=[0-9.]+ flush=[0-9.]+ vsync=[0-9.]+ ms px=[0-9]+% loop=[0-9.]+ ms idle=[0-9]+% heap="
+  # The real firmware path on native_sim (no Wi-Fi there): an empty device
+  # config in the flash simulator, the shell built in, the not-configured
+  # connection state, and no crash or hot loop without a network.
+  pocket.app.config:
+    platform_allow:
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64
+    extra_args:
+      - EXTRA_CONF_FILE=headless.conf
+      - EXTRA_DTC_OVERLAY_FILE=headless.overlay
+    extra_configs:
+      - CONFIG_POCKET_DEMO=n
+    harness: console
+    harness_config:
+      type: multi_line
+      ordered: true
+      regex:
+        - "Bambuddy Pocket .* \\(Zephyr\\) wake="
+        - "config: defaults \\(not configured: pocket config set \\.\\.\\.\\) ssid=- url=- key=- ntp=pool.ntp.org tz=Europe/Vienna"
+        - "\\[conn\\] wifi=failed\\(.* NOT CONFIGURED\\) server=skipped"

@@ -71,6 +71,8 @@ class ConfigService {
 
   /// Copy of the configuration, pending changes included.
   DeviceConfig current() const;
+  /// configComplete() of current() (without the copy).
+  bool complete() const;
   /// Validates and stores `value` for `key`; the app applies and saves it
   /// on its next loop pass. An unchanged value counts as Ok, no change.
   ConfigError set(const char* key, const char* value);
@@ -90,6 +92,10 @@ class ConfigService {
   uint32_t scanSeq() const;
   /// The last scan's result (false: the radio could not scan).
   bool scanResult(WifiScanList& out) const;
+  /// One entry of it (false past the end), without copying the list.
+  bool scanEntry(uint8_t i, WifiScanEntry& out) const;
+  /// The radio could scan (the return value of scanResult()).
+  bool scanOk() const;
 
   // --- App thread ----------------------------------------------------------------
 

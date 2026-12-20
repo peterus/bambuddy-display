@@ -53,6 +53,7 @@ target_sources(app PRIVATE
   src/zephyr_io.cpp
   src/zephyr_sleep.cpp
   src/perf.cpp
+  $<$<BOOL:${CONFIG_POCKET_SHELL}>:${CMAKE_CURRENT_LIST_DIR}/src/zephyr_shell.cpp>
   ${POCKET_SHARED_SOURCES}
   ${POCKET_FONTS}
 )

@@ -16,6 +16,7 @@ class LogView : public IView {
   using DisplayPower = void (*)(bool on);
 
   /// `display` (optional) switches the backlight; LogView never draws.
+  /// `tz` formats the times while the ViewModel carries none (ViewModel::tz).
   explicit LogView(Sink sink, DisplayPower display = nullptr, const TimeZone& tz = TimeZone{})
       : sink_(sink), display_(display), tz_(tz) {}
 
@@ -30,6 +31,7 @@ class LogView : public IView {
 
  private:
   void emit(const char* line);
+  const TimeZone& zoneOf(const ViewModel& m) const;
 
   Sink sink_;
   DisplayPower display_;

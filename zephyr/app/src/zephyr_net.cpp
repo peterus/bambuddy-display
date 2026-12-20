@@ -16,6 +16,8 @@
 #include <zephyr/net/net_mgmt.h>
 #include <zephyr/net/socket.h>
 #include <zephyr/sys/fdtable.h>
+
+#include "core/model.h"
 #ifdef CONFIG_SNTP
 #include <zephyr/net/sntp.h>
 #endif
@@ -49,7 +51,7 @@ uint32_t sntpTryMs(uint32_t budgetMs) {
 }
 #endif
 
-bool hasIpv4(struct net_if* iface) {
+[[maybe_unused]] bool hasIpv4(struct net_if* iface) {
 #ifdef CONFIG_NET_IPV4
   return iface != nullptr &&
          net_if_ipv4_get_global_addr(iface, NET_ADDR_PREFERRED) != nullptr;
@@ -86,11 +88,17 @@ bool ifaceStatus(struct wifi_iface_status& st) {
 
 // --- Wi-Fi -------------------------------------------------------------------
 
+void ZephyrWifi::setCredentials(const char* ssid, const char* password) {
+  copyString(ssid_, ssid != nullptr ? ssid : "");
+  copyString(password_, password != nullptr ? password : "");
+}
+
 WifiResult ZephyrWifi::join(const WifiAp* hint, uint32_t timeoutMs) {
 #ifdef CONFIG_WIFI
   struct net_if* iface = wifiIface();
   if (iface == nullptr) return WifiResult::NoModule;
   if (isConnected()) return WifiResult::Connected;
+  if (ssid_[0] == '\0') return WifiResult::NotConfigured;
   if (!g_wifiCbAdded) {
     net_mgmt_init_event_callback(&g_wifiCb, onWifiEvent, NET_EVENT_WIFI_CONNECT_RESULT);
     net_mgmt_add_event_callback(&g_wifiCb);
@@ -218,6 +226,102 @@ int16_t ZephyrWifi::rssi() {
 #endif
 }
 
+#ifdef CONFIG_WIFI
+namespace {
+
+// Scan results arrive on the net_mgmt event thread; ZephyrWifi::scan()
+// waits for them on the app thread. g_scanOut is only set while it waits.
+K_SEM_DEFINE(g_scanDone, 0, 1);
+K_MUTEX_DEFINE(g_scanLock);
+WifiScanList* g_scanOut = nullptr;
+struct net_mgmt_event_callback g_scanCb;
+bool g_scanCbAdded = false;
+
+WifiSecurity securityOf(enum wifi_security_type t) {
+  switch (t) {
+    case WIFI_SECURITY_TYPE_NONE:
+      return WifiSecurity::Open;
+    case WIFI_SECURITY_TYPE_WEP:
+      return WifiSecurity::Wep;
+    case WIFI_SECURITY_TYPE_PSK:
+    case WIFI_SECURITY_TYPE_PSK_SHA256:
+    case WIFI_SECURITY_TYPE_WPA_PSK:
+    case WIFI_SECURITY_TYPE_FT_PSK:
+      return WifiSecurity::WpaPsk;
+    case WIFI_SECURITY_TYPE_SAE_HNP:
+    case WIFI_SECURITY_TYPE_SAE_H2E:
+    case WIFI_SECURITY_TYPE_SAE_AUTO:
+    case WIFI_SECURITY_TYPE_WPA_AUTO_PERSONAL:
+    case WIFI_SECURITY_TYPE_FT_SAE:
+      return WifiSecurity::Wpa3Sae;
+    case WIFI_SECURITY_TYPE_EAP:
+    case WIFI_SECURITY_TYPE_EAP_PEAP_MSCHAPV2:
+    case WIFI_SECURITY_TYPE_EAP_PEAP_GTC:
+    case WIFI_SECURITY_TYPE_EAP_TTLS_MSCHAPV2:
+    case WIFI_SECURITY_TYPE_EAP_PEAP_TLS:
+      return WifiSecurity::Enterprise;
+    default:
+      break;
+  }
+  return WifiSecurity::Other;
+}
+
+void onScanEvent(struct net_mgmt_event_callback* cb, uint64_t event, struct net_if* /*iface*/) {
+  if (event == NET_EVENT_WIFI_SCAN_DONE) {
+    k_sem_give(&g_scanDone);
+    return;
+  }
+  if (event != NET_EVENT_WIFI_SCAN_RESULT) return;
+  const auto* r = static_cast<const struct wifi_scan_result*>(cb->info);
+  if (r == nullptr) return;
+  WifiScanEntry e;
+  const size_t n = r->ssid_length < sizeof e.ssid - 1 ? r->ssid_length : sizeof e.ssid - 1;
+  memcpy(e.ssid, r->ssid, n);
+  e.ssid[n] = '\0';
+  e.rssi = r->rssi;
+  e.channel = r->channel;
+  e.security = securityOf(r->security);
+  k_mutex_lock(&g_scanLock, K_FOREVER);
+  if (g_scanOut != nullptr) g_scanOut->add(e);
+  k_mutex_unlock(&g_scanLock);
+}
+
+}  // namespace
+#endif
+
+bool ZephyrWifi::scan(WifiScanList& out, uint32_t timeoutMs) {
+  out = WifiScanList{};
+#ifdef CONFIG_WIFI
+  struct net_if* iface = wifiIface();
+  if (iface == nullptr) return false;
+  if (!g_scanCbAdded) {
+    net_mgmt_init_event_callback(&g_scanCb, onScanEvent,
+                                 NET_EVENT_WIFI_SCAN_RESULT | NET_EVENT_WIFI_SCAN_DONE);
+    net_mgmt_add_event_callback(&g_scanCb);
+    g_scanCbAdded = true;
+  }
+  k_mutex_lock(&g_scanLock, K_FOREVER);
+  g_scanOut = &out;
+  k_mutex_unlock(&g_scanLock);
+  k_sem_reset(&g_scanDone);
+  const int rc = net_mgmt(NET_REQUEST_WIFI_SCAN, iface, nullptr, 0);
+  bool ok = rc == 0;
+  if (!ok) {
+    LOG_WRN("Wi-Fi scan request failed (%d)", rc);
+  } else if (k_sem_take(&g_scanDone, K_MSEC(timeoutMs)) != 0) {
+    LOG_WRN("Wi-Fi scan: no end within %u ms", static_cast<unsigned>(timeoutMs));
+  }
+  k_mutex_lock(&g_scanLock, K_FOREVER);
+  g_scanOut = nullptr;
+  k_mutex_unlock(&g_scanLock);
+  if (ok) LOG_INF("Wi-Fi scan: %u networks", static_cast<unsigned>(out.count));
+  return ok;
+#else
+  ARG_UNUSED(timeoutMs);
+  return false;
+#endif
+}
+
 void ZephyrWifi::powerOff() {
   disconnect();
   // The ESP32 Wi-Fi driver has no separate radio power-down call; the
@@ -237,6 +341,10 @@ bool ZephyrWifi::localIp(char* buf, size_t size) {
 }
 
 // --- SNTP --------------------------------------------------------------------
+
+void ZephyrTimeSync::setServer(const char* host) {
+  copyString(server_, host != nullptr ? host : "");
+}
 
 bool ZephyrTimeSync::sync(uint32_t timeoutMs, int64_t& epochOut) {
 #ifdef CONFIG_SNTP
@@ -278,8 +386,10 @@ bool ZephyrTimeSync::sync(uint32_t timeoutMs, int64_t& epochOut) {
 bool ZephyrTcpConnection::linkUp() {
 #ifdef CONFIG_WIFI
   return hasIpv4(wifiIface());
-#else
+#elif defined(CONFIG_NETWORKING)
   return hasIpv4(net_if_get_default());
+#else
+  return false;  // native_sim without a network stack
 #endif
 }
 

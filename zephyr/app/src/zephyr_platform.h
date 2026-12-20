@@ -21,13 +21,16 @@
 // same code runs on native_sim and on every board.
 //
 // Everything is called from one thread (main);
-// only ZephyrTouch is fed from the input thread (atomic snapshot).
+// only ZephyrTouch is fed from the input thread (atomic snapshot), and
+// ZephyrLock guards what the shell thread shares with main
+// (src/app/config_service.h).
 
 #include <stddef.h>
 #include <stdint.h>
 
 #include <zephyr/kernel.h>
 
+#include "core/device_config.h"
 #include "net/bambuddy_http_client.h"
 #include "platform/platform.h"
 #include "platform/tone.h"
@@ -60,31 +63,46 @@ class ZephyrClock : public IClock {
 // --- Network -----------------------------------------------------------------
 
 /// Station on the default Wi-Fi interface (net_mgmt Wi-Fi API), DHCPv4.
+/// The network comes from the device config (setCredentials(), copied).
 class ZephyrWifi : public IWifi {
  public:
-  ZephyrWifi(const char* ssid, const char* password) : ssid_(ssid), password_(password) {}
   WifiResult join(const WifiAp* hint, uint32_t timeoutMs) override;
   void disconnect() override;
   bool currentAp(WifiAp& out) override;
   bool isConnected() override;
   int16_t rssi() override;
   const char* ssid() override { return ssid_; }
+  void setCredentials(const char* ssid, const char* password) override;
+  /// Active scan of all channels (NET_REQUEST_WIFI_SCAN).
+  bool scan(WifiScanList& out, uint32_t timeoutMs) override;
   void powerOff() override;
   bool localIp(char* buf, size_t size) override;
 
  private:
-  const char* ssid_;
-  const char* password_;
+  char ssid_[kWifiSsidMax + 1] = {};
+  char password_[kWifiPasswordMax + 1] = {};
 };
 
-/// One SNTP query (Zephyr SNTP client, DNS via getaddrinfo).
+/// One SNTP query (Zephyr SNTP client, DNS via getaddrinfo) to the
+/// configured server (setServer()), then CONFIG_POCKET_NTP_FALLBACK_SERVER.
 class ZephyrTimeSync : public ITimeSync {
  public:
-  explicit ZephyrTimeSync(const char* server) : server_(server) {}
   bool sync(uint32_t timeoutMs, int64_t& epochOut) override;
+  void setServer(const char* host) override;
 
  private:
-  const char* server_;
+  char server_[kNtpServerMax + 1] = {};
+};
+
+/// ILock on a Zephyr mutex (defined with K_MUTEX_DEFINE by the owner).
+class ZephyrLock : public ILock {
+ public:
+  explicit ZephyrLock(struct k_mutex* m) : m_(m) {}
+  void lock() override { k_mutex_lock(m_, K_FOREVER); }
+  void unlock() override { k_mutex_unlock(m_); }
+
+ private:
+  struct k_mutex* m_;
 };
 
 /// Plain TCP over the BSD socket API (zsock_*), non-blocking with one

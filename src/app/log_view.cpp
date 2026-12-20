@@ -91,16 +91,21 @@ static void maskSsid(const char* ssid, char* out, size_t size) {
   out[n] = '\0';
 }
 
+const TimeZone& LogView::zoneOf(const ViewModel& m) const { return m.tz != nullptr ? *m.tz : tz_; }
+
 void LogView::showConnection(const ViewModel& m) {
   const ConnectionView& c = m.connection;
   char ssid[kMaskedSsidLen];
   maskSsid(c.ssid, ssid, sizeof ssid);
   char line[kLineLen];
   snprintf(line, sizeof line,
-           "[conn] wifi=%s(%s %ddBm %s/%u/%lums) server=%s key=%s data=%s outcome=%s ntp=%s",
+           "[conn] wifi=%s(%s %ddBm %s/%u/%lums%s) server=%s key=%s data=%s outcome=%s ntp=%s",
            stepStateName(c.wifi), ssid, static_cast<int>(c.rssi),
            wifiJoinPathName(c.wifiJoinPath), static_cast<unsigned>(c.wifiAttempts),
            static_cast<unsigned long>(c.wifiJoinMs),
+           c.wifi == StepState::Failed && c.wifiResult == WifiResult::NotConfigured
+               ? " NOT CONFIGURED"
+               : "",
            stepStateName(c.server), stepStateName(c.apiKey), stepStateName(c.data),
            outcomeName(c.outcome), c.timeSynced ? "ok" : "-");
   emit(line);
@@ -109,7 +114,7 @@ void LogView::showConnection(const ViewModel& m) {
 void LogView::showData(const ViewModel& m) {
   char line[kLineLen];
   char clock[8];
-  formatClock(m.lastSuccessEpoch, tz_, clock, sizeof clock);
+  formatClock(m.lastSuccessEpoch, zoneOf(m), clock, sizeof clock);
   snprintf(line, sizeof line, "[data] updated %s%s last=%s printers=%u queue=%u%s alerts=%u/%u",
            m.hasData ? clock : "--:--", m.stale ? " STALE" : "", outcomeName(m.lastOutcome),
            m.hasData && m.poll != nullptr ? static_cast<unsigned>(m.poll->printerCount) : 0u,
@@ -123,7 +128,7 @@ void LogView::showData(const ViewModel& m) {
     const PrinterStatus& p = m.poll->printers[i];
     char eta[8] = "--:--";
     if (p.remainingMin >= 0 && m.lastSuccessEpoch > 0) {
-      formatClock(etaEpoch(p, m.lastSuccessEpoch), tz_, eta, sizeof eta);
+      formatClock(etaEpoch(p, m.lastSuccessEpoch), zoneOf(m), eta, sizeof eta);
     }
     snprintf(line, sizeof line, "[data]  %s %s%s %.0f%% eta %s %s", p.name,
              p.available ? printStateName(p.state) : "N/A", p.connected ? "" : " (offline)",
@@ -168,7 +173,7 @@ void LogView::showAlerts(const ViewModel& m) {
   for (size_t i = 0; i < n && i < 5; ++i) {
     const AlertLogEntry& e = log->newest(i);
     char clock[8];
-    formatClock(e.event.epoch, tz_, clock, sizeof clock);
+    formatClock(e.event.epoch, zoneOf(m), clock, sizeof clock);
     snprintf(line, sizeof line, "[alerts]  %s%s %s %s %s", e.acknowledged ? "" : "* ",
              e.event.epoch > 0 ? clock : "--:--", alertKindName(e.event.kind),
              e.event.printerName, e.event.detail);

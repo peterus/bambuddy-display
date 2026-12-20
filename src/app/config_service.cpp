@@ -77,6 +77,11 @@ DeviceConfig ConfigService::current() const {
   return current_;
 }
 
+bool ConfigService::complete() const {
+  LockGuard g(lock_);
+  return configComplete(current_);
+}
+
 void ConfigService::markChanged() {
   if (++changeSeq_ == 0) changeSeq_ = 1;
 }
@@ -134,6 +139,18 @@ bool ConfigService::scanResult(WifiScanList& out) const {
   LockGuard g(lock_);
   out = scan_;
   return scanOk_;
+}
+
+bool ConfigService::scanOk() const {
+  LockGuard g(lock_);
+  return scanOk_;
+}
+
+bool ConfigService::scanEntry(uint8_t i, WifiScanEntry& out) const {
+  LockGuard g(lock_);
+  if (i >= scan_.count) return false;
+  out = scan_.items[i];
+  return true;
 }
 
 bool ConfigService::takeChange(DeviceConfig& out) {
