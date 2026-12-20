@@ -13,7 +13,7 @@ description: |
     The stream only runs while a tone plays and for a short hold after it, so the gaps of a beep
     pattern do not restart it; then the stream is dropped and the amplifier disabled. A stream
     starts on silence (CONFIG_BUZZER_I2S_LEAD_MS) before the amplifier is enabled, and the tone
-    starts enable-delay-ms after the enable.
+    starts at least enable-delay-ms after the enable (the silence already queued counts).
 
     Example:
 

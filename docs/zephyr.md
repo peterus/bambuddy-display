@@ -442,11 +442,13 @@ once on the chosen output, also in quiet hours.
   dB off (30 dB on the CrowPanel). The default volume is 40 %.
 - **No pop at the start:** a stream starts on silence with the amplifier
   still disabled; after `CONFIG_BUZZER_I2S_LEAD_MS` (20 ms) of running
-  clocks and zero data the amplifier is enabled, and the tone follows
-  `enable-delay-ms` (10 ms on the CrowPanel) later. The first tone of a
-  stream therefore starts about 35 ms later than the ones after it, and as
-  the app times the notes, the first note of a pattern is that much
-  shorter.
+  clocks and zero data (rounded up to whole 8 ms blocks: 24 ms) the
+  amplifier is enabled, and the tone follows at least `enable-delay-ms`
+  (10 ms on the CrowPanel) later; the silence already queued counts, so in
+  practice it is the queue, 32 ms. The first tone of a stream therefore
+  plays about 56 ms after the request, a later one about 32 ms after it
+  (the queue). The app times the notes, so the first note of a pattern is
+  about 24 ms shorter.
 - **No pops between beeps:** after a tone the stream keeps playing silence
   for `CONFIG_BUZZER_I2S_HOLD_MS` (300 ms), so the gaps of a pattern
   neither restart the I2S nor send an I2C command. Then the driver mutes

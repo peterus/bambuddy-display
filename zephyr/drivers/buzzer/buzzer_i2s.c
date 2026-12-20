@@ -78,6 +78,8 @@ struct buzzer_i2s_data {
 	uint32_t mute_samples;
 	uint32_t ramp_pos;
 	uint32_t ramp_len;
+	/* Level the tone plays at, following the volume within a fade time */
+	int32_t level;
 	uint32_t hold_samples;
 };
 
@@ -137,8 +139,12 @@ static int32_t buzzer_i2s_amplitude(const struct buzzer_i2s_config *cfg, uint8_t
 /* The fade gain at a ramp position in Q15: sin^2(pi/2 * pos / len) */
 static int32_t buzzer_i2s_fade(uint32_t pos, uint32_t len)
 {
-	/* Position in the quarter sine table in 1/256 steps */
-	uint32_t x = (uint32_t)(((uint64_t)pos * 64U * 256U) / len);
+	if (pos >= len) {
+		return BUZZER_I2S_Q15_ONE;
+	}
+
+	/* Position in the quarter sine table in 1/256 steps (pos < len <= 2^16) */
+	uint32_t x = pos * 64U * 256U / len;
 	uint32_t i = MIN(x >> 8, 63U);
 	uint32_t f = x - (i << 8);
 	int32_t a = buzzer_i2s_quarter_sine[i];
@@ -187,6 +193,7 @@ static int32_t buzzer_i2s_take_request(const struct device *dev)
  */
 static bool buzzer_i2s_fill(const struct device *dev, int16_t *buf)
 {
+	const struct buzzer_i2s_config *cfg = dev->config;
 	struct buzzer_i2s_data *data = dev->data;
 	int32_t level = buzzer_i2s_take_request(dev);
 
@@ -214,15 +221,30 @@ static bool buzzer_i2s_fill(const struct device *dev, int16_t *buf)
 		}
 
 		if (data->ramp_pos == 0U) {
-			/* A tone starts at phase 0, its first sample is 0 */
+			/* A tone starts at phase 0 and its level, its first sample is 0 */
 			data->phase = 0U;
+			data->level = level;
 			sample = 0;
 			if (data->silent_samples < data->hold_samples && data->mute_samples == 0U) {
 				data->silent_samples++;
 			}
 		} else {
+			/*
+			 * A volume change slews over the fade time; volume 0
+			 * cancels the tone, which then fades out at its level.
+			 */
+			int32_t target = (level > 0) ? level : data->level;
+			int32_t step = MAX(1, cfg->max_amplitude / (int32_t)data->ramp_len);
+
+			if (data->level < target) {
+				data->level = MIN(data->level + step, target);
+			} else if (data->level > target) {
+				data->level = MAX(data->level - step, target);
+			}
+
 			int32_t amp =
-				(level * buzzer_i2s_fade(data->ramp_pos, data->ramp_len)) >> 15;
+				(data->level * buzzer_i2s_fade(data->ramp_pos, data->ramp_len)) >>
+				15;
 
 			sample = (int16_t)((buzzer_i2s_sine(data->phase) * amp) >> 15);
 			data->phase += data->phase_inc;
@@ -292,11 +314,27 @@ static int buzzer_i2s_start(const struct device *dev, bool *done)
 }
 
 /*
+ * Silent samples still to write after the amplifier is enabled, so the tone
+ * plays enable-delay-ms after the enable. The queue already holds at least
+ * BLOCK_COUNT - 1 blocks of silence then (the enable follows a write that
+ * waited for a free block), which count towards the delay.
+ */
+static uint32_t buzzer_i2s_settle_samples(const struct device *dev)
+{
+	const struct buzzer_i2s_config *cfg = dev->config;
+	uint32_t delay = (uint32_t)cfg->enable_delay_ms * cfg->sample_rate / 1000U;
+	uint32_t queued = (CONFIG_BUZZER_I2S_BLOCK_COUNT - 1U) * CONFIG_BUZZER_I2S_BLOCK_FRAMES;
+
+	return (delay > queued) ? delay - queued : 0U;
+}
+
+/*
  * Streams until the output has been silent for the hold time.
  *
  * The stream starts on silence with the amplifier still disabled. Once
  * CONFIG_BUZZER_I2S_LEAD_MS of it has played (the clocks run, the data is
- * 0), the amplifier is enabled, and the tone follows enable-delay-ms later:
+ * 0), the amplifier is enabled, and the tone follows at least
+ * enable-delay-ms later (buzzer_i2s_settle_samples()):
  * an amplifier that powers up on stopped clocks or on a tone pops.
  */
 static int buzzer_i2s_stream(const struct device *dev)
@@ -333,17 +371,28 @@ static int buzzer_i2s_stream(const struct device *dev)
 				break;
 			}
 			amp_on = true;
-			data->mute_samples =
-				(uint32_t)cfg->enable_delay_ms * cfg->sample_rate / 1000U;
+			data->mute_samples = buzzer_i2s_settle_samples(dev);
 		}
 		ret = buzzer_i2s_write_block(dev, timeout, &done);
 		written++;
 		if (ret == -EIO && !restarted) {
-			/* Underrun (the feeder was late): restart the stream once */
+			/*
+			 * Underrun (the feeder was late): restart the stream once,
+			 * like a new one: amplifier off across the stopped clocks,
+			 * then lead, enable and a fade-in again.
+			 */
 			LOG_WRN("Stream underrun, restarting");
 			restarted = true;
+			ret = buzzer_i2s_set_enable(dev, 0);
+			if (ret < 0) {
+				break;
+			}
+			amp_on = false;
+			data->ramp_pos = 0U;
+			data->mute_samples = BUZZER_I2S_FOREVER;
 			(void)i2s_trigger(cfg->i2s, I2S_DIR_TX, I2S_TRIGGER_PREPARE);
 			ret = buzzer_i2s_start(dev, &done);
+			written = BUZZER_I2S_PREFILL;
 		} else if (ret == 0) {
 			restarted = false;
 		}
@@ -510,7 +559,9 @@ static DEVICE_API(buzzer, buzzer_i2s_api) = {
 	BUILD_ASSERT(DT_INST_PROP(inst, max_amplitude) > 0 &&                                      \
 			     DT_INST_PROP(inst, max_amplitude) <= 32767,                           \
 		     "max-amplitude must be 1..32767");                                            \
-	BUILD_ASSERT(DT_INST_PROP(inst, volume_range_db) <= 90, "volume-range-db must be <= 90");  \
+	BUILD_ASSERT(DT_INST_PROP(inst, volume_range_db) >= 0 &&                                   \
+			     DT_INST_PROP(inst, volume_range_db) <= 90,                            \
+		     "volume-range-db must be 0..90");                                             \
 	BUILD_ASSERT(DT_INST_PROP(inst, sample_rate) * CONFIG_BUZZER_I2S_HOLD_MS / 1000 >          \
 			     CONFIG_BUZZER_I2S_BLOCK_COUNT * CONFIG_BUZZER_I2S_BLOCK_FRAMES,       \
 		     "the hold must outlast the queue, or dropping the stream cuts the tone");     \

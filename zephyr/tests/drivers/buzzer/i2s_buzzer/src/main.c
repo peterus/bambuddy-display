@@ -19,11 +19,12 @@
 
 #include "fake_i2s.h"
 
-#define RATE 16000
+#define RATE  16000
 /* max-amplitude in app.overlay: the peak at volume 100 % */
-#define FULL 16384
+#define FULL  16384
 /* The raised-cosine fade, 8 ms */
-#define RAMP (RATE / 125)
+#define RAMP  (RATE / 125)
+#define BLOCK CONFIG_BUZZER_I2S_BLOCK_FRAMES
 
 static const struct device *const speaker = DEVICE_DT_GET(DT_NODELABEL(speaker));
 static const struct gpio_dt_spec amp_enable = GPIO_DT_SPEC_GET(DT_NODELABEL(speaker), enable_gpios);
@@ -178,8 +179,69 @@ ZTEST(i2s_buzzer, test_amplifier_enabled_on_running_silence)
 		     fake_i2s.amp_on_index);
 	zassert_true(first_sound() >= fake_i2s.amp_on_index + 5 * RATE / 1000, "%zu / %zu",
 		     first_sound(), fake_i2s.amp_on_index);
+	/* Not much later: the queued silence counts towards enable-delay-ms,
+	 * the amplifier comes on within a block after the lead, the tone
+	 * after at most the queue and a block.
+	 */
+	zassert_true(fake_i2s.amp_on_index <=
+			     (DIV_ROUND_UP(CONFIG_BUZZER_I2S_LEAD_MS * RATE / 1000, BLOCK) + 1) *
+				     BLOCK,
+		     "%zu", fake_i2s.amp_on_index);
+	zassert_true(first_sound() <=
+			     fake_i2s.amp_on_index + (CONFIG_BUZZER_I2S_BLOCK_COUNT + 1) * BLOCK,
+		     "%zu / %zu", first_sound(), fake_i2s.amp_on_index);
 	zassert_equal(fake_i2s.unmuted_violations, 0);
 	zassert_equal(fake_i2s.underruns, 0);
+}
+
+ZTEST(i2s_buzzer, test_volume_zero_fades_out)
+{
+	size_t end;
+
+	zassert_ok(buzzer_tone(speaker, 1000, BUZZER_DURATION_FOREVER));
+	k_msleep(150);
+	zassert_ok(buzzer_set_volume(speaker, 0));
+	wait_idle();
+
+	/* Cancelled at its level and faded out, not cut mid-waveform */
+	end = fake_i2s.captured;
+	while (end > 0 && fake_i2s.capture[end - 1] == 0) {
+		end--;
+	}
+	zassert_true(end > RAMP);
+	zassert_true(peak(end - RAMP / 8, RAMP / 8) < FULL / 20, "%d",
+		     peak(end - RAMP / 8, RAMP / 8));
+	zassert_within(peak(end - RAMP / 2 - RATE / 2000, RATE / 1000), FULL / 2, FULL / 8);
+}
+
+ZTEST(i2s_buzzer, test_volume_change_slews)
+{
+	int max_step = 0;
+	size_t start;
+	size_t end;
+
+	zassert_ok(buzzer_tone(speaker, 1000, BUZZER_DURATION_FOREVER));
+	k_msleep(150);
+	zassert_ok(buzzer_set_volume(speaker, 50));
+	k_msleep(100);
+	zassert_ok(buzzer_stop(speaker));
+	wait_idle();
+
+	/* No period jumps by much more than its neighbour: the level slews */
+	start = first_sound() + RAMP;
+	for (size_t i = start + RATE / 1000; i + RATE / 1000 < fake_i2s.captured;
+	     i += RATE / 1000) {
+		max_step = MAX(max_step,
+			       abs(peak(i, RATE / 1000) - peak(i - RATE / 1000, RATE / 1000)));
+	}
+	/* 16 samples of a full-range slew over 128 samples is 1/8 */
+	zassert_true(max_step <= FULL / 6, "%d", max_step);
+	/* Settled at 50 % (-20 dB) before the fade-out */
+	end = fake_i2s.captured;
+	while (end > 0 && fake_i2s.capture[end - 1] == 0) {
+		end--;
+	}
+	zassert_within(peak(end - RAMP - RATE / 50, RATE / 100), FULL / 10, 30);
 }
 
 ZTEST(i2s_buzzer, test_fade_is_raised_cosine)
@@ -286,15 +348,36 @@ ZTEST(i2s_buzzer, test_rest_is_silence)
 
 ZTEST(i2s_buzzer, test_underrun_restarts)
 {
+	size_t before;
+
 	zassert_ok(buzzer_tone(speaker, 1000, BUZZER_DURATION_FOREVER));
-	k_msleep(30);
+	/* While the tone plays, with the amplifier on */
+	k_msleep(150);
+	zassert_equal(amp_enabled(), 1);
+	before = fake_i2s.captured;
 	fake_i2s_fail_next_write();
-	k_msleep(50);
+	k_msleep(150);
 	zassert_true(fake_i2s.running, "not restarted");
 	zassert_equal(fake_i2s.prepares, 1);
 	zassert_equal(fake_i2s.starts, 2);
 	zassert_ok(buzzer_stop(speaker));
 	wait_idle();
+
+	/* Restarted like a new stream: silence with the amplifier off, then a
+	 * fade-in, never a jump back to full level.
+	 */
+	zassert_equal(fake_i2s.unmuted_violations, 0);
+	for (size_t i = before; i < fake_i2s.captured; i++) {
+		if (fake_i2s.capture[i] == 0 && fake_i2s.capture[i + 1] == 0 &&
+		    fake_i2s.capture[i + 2] == 0 && fake_i2s.capture[i + 3] == 0) {
+			while (i < fake_i2s.captured && fake_i2s.capture[i] == 0) {
+				i++;
+			}
+			zassert_true(peak(i, RAMP / 8) < FULL / 20, "jump at %zu: %d", i,
+				     peak(i, RAMP / 8));
+			break;
+		}
+	}
 }
 
 ZTEST_SUITE(i2s_buzzer, NULL, NULL, before, NULL, NULL);
