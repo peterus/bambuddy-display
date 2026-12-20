@@ -81,6 +81,7 @@ struct PrinterView {
     lv_obj_t* dot = nullptr;
   };
   Chip chips[kMaxPrinters];
+  lv_obj_t* chipRow = nullptr;  ///< in the head, or the body (Gui::placeChips())
   RingView ring;
   lv_obj_t* state = nullptr;
   lv_obj_t* door = nullptr;

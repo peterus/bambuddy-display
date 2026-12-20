@@ -1380,10 +1380,9 @@ void test_metrics_per_density() {
   TEST_ASSERT_TRUE(c.dim(40) < 40 && l.dim(40) > 40);
 }
 
-/// Kompakt on the 7": four printers and the alert banner on one screen,
-/// the printer page's temperatures and two AMS units without scrolling.
-/// Only the body of a tab scrolls, with the theme's scrollbar; the head
-/// (printer chips, even four at Groß) stays one row high.
+/// Only the body of a tab scrolls, with the theme's scrollbar; the printer
+/// chips are pinned in the head while they fit one row (four at Groß do not:
+/// they scroll with the page).
 void test_tab_heads_and_scrollbar() {
   for (UiDensity d : {UiDensity::Compact, UiDensity::Normal, UiDensity::Large}) {
     GuiCaps caps = GuiRig::defaultCaps();
@@ -1415,6 +1414,8 @@ void test_tab_heads_and_scrollbar() {
   }
 }
 
+/// Kompakt on the 7": four printers and the alert banner on one screen,
+/// the printer page's temperatures and two AMS units without scrolling.
 void test_compact_fits_more() {
   for (UiDensity d : {UiDensity::Compact, UiDensity::Normal}) {
     GuiCaps caps = GuiRig::defaultCaps();
@@ -1931,11 +1932,13 @@ std::string pageAfter(Tab t, Data* first, Data& second, const View& view,
   if (first != nullptr) {
     r.gui->update(first->bind());
     showPage(r, t, view.printerBefore);
-    before = lv_obj_get_child(tabPage(t), 0);
+    // The last widget: the first may be the printer chips, which move
+    // between head and body in place (Gui::placeChips()).
+    before = lv_obj_get_child(tabPage(t), -1);
   }
   r.gui->update(second.bind());
   showPage(r, t, view.printerAfter);
-  if (inPlace != nullptr) *inPlace = before != nullptr && before == lv_obj_get_child(tabPage(t), 0);
+  if (inPlace != nullptr) *inPlace = before != nullptr && before == lv_obj_get_child(tabPage(t), -1);
   lv_obj_t* page = tabRoot(t);
   lv_obj_update_layout(page);
   lv_area_t origin;
@@ -2000,6 +2003,11 @@ const Transition kTransitions[] = {
      true, true},
     {"HMS errors", [](Data& s) { s.poll.printers[0] = statusFrom(kHms, 1, "Plastik-Pepi"); }, true,
      false},
+    {"long printer name (the chips wrap)",
+     [](Data& s) {
+       copyString(s.poll.printers[1].name, "Bambi im Keller neben dem Filamentregal links");
+     },
+     true, true},
     {"long job name",
      [](Data& s) {
        copyString(s.poll.printers[0].jobName,

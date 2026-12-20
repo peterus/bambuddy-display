@@ -510,15 +510,20 @@ void Gui::rebuildPage(Tab t) {
     case Tab::Settings: buildSettings(page); break;
     case Tab::Count: break;
   }
-  // Below a head, the body starts a gap further down, as if both scrolled.
-  const bool headShown = lv_obj_get_child_count(head) > 0;
-  setHidden(head, !headShown);
-  lv_obj_set_style_pad_top(page, headShown ? m_.gap : m_.pad, 0);
+  showHead(t);
   if (y > 0) {
     lv_obj_update_layout(page);
     const int32_t bottom = lv_obj_get_scroll_bottom(page);
     lv_obj_scroll_to_y(page, y < bottom ? y : (bottom > 0 ? bottom : 0), LV_ANIM_OFF);
   }
+}
+
+void Gui::showHead(Tab t) {
+  lv_obj_t* head = heads_[static_cast<size_t>(t)];
+  // Below a head, the body starts a gap further down, as if both scrolled.
+  const bool shown = lv_obj_get_child_count(head) > 0;
+  setHidden(head, !shown);
+  lv_obj_set_style_pad_top(pages_[static_cast<size_t>(t)], shown ? m_.gap : m_.pad, 0);
 }
 
 // --- Connection screen -------------------------------------------------------------------

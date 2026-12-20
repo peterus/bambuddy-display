@@ -220,6 +220,11 @@ class Gui {
   void fillOverview();
   void buildPrinter(lv_obj_t* head, lv_obj_t* page);
   void fillPrinter();
+  /// The printer chips in the head while they fit one row, else on top of
+  /// the scrolling body.
+  void placeChips();
+  /// Shows the head of `t` if it has content, the body below it.
+  void showHead(Tab t);
   void buildQueue(lv_obj_t* head, lv_obj_t* page);
   void buildToday(lv_obj_t* head, lv_obj_t* page);
   void buildSettings(lv_obj_t* page);
