@@ -963,7 +963,8 @@ void App::handleAction(ViewAction action) {
   // the refresh the change asks for.
   pollConfig(false);
   configRefresh_ = false;
-  historyForce_ = action == ViewAction::RefreshNow;
+  // (A time zone change just applied keeps its forced history refresh.)
+  historyForce_ = historyForce_ || action == ViewAction::RefreshNow;
   const uint8_t n = runCycle(action == ViewAction::RetryConnection, false);
   // The refresh may have blocked for seconds (Wi-Fi join); idle starts now.
   lastInputMs_ = d_.clock.millis();

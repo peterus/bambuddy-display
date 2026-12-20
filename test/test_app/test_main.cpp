@@ -2769,6 +2769,23 @@ void test_connection_test_applies_the_guis_change_first() {
   TEST_ASSERT_EQUAL(polls, r.client.printersCalls);
 }
 
+void test_time_zone_change_before_a_test_refetches_history() {
+  ConfigRig r;
+  const DeviceConfig seed = homeConfig();
+  App& app = r.bootWith(WakeCause::PowerOn, &seed);
+  TEST_ASSERT_TRUE(app.model().hasData);
+  const unsigned before = r.client.historyCalls;
+  r.view.onTick = [&r] {
+    r.view.onTick = nullptr;
+    TEST_ASSERT_EQUAL(ConfigError::Ok, r.service.set("time.zone", "Europe/London"));
+  };
+  r.view.nextAction = ViewAction::RetryConnection;
+  r.clock.advanceMs(10);
+  app.loop();
+  // Another day boundary: "Heute" is fetched again at once.
+  TEST_ASSERT_EQUAL(before + 1, r.client.historyCalls);
+}
+
 void test_changed_network_drops_the_link_and_rejoins() {
   ConfigRig r;
   const DeviceConfig seed = homeConfig();
@@ -3059,6 +3076,7 @@ int main() {
   RUN_TEST(test_unconfigured_device_neither_joins_nor_alerts);
   RUN_TEST(test_config_from_another_thread_applies_without_reboot);
   RUN_TEST(test_connection_test_applies_the_guis_change_first);
+  RUN_TEST(test_time_zone_change_before_a_test_refetches_history);
   RUN_TEST(test_changed_network_drops_the_link_and_rejoins);
   RUN_TEST(test_changed_server_drops_the_old_servers_data);
   RUN_TEST(test_time_zone_and_ntp_changes_apply);

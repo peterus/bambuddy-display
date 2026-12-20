@@ -2528,6 +2528,14 @@ void test_keyboard_entry_utf8_limits_and_keys() {
   tapKey(r, "e");
   TEST_ASSERT_EQUAL_STRING("Küche", t.text());
   TEST_ASSERT_EQUAL(6u, strlen(t.text()));  // ü is two bytes
+  // The released shift is no longer highlighted (same button count per layer).
+  r.advance(40);
+  for (uint16_t i = 0; i < t.model().buttonCount(); ++i) {
+    if (strcmp(t.model().label(i), icon::kShift) == 0) {
+      TEST_ASSERT_FALSE(
+          lv_buttonmatrix_has_button_ctrl(t.keyboard(), i, LV_BUTTONMATRIX_CTRL_CHECKED));
+    }
+  }
   tapKey(r, icon::kBackspace);
   TEST_ASSERT_EQUAL_STRING("Küch", t.text());
   // The SSID limit is 32 bytes: an umlaut no longer fits at 31.
@@ -2590,7 +2598,22 @@ void test_settings_pages_store_through_the_config() {
   TEST_ASSERT_NOT_NULL(r.find("http://192.168.1.10:8000"));
   TEST_ASSERT_NOT_NULL(r.find("bb_...9876"));
   TEST_ASSERT_NULL(r.find("bb_abcdefghijklmnop9876"));
-  TEST_ASSERT_NOT_NULL(r.controlOf("Abfrage", &lv_dropdown_class));
+  // A poll's new data leaves the page alone: an open dropdown stays open.
+  lv_obj_t* poll = r.controlOf("Abfrage", &lv_dropdown_class);
+  TEST_ASSERT_NOT_NULL(poll);
+  lv_dropdown_open(poll);
+  r.gui->update(s.bind());
+  r.advance(100);
+  TEST_ASSERT_EQUAL_PTR(poll, r.controlOf("Abfrage", &lv_dropdown_class));
+  TEST_ASSERT_TRUE(lv_dropdown_is_open(poll));
+  lv_dropdown_close(poll);
+  // A failed flash write of a change shows up with the next data.
+  DeviceConfig taken;
+  TEST_ASSERT_TRUE(fx.service.takeChange(taken));
+  TEST_ASSERT_FALSE(fx.service.save(taken));  // no flash in this fixture
+  r.gui->update(s.bind());
+  r.advance(100);
+  TEST_ASSERT_NOT_NULL(r.find("Nicht gespeichert (Flash-Fehler) – gilt bis zum Neustart."));
   // The key: hidden while edited, stored at OK, shown masked again.
   r.tapText("API-Schlüssel");
   TEST_ASSERT_TRUE(lv_textarea_get_password_mode(r.gui->entry().field()));

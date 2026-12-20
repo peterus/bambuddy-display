@@ -288,6 +288,9 @@ void TextEntry::discard() {
 void TextEntry::applyLayer() {
   if (keys_ == nullptr) return;
   lv_buttonmatrix_set_map(keys_, model_.map());
+  // set_map() keeps the controls of a map with as many buttons: a released
+  // shift must not stay highlighted.
+  lv_buttonmatrix_clear_button_ctrl_all(keys_, LV_BUTTONMATRIX_CTRL_CHECKED);
   for (uint16_t i = 0; i < model_.buttonCount(); ++i) {
     lv_buttonmatrix_set_button_width(keys_, i, model_.width(i));
     const KeyKind k = kindOf(model_.label(i));
