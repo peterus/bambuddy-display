@@ -113,6 +113,8 @@ void batteryRateText(int16_t deciPctPerHour, char* buf, size_t size);
 
 /// "3 h 12 min" from milliseconds.
 void uptimeText(uint32_t ms, char* buf, size_t size);
+/// A duration in minutes as uptimeText() shows it (no overflow for long ones).
+void minutesText(uint32_t minutes, char* buf, size_t size);
 /// Quiet-hours minute of the day as "22:30".
 void minuteText(uint16_t minuteOfDay, char* buf, size_t size);
 

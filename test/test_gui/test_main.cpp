@@ -495,6 +495,9 @@ void test_battery_texts() {
   b.minutesLeft = 2 * 24 * 60 + 5 * 60;
   batteryLeftText(b, buf, sizeof buf);
   TEST_ASSERT_EQUAL_STRING("ca. 2 T 5 h", buf);
+  b.minutesLeft = 60 * 24 * 60;  // beyond 49.7 days in ms
+  batteryLeftText(b, buf, sizeof buf);
+  TEST_ASSERT_EQUAL_STRING("ca. 60 T 0 h", buf);
 
   b.charging = true;
   b.external = true;

@@ -469,7 +469,7 @@ void batteryLeftText(const BatteryInfo& b, char* buf, size_t size) {
     fmt(buf, size, "–");
   } else {
     char t[24];
-    uptimeText(static_cast<uint32_t>(b.minutesLeft) * 60000u, t, sizeof t);
+    minutesText(static_cast<uint32_t>(b.minutesLeft), t, sizeof t);
     fmt(buf, size, "ca. %s", t);
   }
 }
@@ -480,8 +480,9 @@ void batteryRateText(int16_t deciPctPerHour, char* buf, size_t size) {
   fmt(buf, size, "%s%u,%u %%/h", v < 0 ? "-" : (v > 0 ? "+" : ""), a / 10, a % 10);
 }
 
-void uptimeText(uint32_t ms, char* buf, size_t size) {
-  const uint32_t min = ms / 60000u;
+void uptimeText(uint32_t ms, char* buf, size_t size) { minutesText(ms / 60000u, buf, size); }
+
+void minutesText(uint32_t min, char* buf, size_t size) {
   if (min < 60) {
     fmt(buf, size, "%lu min", static_cast<unsigned long>(min));
   } else if (min < 24 * 60) {

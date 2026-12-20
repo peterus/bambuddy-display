@@ -1886,6 +1886,25 @@ void test_battery_countdown_unknown_while_charging() {
   TEST_ASSERT_EQUAL_UINT16(0, app.state().battery.windows);  // charging window not learned
 }
 
+void test_full_cell_on_charger_is_not_learned() {
+  // MAX17048 (percent units): a full cell resting on the charger reads rate
+  // 0 and "not charging". Its zero-drop 48 h windows must not decay the
+  // learned rate.
+  Rig r;
+  r.battery.info = FakeBattery::voltageGauge(0, false);
+  r.battery.info.percent = 100;
+  r.boot(WakeCause::Timer);
+  r.ntp.epoch = kDay + 49 * 3600;
+  App& app = r.boot(WakeCause::Timer);
+  TEST_ASSERT_EQUAL_UINT16(0, app.state().battery.windows);
+  // Below full it learns again.
+  r.battery.info.percent = 90;
+  r.boot(WakeCause::Timer);
+  r.ntp.epoch = kDay + 59 * 3600;
+  r.battery.info.percent = 85;
+  TEST_ASSERT_EQUAL_UINT16(1, r.boot(WakeCause::Timer).state().battery.windows);
+}
+
 void test_failed_settings_save_is_retried_and_shown() {
   FlashRig r;
   r.boot(WakeCause::PowerOn);
@@ -2654,6 +2673,7 @@ int main() {
   RUN_TEST(test_mains_mode_switched_off_returns_to_battery_rules);
   RUN_TEST(test_battery_countdown_learns_over_wakes);
   RUN_TEST(test_battery_countdown_unknown_while_charging);
+  RUN_TEST(test_full_cell_on_charger_is_not_learned);
   RUN_TEST(test_failed_settings_save_is_retried_and_shown);
   RUN_TEST(test_failed_save_gives_up_across_wakes);
   RUN_TEST(test_unsaved_change_is_saved_on_next_wake);

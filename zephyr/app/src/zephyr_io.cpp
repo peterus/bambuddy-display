@@ -221,8 +221,6 @@ BatteryInfo ZephyrBattery::read() {
     b.rateDeciPctPerHour = max17048RateDeciPctPerHour(static_cast<int16_t>(sys_get_be16(raw)));
     charging_ = chargingFromRate(b.rateDeciPctPerHour, charging_);
   }
-  // A failed read keeps the last decision.
-  if (!b.currentKnown) b.charging = charging_;
 #endif
   rc = fuel_gauge_get_prop(kFuelGauge, FUEL_GAUGE_REMAINING_CAPACITY_UAH, &v);
   if (rc == 0) {
@@ -233,6 +231,19 @@ BatteryInfo ZephyrBattery::read() {
   if (fuel_gauge_get_prop(kFuelGauge, FUEL_GAUGE_FULL_CHARGE_CAPACITY_UAH, &v) == 0) {
     b.fullMah = static_cast<uint16_t>(v.full_charge_capacity_uah / 1000);
   }
+#ifdef POCKET_MAX17048_CRATE
+  // The MAX17048 has neither current sense nor mAh. Its driver reads the
+  // registers before it returns -ENOTSUP, so a failed I2C read above would
+  // leave both "known" with 0: a weak mains signal and a skipped charging
+  // hold. The gauge's capability decides, not single reads; a failed CRATE
+  // read keeps the last charging decision.
+  b.currentKnown = false;
+  b.currentMa = 0;
+  b.charging = charging_;
+  b.mahKnown = false;
+  b.remainingMah = 0;
+  b.fullMah = 0;
+#endif
 #endif
   return b;
 }

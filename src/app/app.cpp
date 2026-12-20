@@ -389,7 +389,11 @@ void App::samplePower() {
   if (b.present) {
     // Charging or on the cable (also with mains mode switched off, e.g. a
     // full battery on a PC port): not a consumption window.
-    const bool external = mains_ || b.charging || (b.currentKnown && b.currentMa > 0);
+    // A full cell in percent units (MAX17048) rests on the charger with rate
+    // 0 and "not charging": its zero-drop windows are no consumption either.
+    const bool full = !b.mahKnown && b.percent >= 100;
+    const bool external =
+        mains_ || b.charging || (b.currentKnown && b.currentMa > 0) || full;
     lastExternal_ = external;
     observe(state_.battery, estimateConfigFor(b.mahKnown), now(),
             chargeUnits(b.remainingMah, b.percent, b.mahKnown), external);
