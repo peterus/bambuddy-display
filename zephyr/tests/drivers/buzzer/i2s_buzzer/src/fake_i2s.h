@@ -24,6 +24,8 @@ struct fake_i2s_stats {
 	/* Index in the recording of the first sample played with the amplifier enabled */
 	bool amp_seen;
 	size_t amp_on_index;
+	/* Times a played sample found the amplifier disabled after an enabled one */
+	int amp_drops;
 	bool running;
 	size_t captured;
 	int16_t capture[FAKE_I2S_CAPTURE_SAMPLES];

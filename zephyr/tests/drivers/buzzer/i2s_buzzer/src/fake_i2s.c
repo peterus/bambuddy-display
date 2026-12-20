@@ -30,6 +30,7 @@ static const struct gpio_dt_spec amp_enable = GPIO_DT_SPEC_GET(DT_NODELABEL(spea
 static struct i2s_config fake_cfg;
 static enum i2s_state fake_state = I2S_STATE_NOT_READY;
 static bool fail_next_write;
+static bool last_amp;
 static void *queue[QUEUE_LEN];
 static size_t queue_head;
 static size_t queue_len;
@@ -67,6 +68,10 @@ static void play_block(struct k_timer *timer)
 		if (frames[2 * n] != 0 && !amp) {
 			fake_i2s.unmuted_violations++;
 		}
+		if (!amp && fake_i2s.amp_seen && last_amp) {
+			fake_i2s.amp_drops++;
+		}
+		last_amp = amp;
 		if (amp && !fake_i2s.amp_seen) {
 			fake_i2s.amp_seen = true;
 			fake_i2s.amp_on_index = fake_i2s.captured;
@@ -86,6 +91,7 @@ void fake_i2s_reset(void)
 	unsigned int key = irq_lock();
 
 	memset(&fake_i2s, 0, sizeof(fake_i2s));
+	last_amp = false;
 	fail_next_write = false;
 	irq_unlock(key);
 }

@@ -25,6 +25,8 @@
 /* The raised-cosine fade, 8 ms */
 #define RAMP  (RATE / 125)
 #define BLOCK CONFIG_BUZZER_I2S_BLOCK_FRAMES
+/* enable-delay-ms in app.overlay, in samples */
+#define DELAY (40 * RATE / 1000)
 
 static const struct device *const speaker = DEVICE_DT_GET(DT_NODELABEL(speaker));
 static const struct gpio_dt_spec amp_enable = GPIO_DT_SPEC_GET(DT_NODELABEL(speaker), enable_gpios);
@@ -172,23 +174,27 @@ ZTEST(i2s_buzzer, test_amplifier_enabled_on_running_silence)
 
 	/* The stream starts silent, the amplifier is enabled at least
 	 * CONFIG_BUZZER_I2S_LEAD_MS into it and the tone follows
-	 * enable-delay-ms (5) later.
+	 * enable-delay-ms (40, longer than the 3 blocks of silence queued at
+	 * the enable, so the driver adds the rest) later.
 	 */
 	zassert_true(fake_i2s.amp_seen);
 	zassert_true(fake_i2s.amp_on_index >= CONFIG_BUZZER_I2S_LEAD_MS * RATE / 1000, "%zu",
 		     fake_i2s.amp_on_index);
-	zassert_true(first_sound() >= fake_i2s.amp_on_index + 5 * RATE / 1000, "%zu / %zu",
-		     first_sound(), fake_i2s.amp_on_index);
-	/* Not much later: the queued silence counts towards enable-delay-ms,
-	 * the amplifier comes on within a block after the lead, the tone
-	 * after at most the queue and a block.
+	zassert_true(first_sound() >= fake_i2s.amp_on_index + DELAY, "%zu / %zu", first_sound(),
+		     fake_i2s.amp_on_index);
+	/* Not much later: the amplifier comes on within a block after the
+	 * lead; the queued silence counts towards enable-delay-ms, so the tone
+	 * follows after the queue plus what the delay exceeds BLOCK_COUNT - 1
+	 * blocks by (not the queue plus the whole delay).
 	 */
 	zassert_true(fake_i2s.amp_on_index <=
 			     (DIV_ROUND_UP(CONFIG_BUZZER_I2S_LEAD_MS * RATE / 1000, BLOCK) + 1) *
 				     BLOCK,
 		     "%zu", fake_i2s.amp_on_index);
 	zassert_true(first_sound() <=
-			     fake_i2s.amp_on_index + (CONFIG_BUZZER_I2S_BLOCK_COUNT + 1) * BLOCK,
+			     fake_i2s.amp_on_index + CONFIG_BUZZER_I2S_BLOCK_COUNT * BLOCK +
+				     (DELAY - (CONFIG_BUZZER_I2S_BLOCK_COUNT - 1) * BLOCK) +
+				     BLOCK / 4,
 		     "%zu / %zu", first_sound(), fake_i2s.amp_on_index);
 	zassert_equal(fake_i2s.unmuted_violations, 0);
 	zassert_equal(fake_i2s.underruns, 0);
@@ -278,8 +284,8 @@ ZTEST(i2s_buzzer, test_duration)
 ZTEST(i2s_buzzer, test_pattern_gap_keeps_stream)
 {
 	zassert_ok(buzzer_tone(speaker, 1000, 50));
-	/* The first tone starts after the amplifier start-up (about 60 ms here) */
-	k_msleep(140);
+	/* The first tone starts after the amplifier start-up (about 75 ms here) */
+	k_msleep(150);
 	zassert_true(fake_i2s.running, "stream ended within the hold time");
 	zassert_ok(buzzer_tone(speaker, 1500, 50));
 	wait_idle();
@@ -360,6 +366,9 @@ ZTEST(i2s_buzzer, test_underrun_restarts)
 	zassert_true(fake_i2s.running, "not restarted");
 	zassert_equal(fake_i2s.prepares, 1);
 	zassert_equal(fake_i2s.starts, 2);
+	/* The amplifier was off across the restart and on again */
+	zassert_equal(fake_i2s.amp_drops, 1);
+	zassert_equal(amp_enabled(), 1);
 	zassert_ok(buzzer_stop(speaker));
 	wait_idle();
 
