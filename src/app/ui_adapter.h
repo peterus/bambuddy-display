@@ -15,9 +15,11 @@ namespace pocket {
 
 /// Fixed inputs of the UI that the ViewModel does not carry.
 struct UiContext {
+  /// Used while the ViewModel carries none (ViewModel::tz).
   TimeZone tz;
   /// Server label for the connection screen, e.g. "192.168.1.10:8000"
-  /// (see formatServerLabel()). Must outlive the view.
+  /// (see formatServerLabel()), while the ViewModel carries none
+  /// (ViewModel::server). Must outlive the view.
   const char* server = "";
   /// Used while the ViewModel carries no settings (else their interval).
   uint32_t pollIntervalSec = config::kPollIntervalSec;

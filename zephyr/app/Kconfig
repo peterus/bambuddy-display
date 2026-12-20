@@ -53,8 +53,62 @@ config POCKET_NTP_FALLBACK_SERVER
 	string "Second SNTP server"
 	default "time.cloudflare.com"
 	help
-	  Asked when the configured server (config::kNtpServer) did not
-	  answer twice. Empty: no second server.
+	  Asked when the configured server (time.ntp_server of the device
+	  config) did not answer twice. Empty: no second server.
+
+config POCKET_SHELL
+	bool "Serial shell for the device config"
+	default y
+	depends on !POCKET_DEMO
+	select SHELL
+	help
+	  `pocket config list|get|set|reset` and `pocket wifi scan` on the
+	  serial console (src/zephyr_shell.h, docs/zephyr.md "Device
+	  configuration"). Kept lean: no history, no other subsystems'
+	  commands, interrupt-driven UART.
+
+if POCKET_SHELL
+
+configdefault SHELL_MINIMAL
+	default y
+
+# `pocket config set bambuddy.api_key <128 characters>` must fit.
+configdefault SHELL_CMD_BUFF_SIZE
+	default 256
+
+configdefault SHELL_HISTORY
+	default n
+
+# The shell thread runs at the lowest priority: while the app renders or
+# waits in a join it does not drain the UART. A pasted 128-character key
+# (or a 64-digit PSK in the hidden entry) must fit the RX ring meanwhile.
+configdefault SHELL_BACKEND_SERIAL_RX_RING_BUFFER_SIZE
+	default 256
+
+configdefault SHELL_TAB
+	default y
+
+configdefault SHELL_TAB_AUTOCOMPLETION
+	default y
+
+configdefault SHELL_HELP
+	default y
+
+configdefault SHELL_PROMPT_UART
+	default "pocket> "
+
+configdefault UART_INTERRUPT_DRIVEN
+	default y
+
+# Logs keep going straight to the UART like printk() (the serial log view):
+# the shell's own log backend would cost ~600 bytes of internal RAM.
+configdefault SHELL_LOG_BACKEND
+	default n
+
+configdefault LOG_BACKEND_UART
+	default y
+
+endif
 
 config POCKET_DEEP_SLEEP
 	bool "Deep sleep between wakes"

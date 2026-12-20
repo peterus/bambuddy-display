@@ -10,12 +10,21 @@
 
 namespace pocket {
 
+/// Room for maskSsid()'s output; an SSID is at most 32 bytes.
+constexpr size_t kMaskedSsidLen = 40;
+
+/// The SSID as it may appear in a log: its first character (a whole UTF-8
+/// sequence, else '*'), then one '*' per further character (logs leave the
+/// device; the length still helps to tell networks apart).
+void maskSsid(const char* ssid, char* out, size_t size);
+
 class LogView : public IView {
  public:
   using Sink = void (*)(const char* line);
   using DisplayPower = void (*)(bool on);
 
   /// `display` (optional) switches the backlight; LogView never draws.
+  /// `tz` formats the times while the ViewModel carries none (ViewModel::tz).
   explicit LogView(Sink sink, DisplayPower display = nullptr, const TimeZone& tz = TimeZone{})
       : sink_(sink), display_(display), tz_(tz) {}
 
@@ -30,6 +39,7 @@ class LogView : public IView {
 
  private:
   void emit(const char* line);
+  const TimeZone& zoneOf(const ViewModel& m) const;
 
   Sink sink_;
   DisplayPower display_;

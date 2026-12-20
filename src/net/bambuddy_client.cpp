@@ -77,18 +77,21 @@ bool urlSafe(const char* s) {
 }  // namespace
 
 bool buildHistoryPath(const char* day, const char* tz, int limit, char* buf, size_t size) {
-  if (!urlSafe(day) || !urlSafe(tz) || limit < 1) return false;
+  if (!urlSafe(day) || tz == nullptr || *tz == '\0' || limit < 1) return false;
   // '/' in the zone name is encoded: Bambuddy decodes the query either way,
-  // but a literal '/' in a query is easy for proxies to mangle.
-  char zone[64];
+  // but a literal '/' in a query is easy for proxies to mangle. '+'
+  // ("Etc/GMT+5") must be: a query decodes it as a space.
+  char zone[3 * 48];
   size_t n = 0;
   for (const char* p = tz; *p != '\0'; ++p) {
-    const bool slash = *p == '/';
-    if (n + (slash ? 3 : 1) >= sizeof zone) return false;
-    if (slash) {
+    const char one[2] = {*p, '\0'};
+    const char* hex = *p == '/' ? "2F" : *p == '+' ? "2B" : nullptr;
+    if (hex == nullptr && !urlSafe(one)) return false;
+    if (n + (hex != nullptr ? 3 : 1) >= sizeof zone) return false;
+    if (hex != nullptr) {
       zone[n++] = '%';
-      zone[n++] = '2';
-      zone[n++] = 'F';
+      zone[n++] = hex[0];
+      zone[n++] = hex[1];
     } else {
       zone[n++] = *p;
     }

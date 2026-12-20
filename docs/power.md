@@ -193,12 +193,8 @@ station is not associated **[V, WiFiSTA.cpp]**. Whether the RTL8720 firmware
 delivers that event with a reason is unverified **[I]**. Without it every
 failure is a `Timeout`, so a wrong password costs one extra full join.
 
-Optional: a static IPv4 address in `include/secrets.h`
-(`POCKET_WIFI_STATIC_IP` etc., see `secrets.example.h`) skips DHCP. The boot
-line shows `ip=static`, `ip=dhcp` or `ip=INVALID` (unparsable: DHCP is used).
-rpcWiFi only reports `WL_CONNECTED` after a `STA_GOT_IP` event. Whether the
-RTL8720 sends it for a static address is unverified **[I]**: check on the
-device that a static-IP join ends in `wifi=ok`, not a timeout.
+The address always comes from DHCP; a static IP is not supported (a
+decision for the Zephyr firmware: one less setting to get wrong).
 
 The `[conn]` log line shows the path, the attempts and the join time, e.g.
 `wifi=ok(net -55dBm fast/1/850ms)`.
@@ -226,8 +222,7 @@ Findings:
 - The first full join after a power-on regularly fails after ~4.8 s
   (`WL_CONNECT_FAILED`, reason 0) and the retry succeeds: the retry is what
   makes wakes reliable (`join=retry/2/~10 s` in the `[dev]` line).
-- Not yet measured: how much of the ~5.5 s is DHCP. A static IP
-  (`POCKET_WIFI_STATIC_*` in `secrets.h`) is the next lever to try.
+- Not yet measured: how much of the ~5.5 s is DHCP.
 
 The `[dev]` log line (repeated on every refresh and before sleep) carries
 `join=<path>/<attempts>/<ms>`, so join stats can be read without catching
@@ -640,7 +635,8 @@ Do these in order on the first hardware test (the former Wio checklist
    - Expect a `Bambuddy Pocket … wake=PowerOn` line (printed once the
      terminal has reconnected after the reset) and `[data]` lines; the
      first `[conn]` steps may be lost while the port reopens.
-   - Without `include/secrets.h` the Wi-Fi step fails by design.
+   - Without a device config (`pocket config list` says "not configured")
+     the Wi-Fi step reports `NOT CONFIGURED` by design.
 2. **Sleep entry** (on battery: with USB plugged in the device is in mains
    mode and never sleeps)
    - After 30 s idle the log shows `[view] display off`, then USB

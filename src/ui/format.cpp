@@ -356,6 +356,7 @@ const char* connErrorText(ConnError e, int httpStatus, char* buf, size_t size) {
       }
       return buf;
     case ConnError::BadResponse: t = "Unerwartete Antwort"; break;
+    case ConnError::NotConfigured: t = "Nicht eingerichtet (WLAN, Server, API-Schlüssel)"; break;
   }
   fmt(buf, size, "%s", t);
   return buf;

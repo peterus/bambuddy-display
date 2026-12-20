@@ -5,7 +5,9 @@
 // hardware.
 //
 // All calls are made from the single main thread; nothing here is
-// thread-safe or reentrant.
+// thread-safe or reentrant. The exception is ILock, which guards the few
+// objects another thread (the serial shell) shares with the app
+// (app/config_service.h).
 
 #include <stddef.h>
 #include <stdint.h>
@@ -36,6 +38,7 @@ enum class WifiResult : uint8_t {
   AuthFailed,   ///< wrong password
   Timeout,      ///< no connection within the timeout
   NoModule,     ///< Wi-Fi co-processor did not respond
+  NotConfigured,  ///< no network or server configured (nothing was tried)
 };
 
 const char* wifiResultName(WifiResult r);
@@ -46,6 +49,39 @@ const char* wifiResultName(WifiResult r);
 /// network on it is accepted (no BSSID pinning).
 struct WifiAp {
   uint8_t channel = 0;  ///< 0 = unknown
+};
+
+enum class WifiSecurity : uint8_t {
+  Open = 0,
+  Wep,
+  WpaPsk,    ///< WPA / WPA2 personal
+  Wpa3Sae,   ///< WPA3 personal (or WPA2/WPA3 mixed)
+  Enterprise,
+  Other,
+};
+
+const char* wifiSecurityName(WifiSecurity s);
+
+/// One network seen by IWifi::scan().
+struct WifiScanEntry {
+  char ssid[33] = {};
+  int8_t rssi = -127;  ///< dBm
+  uint8_t channel = 0;
+  WifiSecurity security = WifiSecurity::Other;
+};
+
+constexpr uint8_t kWifiScanMax = 16;
+
+/// Result of a scan: one entry per SSID (its strongest access point),
+/// strongest first, hidden networks left out.
+struct WifiScanList {
+  uint8_t count = 0;
+  WifiScanEntry items[kWifiScanMax];
+
+  /// Adds one access point: merged with an entry of the same SSID (the
+  /// stronger one is kept), inserted by RSSI; when full, the weakest entry
+  /// drops out. Empty SSIDs are ignored.
+  void add(const WifiScanEntry& e);
 };
 
 class IWifi {
@@ -67,6 +103,15 @@ class IWifi {
   virtual int16_t rssi() = 0;
   /// Configured SSID (for the connection screen).
   virtual const char* ssid() = 0;
+  /// Network to join from now on (copied; "" = none). Does not disconnect:
+  /// the caller drops an old connection itself.
+  virtual void setCredentials(const char* /*ssid*/, const char* /*password*/) {}
+  /// Lists the networks in range within `timeoutMs` (blocking). False if
+  /// the radio cannot scan; `out` is reset first.
+  virtual bool scan(WifiScanList& out, uint32_t /*timeoutMs*/) {
+    out = WifiScanList{};
+    return false;
+  }
   /// Disconnects and powers the radio down (before sleep).
   virtual void powerOff() = 0;
   /// Dotted IPv4 address while connected; false (and "") otherwise.
@@ -86,6 +131,8 @@ class ITimeSync {
   /// SNTP time within `timeoutMs` (a platform may retry within it).
   /// Returns true and the UTC time on success.
   virtual bool sync(uint32_t timeoutMs, int64_t& epochOut) = 0;
+  /// Server to ask from now on (copied; "" = only the platform's fallback).
+  virtual void setServer(const char* /*host*/) {}
 };
 
 // --- Power -----------------------------------------------------------------
@@ -213,6 +260,33 @@ class INorFlash {
   virtual bool program(uint32_t addr, const void* src, size_t size) = 0;
   /// Erases the sector starting at `addr` (sector aligned).
   virtual bool eraseSector(uint32_t addr) = 0;
+};
+
+// --- Locking -------------------------------------------------------------------
+
+/// Mutual exclusion between the app thread and another one (the serial
+/// shell). Not recursive.
+class ILock {
+ public:
+  virtual ~ILock() = default;
+  virtual void lock() = 0;
+  virtual void unlock() = 0;
+};
+
+/// Holds `lock` (may be null: no locking, single-threaded hosts) for a scope.
+class LockGuard {
+ public:
+  explicit LockGuard(ILock* lock) : lock_(lock) {
+    if (lock_ != nullptr) lock_->lock();
+  }
+  ~LockGuard() {
+    if (lock_ != nullptr) lock_->unlock();
+  }
+  LockGuard(const LockGuard&) = delete;
+  LockGuard& operator=(const LockGuard&) = delete;
+
+ private:
+  ILock* lock_;
 };
 
 }  // namespace pocket

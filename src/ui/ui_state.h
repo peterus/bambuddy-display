@@ -117,6 +117,7 @@ enum class ConnError : uint8_t {
   HttpError,        ///< unexpected HTTP status (see httpStatus)
   KeyRejected,      ///< HTTP 401
   BadResponse,      ///< unparsable / unexpected JSON
+  NotConfigured,    ///< no Wi-Fi / server / API key set on the device
 };
 
 struct ConnectionInfo {
