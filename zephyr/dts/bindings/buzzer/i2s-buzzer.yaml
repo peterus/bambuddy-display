@@ -7,10 +7,13 @@ description: |
     A speaker behind an I2S class-D amplifier (for example an NS4168 or a MAX98357A), driven
     through the buzzer API in <zephyr/drivers/buzzer.h>. The driver synthesizes a sine at the
     requested frequency and streams it as 16-bit stereo (the same sample on both channels) to the
-    I2S controller, which runs as bit and frame clock master. The volume scales the amplitude.
+    I2S controller, which runs as bit and frame clock master. The volume scales the amplitude
+    on a dB scale below max-amplitude; tones fade in and out with a raised cosine.
 
     The stream only runs while a tone plays and for a short hold after it, so the gaps of a beep
-    pattern do not restart it; then the stream is dropped and the amplifier disabled.
+    pattern do not restart it; then the stream is dropped and the amplifier disabled. A stream
+    starts on silence (CONFIG_BUZZER_I2S_LEAD_MS) before the amplifier is enabled, and the tone
+    starts at least enable-delay-ms after the enable (the silence already queued counts).
 
     Example:
 
@@ -41,7 +44,21 @@ properties:
     default: 0
     description: |
       Time the amplifier needs after enabling before it plays samples (start-up and click
-      suppression), in milliseconds. Only used together with enable-gpios.
+      suppression), in milliseconds. The stream plays silence meanwhile.
+
+  max-amplitude:
+    type: int
+    default: 32767
+    description: |
+      Peak sample value at volume 100 %, 1..32767 (full scale). A small speaker on an amplifier
+      that can drive several watts distorts near full scale; 8192 is -12 dBFS.
+
+  volume-range-db:
+    type: int
+    default: 40
+    description: |
+      Attenuation in dB from volume 100 % down to 1 %, 0..90: each percent below 100 takes
+      volume-range-db / 100 dB off. Volume 0 is silence.
 
   sample-rate:
     type: int

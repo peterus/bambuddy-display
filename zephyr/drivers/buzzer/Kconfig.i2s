@@ -47,6 +47,17 @@ config BUZZER_I2S_BLOCK_COUNT
 	  Blocks of the per-instance memory slab, in RAM the I2S DMA can
 	  access.
 
+config BUZZER_I2S_LEAD_MS
+	int "Silence before the amplifier is enabled [ms]"
+	default 20
+	range 0 500
+	help
+	  Each stream starts with this much silence while the amplifier is
+	  still disabled, so it is enabled on running clocks and zero data
+	  instead of popping on the first samples (rounded up to whole
+	  blocks). The tone follows at least enable-delay-ms (devicetree)
+	  after the enable; the silence already queued counts towards it.
+
 config BUZZER_I2S_HOLD_MS
 	int "Stream hold time after a tone [ms]"
 	default 300

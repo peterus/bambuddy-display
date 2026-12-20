@@ -404,11 +404,17 @@ void Gui::buildSubPageContent() {
   auto sliderRow = [&](lv_obj_t* g, const char* ic, const char* title, SettingId id) {
     lv_obj_t* slot = nullptr;
     settingRow(g, m_, ic, title, nullptr, &slot);
+    // The slot is as tall as a finger: the bar alone is a few pixels high,
+    // and the slot clips both the knob and the touch area of the slider.
+    lv_obj_set_height(slot, m_.touchMin);
     lv_obj_t* sl = lv_slider_create(slot);
     lv_slider_set_range(sl, 1, 10);
     lv_slider_set_value(sl, settingValue(s, id) / 10, LV_ANIM_OFF);
     lv_obj_set_width(sl, m_.dim(300));
     lv_obj_set_style_pad_all(sl, m_.dim(6), LV_PART_KNOB);
+    lv_obj_update_layout(sl);
+    const int32_t h = lv_obj_get_height(sl);
+    if (h < m_.touchMin) lv_obj_set_ext_click_area(sl, (m_.touchMin - h) / 2);
     // A drag to the right is the slider's, not the page's "back" swipe.
     lv_obj_remove_flag(sl, LV_OBJ_FLAG_GESTURE_BUBBLE);
     lv_obj_add_event_cb(sl, onSlider, LV_EVENT_RELEASED, toUd(static_cast<intptr_t>(id)));

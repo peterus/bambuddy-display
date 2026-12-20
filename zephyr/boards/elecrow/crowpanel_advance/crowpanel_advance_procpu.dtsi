@@ -65,6 +65,13 @@
 		compatible = "i2s-buzzer";
 		i2s = <&i2s0>;
 		enable-gpios = <&board_ctrl_gpio 1 GPIO_ACTIVE_HIGH>;
+		enable-delay-ms = <10>;
+		/*
+		 * The NS4168 drives the small 8 ohm speaker bridged from 5 V:
+		 * full scale is over a watt and crackles. -12 dBFS at 100 %.
+		 */
+		max-amplitude = <8192>;
+		volume-range-db = <30>;
 	};
 };
 

@@ -1407,6 +1407,22 @@ void test_tone_router_switch_stops_old_output() {
   TEST_ASSERT_TRUE(buzzer.volumes.empty());
 }
 
+void test_speaker_volume_edit_is_applied_and_persisted() {
+  struct R : FlashRig {
+    FakeBuzzer speaker;
+    R() { extras.speaker = &speaker; }
+  } r;
+  r.boot(WakeCause::Button);
+  chooseSpeaker(r, 70);
+  TEST_ASSERT_EQUAL_UINT8(70, r.speaker.volumes.back());  // at once, before the save
+  r.run(config::kSettingsSaveDelayMs + 500);
+  r.losePower();
+  App& app = r.boot(WakeCause::PowerOn);
+  TEST_ASSERT_EQUAL_UINT8(70, app.settings().volume);
+  TEST_ASSERT_EQUAL(ToneOutput::Speaker, app.settings().toneOutput);
+  TEST_ASSERT_EQUAL_UINT8(70, r.speaker.volumes.back());
+}
+
 void test_speaker_setting_without_speaker_uses_buzzer() {
   Rig r;
   r.boot(WakeCause::Button);
@@ -2583,6 +2599,7 @@ int main() {
   RUN_TEST(test_quiet_hours_light_display_but_do_not_beep);
   RUN_TEST(test_alert_plays_on_chosen_output);
   RUN_TEST(test_tone_router_switch_stops_old_output);
+  RUN_TEST(test_speaker_volume_edit_is_applied_and_persisted);
   RUN_TEST(test_speaker_setting_without_speaker_uses_buzzer);
   RUN_TEST(test_test_tone_plays_once_even_in_quiet_hours);
   RUN_TEST(test_quiet_hours_mute_speaker_alerts);

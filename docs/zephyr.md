@@ -434,9 +434,21 @@ once on the chosen output, also in quiet hours.
   with the shared `ToneSequencer` patterns. A feeder thread per instance
   synthesizes a sine (phase accumulator, quarter-wave table in flash) at
   16 kHz into a slab of 4 blocks of 128 stereo frames (2 KB internal RAM,
-  8 ms each) and `i2s_write()`s them; tone edges fade over 2 ms, so
-  they do not click. The volume scales the amplitude with the square of the
-  percentage (perceived loudness).
+  8 ms each) and `i2s_write()`s them; tones start at phase 0 and fade in
+  and out over 8 ms (raised cosine), so they do not click. The volume is a
+  dB scale: 100 % is `max-amplitude` (8192 = -12 dBFS on the CrowPanel:
+  the NS4168 drives the small speaker bridged from 5 V, near full scale it
+  distorts and crackles), every percent below takes `volume-range-db`/100
+  dB off (30 dB on the CrowPanel). The default volume is 40 %.
+- **No pop at the start:** a stream starts on silence with the amplifier
+  still disabled; after `CONFIG_BUZZER_I2S_LEAD_MS` (20 ms) of running
+  clocks and zero data (rounded up to whole 8 ms blocks: 24 ms) the
+  amplifier is enabled, and the tone follows at least `enable-delay-ms`
+  (10 ms on the CrowPanel) later; the silence already queued counts, so in
+  practice it is the queue, 32 ms. The first tone of a stream therefore
+  plays about 56 ms after the request, a later one about 32 ms after it
+  (the queue). The app times the notes, so the first note of a pattern is
+  about 24 ms shorter.
 - **No pops between beeps:** after a tone the stream keeps playing silence
   for `CONFIG_BUZZER_I2S_HOLD_MS` (300 ms), so the gaps of a pattern
   neither restart the I2S nor send an I2C command. Then the driver mutes
