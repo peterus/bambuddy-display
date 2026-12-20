@@ -169,7 +169,8 @@ void Gui::buildMain() {
     lv_obj_set_style_pad_top(head, m_.pad, 0);
     lv_obj_add_flag(head, LV_OBJ_FLAG_HIDDEN);
     lv_obj_t* page = lv_obj_create(tab);
-    lv_obj_remove_style_all(page);
+    // Transparent, but with the theme's scrollbar.
+    lv_obj_remove_style(page, nullptr, LV_PART_MAIN | LV_STATE_ANY);
     lv_obj_set_width(page, lv_pct(100));
     lv_obj_set_flex_grow(page, 1);
     pageLayout(page, m_);

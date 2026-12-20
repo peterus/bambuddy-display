@@ -405,8 +405,18 @@ void Gui::buildPrinter(lv_obj_t* head, lv_obj_t* page) {
   const uint8_t idx = nav_.printer < d.printerCount() ? nav_.printer : 0;
   const PrinterStatus& s = d.poll->printers[idx];
 
+  lv_obj_t* chips = nullptr;
+  // Pinned while they fit one row; two rows (Groß, four printers) would
+  // take a third of the body for good: then they scroll with the page.
+  auto pinChips = [&] {
+    if (chips == nullptr) return;
+    lv_obj_update_layout(chips);
+    if (lv_obj_get_height(chips) <= m_.touchMin) return;
+    lv_obj_set_parent(chips, page);
+    lv_obj_move_to_index(chips, 0);
+  };
   if (d.printerCount() > 1) {
-    lv_obj_t* chips = hbox(head, m_.gap);
+    chips = hbox(head, m_.gap);
     lv_obj_set_width(chips, lv_pct(100));
     lv_obj_set_flex_flow(chips, LV_FLEX_FLOW_ROW_WRAP);
     for (uint8_t i = 0; i < d.printerCount(); ++i) {
@@ -423,6 +433,7 @@ void Gui::buildPrinter(lv_obj_t* head, lv_obj_t* page) {
     emptyState(page, m_, icon::kWarning, "Status nicht abrufbar",
                "Bambuddy hat für diesen Drucker keine Daten geliefert.");
     fillPrinter();
+    pinChips();
     return;
   }
 
@@ -538,6 +549,7 @@ void Gui::buildPrinter(lv_obj_t* head, lv_obj_t* page) {
   lv_obj_set_width(v.camera, lv_pct(100));
 
   fillPrinter();
+  pinChips();
 }
 
 void Gui::fillPrinter() {

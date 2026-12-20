@@ -1382,6 +1382,39 @@ void test_metrics_per_density() {
 
 /// Kompakt on the 7": four printers and the alert banner on one screen,
 /// the printer page's temperatures and two AMS units without scrolling.
+/// Only the body of a tab scrolls, with the theme's scrollbar; the head
+/// (printer chips, even four at Groß) stays one row high.
+void test_tab_heads_and_scrollbar() {
+  for (UiDensity d : {UiDensity::Compact, UiDensity::Normal, UiDensity::Large}) {
+    GuiCaps caps = GuiRig::defaultCaps();
+    caps.density = d;
+    GuiRig r(800, 480, caps);
+    Data s = base();
+    s.poll.printers[2] = statusFrom(kFailed, 3, "X1C Keller");
+    s.poll.printers[3] = statusFrom(kOffline, 4, "A1 mini");
+    s.poll.printerCount = 4;
+    r.gui->update(s.bind());
+    r.gui->openPrinter(0);
+    r.advance(600);
+    for (size_t i = 0; i < static_cast<size_t>(Tab::Count); ++i) {
+      lv_obj_t* page = tabPage(static_cast<Tab>(i));
+      TEST_ASSERT_TRUE(lv_obj_has_flag(page, LV_OBJ_FLAG_SCROLLABLE));
+      TEST_ASSERT_FALSE(lv_obj_has_flag(tabRoot(static_cast<Tab>(i)), LV_OBJ_FLAG_SCROLLABLE));
+      TEST_ASSERT_TRUE(lv_obj_get_style_width(page, LV_PART_SCROLLBAR) > 0);
+      TEST_ASSERT_TRUE(lv_obj_get_style_bg_opa(page, LV_PART_SCROLLBAR) > LV_OPA_TRANSP);
+    }
+    // The chips (first child of head or body) wrap only at Groß: there
+    // they scroll with the page.
+    lv_obj_t* head = lv_obj_get_child(tabRoot(Tab::Printer), 0);
+    const bool pinned = !lv_obj_has_flag(head, LV_OBJ_FLAG_HIDDEN);
+    TEST_ASSERT_EQUAL(d != UiDensity::Large, pinned);
+    lv_obj_t* chips = lv_obj_get_child(pinned ? head : tabPage(Tab::Printer), 0);
+    TEST_ASSERT_NOT_NULL(GuiRig::findText(chips, "A1 mini"));
+    lv_obj_update_layout(chips);
+    TEST_ASSERT_EQUAL(pinned, lv_obj_get_height(chips) <= metricsFor(800, 480, d).touchMin);
+  }
+}
+
 void test_compact_fits_more() {
   for (UiDensity d : {UiDensity::Compact, UiDensity::Normal}) {
     GuiCaps caps = GuiRig::defaultCaps();
@@ -2986,6 +3019,7 @@ int main(int, char**) {
   RUN_TEST(test_flip_row_follows_caps);
   RUN_TEST(test_speaker_rows_follow_caps_and_output);
   RUN_TEST(test_metrics_per_density);
+  RUN_TEST(test_tab_heads_and_scrollbar);
   RUN_TEST(test_compact_fits_more);
   RUN_TEST(test_density_row);
   RUN_TEST(test_density_change_rebuilds_gui);

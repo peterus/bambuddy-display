@@ -428,8 +428,8 @@ the container's whole visible area each frame; the time per frame follows
 that area and what is drawn in it. Hence:
 
 - **Only the body of a page scrolls.** A head above it stays put: the
-  alert banner (Übersicht), the printer chips (Drucker), the counts
-  (Warteschlange, Heute). Rail and status bar never scroll. Sub pages scroll
+  alert banner (Übersicht), the printer chips (Drucker; while they fit one
+  row, else they scroll along), the counts (Warteschlange, Heute). Rail and status bar never scroll. Sub pages scroll
   their centred column only, not the empty margins beside it (a drag there
   does not scroll).
 - **Bars, not rings, on the overview cards.** An anti-aliased arc costs a
