@@ -78,6 +78,19 @@ config POCKET_PERF_LOG
 	  sync, render, flush and vsync-wait times, the largest frame, the
 	  longest main-loop pass and CPU idle (src/perf.h). For tuning only.
 
+config POCKET_AUDIO_DIAG
+	bool "Speaker diagnostics on the shell"
+	depends on SHELL && BUZZER_I2S && $(dt_alias_enabled,speaker0)
+	help
+	  Shell commands to measure the speaker (src/audio_diag.cpp): "pocket
+	  tone" plays a tone at an absolute level and sample rate, "pocket
+	  tone sweep" a series of them, "pocket audio stats" shows the stream
+	  statistics of the driver (underruns, queue depth), and "pocket
+	  audio selftest" plays test tones and records them with the board's
+	  PDM microphone (alias mic0, an I2S controller in standard RX mode
+	  clocking it) to measure level, distortion and clicks. Enabled by
+	  audio-diag.conf; for the microphone also audio-diag.overlay.
+
 # Bands need a single RGB frame buffer: with two, every band write would
 # present a whole frame.
 configdefault DISPLAY_ESP32_RGB_FB_NUM

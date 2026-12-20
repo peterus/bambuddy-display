@@ -9,9 +9,11 @@
  * and the underrun recovery.
  */
 
+#include <math.h>
 #include <stdlib.h>
 
 #include <zephyr/drivers/buzzer.h>
+#include <zephyr/drivers/buzzer/i2s_buzzer.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/gpio/gpio_emul.h>
 #include <zephyr/kernel.h>
@@ -105,6 +107,8 @@ static void before(void *fixture)
 	zassert_ok(buzzer_stop(speaker));
 	wait_idle();
 	zassert_ok(buzzer_set_volume(speaker, BUZZER_VOLUME_MAX));
+	zassert_ok(buzzer_i2s_set_sample_rate(speaker, RATE));
+	buzzer_i2s_reset_stats(speaker);
 	fake_i2s_reset();
 }
 
@@ -364,6 +368,15 @@ ZTEST(i2s_buzzer, test_underrun_restarts)
 	fake_i2s_fail_next_write();
 	k_msleep(150);
 	zassert_true(fake_i2s.running, "not restarted");
+	{
+		struct buzzer_i2s_stats st;
+
+		buzzer_i2s_get_stats(speaker, &st);
+		zassert_equal(st.underruns, 1);
+		zassert_equal(st.restarts, 1);
+		zassert_equal(st.errors, 0);
+		zassert_true(st.streaming);
+	}
 	zassert_equal(fake_i2s.prepares, 1);
 	zassert_equal(fake_i2s.starts, 2);
 	/* The amplifier was off across the restart and on again */
@@ -387,6 +400,182 @@ ZTEST(i2s_buzzer, test_underrun_restarts)
 			break;
 		}
 	}
+}
+
+/*
+ * Largest deviation of the steady part of a tone from a pure sine, as the
+ * residual of the sine recurrence x[n+1] - 2 cos(w) x[n] + x[n-1] (0 for a
+ * sine of any phase and amplitude). A phase jump, a dropped or a repeated
+ * sample at a block boundary shows up as a residual near the amplitude.
+ */
+static int sine_residual(size_t from, size_t count, uint32_t freq, uint32_t rate)
+{
+	double c = 2.0 * cos(2.0 * 3.14159265358979323846 * freq / rate);
+	double worst = 0.0;
+
+	for (size_t i = from + 1; i + 1 < from + count && i + 1 < fake_i2s.captured; i++) {
+		double r =
+			fake_i2s.capture[i + 1] - c * fake_i2s.capture[i] + fake_i2s.capture[i - 1];
+
+		worst = MAX(worst, fabs(r));
+	}
+	return (int)worst;
+}
+
+/*
+ * Across many DMA blocks, at frequencies that do not divide the block
+ * (1800 and 2400 Hz at 16 kHz with 128-frame blocks) and one that does
+ * (3000 Hz, 24 periods a block): the stream is one continuous sine, block
+ * boundaries included, and its samples follow the sine closely (the table
+ * is interpolated, not truncated to 256 phase steps).
+ */
+ZTEST(i2s_buzzer, test_phase_continuous_across_blocks)
+{
+	static const uint32_t freqs[] = {1800, 2400, 3000, 2700};
+
+	for (size_t f = 0; f < ARRAY_SIZE(freqs); f++) {
+		size_t start;
+		int res;
+
+		fake_i2s_reset();
+		zassert_ok(buzzer_tone(speaker, freqs[f], 500));
+		wait_idle();
+
+		start = first_sound() + RAMP;
+		/* 400 ms: 50 blocks */
+		zassert_true(fake_i2s.captured >= start + 2 * RATE / 5, "only %zu samples",
+			     fake_i2s.captured);
+		res = sine_residual(start, 2 * RATE / 5, freqs[f], RATE);
+		/* Truncating the phase to 256 steps gives up to ~FULL / 10 */
+		zassert_true(res <= FULL / 500, "%u Hz: residual %d", freqs[f], res);
+		zassert_within(peak(start, 2 * RATE / 5), FULL, FULL / 100);
+		zassert_equal(fake_i2s.underruns, 0);
+	}
+}
+
+ZTEST(i2s_buzzer, test_stats)
+{
+	struct buzzer_i2s_stats st;
+
+	buzzer_i2s_get_stats(speaker, &st);
+	zassert_equal(st.streams, 0);
+	zassert_equal(st.min_queued, UINT32_MAX);
+	zassert_equal(st.sample_rate, RATE);
+
+	zassert_ok(buzzer_tone(speaker, 1000, 200));
+	k_msleep(100);
+	buzzer_i2s_get_stats(speaker, &st);
+	zassert_true(st.streaming);
+	wait_idle();
+
+	buzzer_i2s_get_stats(speaker, &st);
+	zassert_false(st.streaming);
+	zassert_equal(st.streams, 1);
+	zassert_equal(st.underruns, 0);
+	zassert_equal(st.restarts, 0);
+	zassert_equal(st.errors, 0);
+	/* The fake played the blocks written, but the queue dropped at the end */
+	zassert_true(fake_i2s.captured <= st.blocks * BLOCK &&
+			     fake_i2s.captured >=
+				     (st.blocks - CONFIG_BUZZER_I2S_BLOCK_COUNT) * BLOCK,
+		     "%u blocks, %zu samples", st.blocks, fake_i2s.captured);
+	/* The feeder kept the queue full (the fake plays on a timer) */
+	zassert_true(st.min_queued >= 1 && st.min_queued < CONFIG_BUZZER_I2S_BLOCK_COUNT, "%u",
+		     st.min_queued);
+
+	buzzer_i2s_reset_stats(speaker);
+	buzzer_i2s_get_stats(speaker, &st);
+	zassert_equal(st.streams, 0);
+	zassert_equal(st.blocks, 0);
+	zassert_equal(st.min_queued, UINT32_MAX);
+	zassert_equal(st.sample_rate, RATE);
+}
+
+ZTEST(i2s_buzzer, test_tone_level_is_absolute)
+{
+	size_t start;
+
+	/* At volume 1 %, -12 dBFS (below max-amplitude) still plays at 1/4 full scale */
+	zassert_ok(buzzer_set_volume(speaker, 1));
+	zassert_ok(buzzer_i2s_tone_level(speaker, 1000, 100, -120));
+	wait_idle();
+	start = first_sound() + RAMP;
+	zassert_within(peak(start, RATE / 20), 8231, 100, "%d", peak(start, RATE / 20));
+
+	/* 0 dBFS is above max-amplitude (16384 here): capped at it */
+	fake_i2s_reset();
+	zassert_ok(buzzer_i2s_tone_level(speaker, 1000, 100, 0));
+	wait_idle();
+	start = first_sound() + RAMP;
+	zassert_within(peak(start, RATE / 20), FULL, 30);
+	zassert_true(sine_residual(start, RATE / 20, 1000, RATE) <= FULL / 500);
+
+	/* The next plain tone is at the volume again (1 %: -39.6 dB) */
+	fake_i2s_reset();
+	zassert_ok(buzzer_tone(speaker, 1000, 100));
+	wait_idle();
+	zassert_within(peak(first_sound() + RAMP, RATE / 20), 171, 4);
+
+	/* Plays at volume 0 */
+	fake_i2s_reset();
+	zassert_ok(buzzer_set_volume(speaker, 0));
+	zassert_ok(buzzer_i2s_tone_level(speaker, 1000, 50, -200));
+	wait_idle();
+	zassert_within(peak(first_sound() + RAMP, RATE / 40), 3277, 40);
+
+	zassert_equal(buzzer_i2s_tone_level(speaker, 1000, 50, 1), -EINVAL);
+	zassert_equal(buzzer_i2s_tone_level(speaker, 1000, 50, BUZZER_I2S_LEVEL_MIN_DB10 - 1),
+		      -EINVAL);
+}
+
+/* Stopping a quiet absolute-level tone fades it out at its own level, not
+ * towards the (louder) volume.
+ */
+ZTEST(i2s_buzzer, test_tone_level_stop_fades_at_its_level)
+{
+	size_t start;
+	int tone_peak;
+
+	zassert_ok(buzzer_i2s_tone_level(speaker, 1000, BUZZER_DURATION_FOREVER, -400));
+	k_msleep(150);
+	zassert_ok(buzzer_stop(speaker));
+	wait_idle();
+
+	start = first_sound() + RAMP;
+	tone_peak = peak(start, RATE / 20);
+	zassert_within(tone_peak, 328, 6, "%d", tone_peak);
+	zassert_true(peak(start, fake_i2s.captured - start) <= tone_peak + 2, "%d > %d",
+		     peak(start, fake_i2s.captured - start), tone_peak);
+}
+
+ZTEST(i2s_buzzer, test_sample_rate)
+{
+	struct buzzer_i2s_stats st;
+	size_t start;
+
+	zassert_equal(buzzer_i2s_set_sample_rate(speaker, 7999), -EINVAL);
+	zassert_equal(buzzer_i2s_set_sample_rate(speaker, 96001), -EINVAL);
+
+	zassert_ok(buzzer_i2s_set_sample_rate(speaker, 48000));
+	buzzer_i2s_get_stats(speaker, &st);
+	zassert_equal(st.sample_rate, 48000);
+
+	zassert_ok(buzzer_tone(speaker, 1800, 300));
+	k_msleep(100);
+	/* Not while a stream runs */
+	zassert_equal(buzzer_i2s_set_sample_rate(speaker, 32000), -EBUSY);
+	wait_idle();
+
+	/* 1800 Hz at 48 kHz: 180 periods in 100 ms, continuous */
+	start = first_sound() + 48000 / 125;
+	zassert_true(fake_i2s.captured >= start + 48000 / 5);
+	zassert_within(rising_crossings(start, 48000 / 10), 180, 1);
+	zassert_true(sine_residual(start, 48000 / 5, 1800, 48000) <= FULL / 500, "%d",
+		     sine_residual(start, 48000 / 5, 1800, 48000));
+	/* 300 ms plus the fade-out at 48 kHz */
+	zassert_within(sounding_samples(), 3 * 48000 / 10 + 48000 / 125, 72, "%zu",
+		       sounding_samples());
+	zassert_equal(fake_i2s.underruns, 0);
 }
 
 ZTEST_SUITE(i2s_buzzer, NULL, NULL, before, NULL, NULL);

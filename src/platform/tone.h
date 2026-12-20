@@ -27,6 +27,9 @@ class ToneSequencer {
   void start(BeepPattern p, uint32_t nowMs);
   /// Advances to `nowMs`; returns the frequency to output (0 = silent).
   uint16_t update(uint32_t nowMs);
+  /// Time from `nowMs` to the end of the current step (after update()), so a
+  /// timer can fire at the next change; 0 when inactive.
+  uint32_t msToStepEnd(uint32_t nowMs) const;
   bool active() const { return steps_ != nullptr; }
   void stop() { steps_ = nullptr; }
 

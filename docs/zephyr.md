@@ -432,14 +432,19 @@ once on the chosen output, also in quiet hours.
 - **Driver** (`drivers/buzzer/buzzer_i2s.c`, compatible `i2s-buzzer`, any
   I2S amplifier): the buzzer API, so the app drives it like the buzzer
   with the shared `ToneSequencer` patterns. A feeder thread per instance
-  synthesizes a sine (phase accumulator, quarter-wave table in flash) at
-  16 kHz into a slab of 4 blocks of 128 stereo frames (2 KB internal RAM,
-  8 ms each) and `i2s_write()`s them; tones start at phase 0 and fade in
-  and out over 8 ms (raised cosine), so they do not click. The volume is a
-  dB scale: 100 % is `max-amplitude` (8192 = -12 dBFS on the CrowPanel:
-  the NS4168 drives the small speaker bridged from 5 V, near full scale it
-  distorts and crackles), every percent below takes `volume-range-db`/100
-  dB off (30 dB on the CrowPanel). The default volume is 40 %.
+  synthesizes a sine (32-bit phase accumulator, quarter-wave table of 256
+  steps per period in flash, linearly interpolated) at 16 kHz into a slab
+  of 4 blocks of 128 stereo frames (2 KB internal RAM, 8 ms each) and
+  `i2s_write()`s them; tones start at phase 0 and fade in and out over 8 ms
+  (raised cosine), so they do not click. Without the interpolation every
+  frequency whose phase steps miss the table points carried spurs at
+  -48 dBc (1800 Hz: 5 kHz, 2400 Hz: 4 kHz, 2700 Hz: 500 Hz), 3000 Hz at
+  16 kHz none, which matches what was heard on Testton (1800 / 2400 /
+  3000 Hz: the first two sounded strange, the third clean); now they are
+  below -90 dBc. The volume is a dB scale: 100 % is `max-amplitude`
+  (23197 = -3 dBFS on the CrowPanel), every percent below takes
+  `volume-range-db`/100 dB off (30 dB on the CrowPanel: 10 % is -30 dBFS).
+  The default volume is 60 % (-15 dBFS).
 - **No pop at the start:** a stream starts on silence with the amplifier
   still disabled; after `CONFIG_BUZZER_I2S_LEAD_MS` (20 ms) of running
   clocks and zero data (rounded up to whole 8 ms blocks: 24 ms) the
@@ -447,8 +452,7 @@ once on the chosen output, also in quiet hours.
   (10 ms on the CrowPanel) later; the silence already queued counts, so in
   practice it is the queue, 32 ms. The first tone of a stream therefore
   plays about 56 ms after the request, a later one about 32 ms after it
-  (the queue). The app times the notes, so the first note of a pattern is
-  about 24 ms shorter.
+  (the queue), so the first note of a pattern is about 24 ms shorter.
 - **No pops between beeps:** after a tone the stream keeps playing silence
   for `CONFIG_BUZZER_I2S_HOLD_MS` (300 ms), so the gaps of a pattern
   neither restart the I2S nor send an I2C command. Then the driver mutes
@@ -459,11 +463,80 @@ once on the chosen output, also in quiet hours.
   above the main loop, whose LVGL frames take up to ~100 ms; the queue
   covers 32 ms. After an underrun the driver restarts the stream once
   and logs `Stream underrun, restarting`.
+- **Pattern timing:** `ZephyrBuzzer` changes the steps of a pattern on a
+  delayable work item of the system work queue at the pattern's times
+  (absolute deadlines), for the buzzer and the speaker alike. The main
+  loop used to time them in `update()`, and its LVGL frames of up to
+  ~100 ms (pressing Testton redraws the screen) swallowed the 60 ms pauses
+  of the pattern and stretched its first tones.
 - **Limits:** one tone at a time, as with any buzzer (no mixing, no
   sample playback). Tones above 40 % of the sample rate (6.4 kHz) are
-  clamped. The pattern steps are still timed by the main loop, like the
-  buzzer's, so a long frame can stretch a step. The first tone after a
-  pause starts a few milliseconds late (amplifier enable over I2C).
+  clamped. The first tone after a pause starts a few milliseconds late
+  (amplifier enable over I2C). A step starts on the next block the feeder
+  fills, up to 8 ms after its time.
+
+### Speaker diagnostics (`audio-diag.conf`, `audio-diag.overlay`)
+
+A build for measuring the speaker on the device, over the UART0 shell
+(115200 baud); not for normal use (plain 7" and 5" boards: it takes
+nearly all of the free internal RAM, the battery variants do not fit):
+
+```sh
+west build -p -b crowpanel_advance_7/esp32s3/procpu zephyr/app -d build-diag -- \
+  -DEXTRA_CONF_FILE=audio-diag.conf -DEXTRA_DTC_OVERLAY_FILE=audio-diag.overlay
+```
+
+| Command | What it does |
+|---|---|
+| `pocket tone <hz> <ms> <dBFS> [rate]` | one tone at an absolute level (`buzzer_i2s_tone_level()`, independent of the volume, capped at `max-amplitude`: -3 dBFS), optionally at another sample rate; prints the driver's stream statistics for it |
+| `pocket tone sweep [dBFS] [rate]` | 500 .. 4000 Hz, 300 ms each, in one stream; underruns per tone |
+| `pocket audio rate <hz>` | sample rate of the speaker stream (8 .. 96 kHz) until the next reset |
+| `pocket audio stats [reset]` | streams, blocks, underruns, restarts, errors, the fewest blocks queued ahead of the feeder (3 of 3 = never late), the longest block synthesis |
+| `pocket audio selftest [dBFS] [rate] [rx B]` | speaker → microphone loopback, see below; `rx B` = microphone DMA block (256, 512, 1024 bytes) |
+| `pocket audio dump <hz> <dBFS> [ms] [rx B]` | one microphone recording (`hz` 0: background, amplifier off) printed as base64 float32; `python3 tools/audio_dump.py capture.txt` turns a serial capture into WAV files |
+
+`pocket tone 1000 3000 -90` keeps the amplifier on with digital silence for
+3 s: listening to that tells noise of the amplifier path (crackle with no
+signal at all) from a defect of the signal.
+
+The self-test records with the board's PDM microphone (LMD3526B261, DIP
+switch S1/S0 at 00). The ESP32-S3 converts PDM in hardware only on I2S0,
+which drives the speaker, so the overlay puts I2S1 in standard RX mode:
+its 2.048 MHz bit clock clocks the microphone (GPIO 19) and it samples
+the data (GPIO 20); `PdmDecimator` (`src/core/audio_analysis.h`, 4th-order
+CIC, decimation 64) makes 32 kHz PCM of it. It then
+
+1. finds the clock half the microphone drives its data in (a 1 kHz tone
+   with the bit clock normal and inverted; the better SNR wins),
+2. measures the background: amplifier off, and on with digital silence,
+3. plays 1000, 1800, 2400, 2700 and 3000 Hz (700 ms each, one stream) and
+   records 400 ms of each,
+4. analyses each tone narrow-band against the silent recording: level,
+   SNR, THD (harmonics 2..5, each only above its own noise floor, else the
+   THD is an upper bound, printed with `<`), and clicks: phase jumps,
+   dropouts and replayed or skipped blocks, from 3 ms windows demodulated
+   at the tone frequency.
+
+Each click is listed with its time in the recording, its place in the
+microphone's DMA block and its size, and each tone with the timing of the
+microphone blocks (`rx ... us beyond their length`): the I2S driver
+restarts the RX DMA from the interrupt after every block, and a restart
+later than the FIFO lasts (~1 ms) loses bits of the recording, which look
+like clicks. Clicks at the block starts, growing in number with a smaller
+`rx B`, come from the recording; clicks independent of it from the
+speaker. Each tone is judged against the louder of the two background
+recordings at its frequency (a printer changes its noise over seconds).
+
+A 3D printer next to the device is loud broadband noise, so nothing is
+measured broadband: where a window's SNR is under 20 dB, clicks are not
+judged and the tone is reported `unreliable (background too loud)`, never
+as clicks. Output per tone, then a summary (`PASS`, `FAIL` on clicks or
+underruns, `UNRELIABLE`), with illustrative numbers:
+
+```text
+selftest: 1800 Hz: level -31.2 dBFS, snr 61.0 dB, thd -38.4 dB, clicks 0 (264/266 windows, 39.1 dB each), underruns 0: clean
+selftest: PASS at -12.0 dBFS, 16000 Hz: 5 clean, 0 failed, 0 unreliable
+```
 
 ### Battery variant (project-specific, not for upstream)
 

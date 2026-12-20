@@ -57,4 +57,11 @@ uint16_t ToneSequencer::update(uint32_t nowMs) {
   return 0;
 }
 
+uint32_t ToneSequencer::msToStepEnd(uint32_t nowMs) const {
+  if (steps_ == nullptr || index_ >= count_) return 0;
+  const uint32_t elapsed = nowMs - stepStart_;
+  const uint32_t dur = steps_[index_].durMs;
+  return elapsed < dur ? dur - elapsed : 0;
+}
+
 }  // namespace pocket

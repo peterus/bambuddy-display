@@ -1,0 +1,38 @@
+/*
+ * The CrowPanel Advance's PDM microphone (LMD3526B261, DIP switch S1/S0 at
+ * 00) on I2S1 for "pocket audio selftest" (src/audio_diag.cpp, with
+ * audio-diag.conf). The ESP32-S3 converts PDM in hardware only on I2S0,
+ * which drives the speaker, so I2S1 runs in standard RX mode as a clock
+ * source: its bit clock (2.048 MHz) clocks the microphone on GPIO 19 and it
+ * samples the 1-bit data on GPIO 20; the app decimates the bitstream.
+ * Frame clock and data out stay unconnected.
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+/ {
+	aliases {
+		mic0 = &i2s1;
+	};
+};
+
+&pinctrl {
+	i2s1_mic: i2s1_mic {
+		group1 {
+			/* An RX-only controller drives the RX bit clock */
+			pinmux = <I2S1_I_BCK_GPIO19>;
+			output-low;
+		};
+		group2 {
+			/* The microphone drives the line for half of each clock only */
+			pinmux = <I2S1_I_SD_GPIO20>;
+			bias-pull-down;
+		};
+	};
+};
+
+&i2s1 {
+	status = "okay";
+	pinctrl-0 = <&i2s1_mic>;
+	pinctrl-names = "default";
+};
