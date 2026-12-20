@@ -2,6 +2,8 @@
 
 #include <string.h>
 
+#include "ui/icons.h"
+
 namespace pocket {
 namespace ui {
 
@@ -297,6 +299,73 @@ void setRing(lv_obj_t* arc, float percent, uint32_t colorHex) {
   if (!lv_color_eq(lv_obj_get_style_arc_color(arc, LV_PART_INDICATOR), c)) {
     lv_obj_set_style_arc_color(arc, c, LV_PART_INDICATOR);
   }
+}
+
+// --- Settings rows ---------------------------------------------------------------------
+
+/// A row of a settings group: icon, title (+ value line), right-side slot.
+/// Returns the row; `slot` receives the container for the control.
+lv_obj_t* settingRow(lv_obj_t* parent, const Metrics& m, const char* ic, const char* title,
+                     const char* sub, lv_obj_t** slot) {
+  lv_obj_t* row = box(parent);
+  lv_obj_set_width(row, lv_pct(100));
+  lv_obj_set_style_min_height(row, m.rowHeight, 0);
+  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_hor(row, m.pad, 0);
+  lv_obj_set_style_pad_gap(row, m.gap * 2, 0);
+  if (ic != nullptr) {
+    lv_obj_t* i = label(row, m.fonts.body, palette::kAccent, ic);
+    lv_obj_set_width(i, m.dim(30));
+  }
+  lv_obj_t* text = vbox(row, 0);
+  lv_obj_set_flex_grow(text, 1);
+  lv_obj_t* t = label(text, m.fonts.body, palette::kText, title);
+  lv_obj_set_width(t, lv_pct(100));
+  lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
+  if (sub != nullptr && sub[0] != '\0') {
+    lv_obj_t* s = labelDots(text, m.fonts.small, palette::kTextDim, sub);
+    lv_obj_set_width(s, lv_pct(100));
+  }
+  if (slot != nullptr) *slot = hbox(row, m.gap);
+  return row;
+}
+
+/// Group card without padding; rows are separated by hairlines.
+lv_obj_t* group(lv_obj_t* parent, const Metrics& m) {
+  lv_obj_t* g = card(parent, m);
+  lv_obj_set_style_pad_all(g, 0, 0);
+  lv_obj_set_style_pad_gap(g, 0, 0);
+  return g;
+}
+
+void divider(lv_obj_t* parent) {
+  lv_obj_t* d = box(parent);
+  lv_obj_set_size(d, lv_pct(100), 1);
+  lv_obj_set_style_bg_color(d, col(palette::kBorder), 0);
+  lv_obj_set_style_bg_opa(d, LV_OPA_COVER, 0);
+}
+
+/// Tappable navigation row with a chevron.
+lv_obj_t* navRow(lv_obj_t* parent, const Metrics& m, const char* ic, const char* title,
+                 const char* value, lv_event_cb_t cb, void* ud, uint32_t titleHex) {
+  lv_obj_t* slot = nullptr;
+  lv_obj_t* row = settingRow(parent, m, ic, title, nullptr, &slot);
+  lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_remove_flag(row, LV_OBJ_FLAG_EVENT_BUBBLE);
+  lv_obj_set_style_bg_color(row, col(palette::kSurfaceHigh), LV_STATE_PRESSED);
+  lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_PRESSED);
+  lv_obj_set_style_radius(row, m.radius, 0);
+  if (titleHex != palette::kText) {
+    lv_obj_t* text = lv_obj_get_child(row, 1);
+    lv_obj_set_style_text_color(lv_obj_get_child(text, 0), col(titleHex), 0);
+  }
+  if (value != nullptr && value[0] != '\0') {
+    label(slot, m.fonts.small, palette::kTextDim, value);
+  }
+  label(slot, m.fonts.body, palette::kTextFaint, icon::kRight);
+  lv_obj_add_event_cb(row, cb, LV_EVENT_CLICKED, ud);
+  return row;
 }
 
 }  // namespace ui

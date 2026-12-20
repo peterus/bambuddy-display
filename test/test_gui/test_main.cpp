@@ -1962,6 +1962,24 @@ void test_render_cost_probe() {
   }
 }
 
+void test_config_errors_in_german() {
+  TEST_ASSERT_EQUAL_STRING("", configErrorGerman(ConfigKey::WifiSsid, ConfigError::Ok));
+  TEST_ASSERT_EQUAL_STRING("Mindestens 8 Zeichen",
+                           configErrorGerman(ConfigKey::WifiPassword, ConfigError::TooShort));
+  TEST_ASSERT_EQUAL_STRING("Zu lang", configErrorGerman(ConfigKey::ApiKey, ConfigError::TooLong));
+  TEST_ASSERT_NOT_NULL(strstr(configErrorGerman(ConfigKey::ServerUrl, ConfigError::BadUrl),
+                              "http://192.168.1.10:8000"));
+  TEST_ASSERT_NOT_NULL(strstr(configErrorGerman(ConfigKey::WifiPassword, ConfigError::BadChars),
+                              "Umlaute"));
+  char buf[16];
+  utcOffsetText(60, buf, sizeof buf);
+  TEST_ASSERT_EQUAL_STRING("UTC+01:00", buf);
+  utcOffsetText(-570, buf, sizeof buf);
+  TEST_ASSERT_EQUAL_STRING("UTC-09:30", buf);
+  utcOffsetText(0, buf, sizeof buf);
+  TEST_ASSERT_EQUAL_STRING("UTC+00:00", buf);
+}
+
 // --- Keyboard ---------------------------------------------------------------------------
 
 namespace {
@@ -2151,6 +2169,7 @@ int main(int, char**) {
   RUN_TEST(test_unchanged_data_redraws_nothing);
   RUN_TEST(test_unchanged_pages_not_rebuilt);
   RUN_TEST(test_gui_heap_budget);
+  RUN_TEST(test_config_errors_in_german);
   RUN_TEST(test_keyboard_types_every_ascii_character_and_umlauts);
   RUN_TEST(test_keyboard_qwertz_rows);
   RUN_TEST(test_keyboard_shift_once_then_caps_lock);

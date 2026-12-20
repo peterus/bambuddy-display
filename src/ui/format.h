@@ -8,6 +8,7 @@
 #include <stdint.h>
 
 #include "core/alerts.h"
+#include "core/device_config.h"
 #include "core/model.h"
 #include "ui/ui_state.h"
 
@@ -81,6 +82,14 @@ void alertTime(const UiData& d, int64_t epoch, char* buf, size_t size);
 const char* connStepLabel(ConnStep s);
 /// Text for a failed connection step.
 const char* connErrorText(ConnError e, int httpStatus, char* buf, size_t size);
+
+// --- Device configuration -------------------------------------------------------------
+
+/// Why a value for `k` was rejected (setup wizard, Netzwerk / Bambuddy
+/// pages); "" for Ok.
+const char* configErrorGerman(ConfigKey k, ConfigError e);
+/// "UTC+01:00" for an offset in minutes.
+void utcOffsetText(int32_t minutes, char* buf, size_t size);
 
 // --- Queue / history ----------------------------------------------------------------
 

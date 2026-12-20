@@ -362,6 +362,38 @@ const char* connErrorText(ConnError e, int httpStatus, char* buf, size_t size) {
   return buf;
 }
 
+// --- Device configuration -------------------------------------------------------------
+
+const char* configErrorGerman(ConfigKey k, ConfigError e) {
+  switch (e) {
+    case ConfigError::Ok: return "";
+    case ConfigError::UnknownKey: return "Unbekannte Einstellung";
+    case ConfigError::TooLong: return "Zu lang";
+    case ConfigError::TooShort:
+      return k == ConfigKey::WifiPassword ? "Mindestens 8 Zeichen" : "Zu kurz";
+    case ConfigError::BadChars:
+      switch (k) {
+        case ConfigKey::WifiPassword: return "Ungültige Zeichen (keine Umlaute; 64 Zeichen: nur 0-9, a-f)";
+        case ConfigKey::ApiKey: return "Ungültige Zeichen (keine Leerzeichen, keine Umlaute)";
+        case ConfigKey::NtpServer: return "Nur Buchstaben, Ziffern, - und .";
+        case ConfigKey::TimeZone: return "Nur Buchstaben, Ziffern und / _ + -";
+        default: break;
+      }
+      return "Ungültige Zeichen";
+    case ConfigError::BadUrl: return "Keine gültige Adresse – z. B. http://192.168.1.10:8000";
+    case ConfigError::BadNumber:
+    case ConfigError::OutOfRange: return "Ungültiger Wert";
+    case ConfigError::StoreFailed: return "Speichern fehlgeschlagen";
+  }
+  return "";
+}
+
+void utcOffsetText(int32_t minutes, char* buf, size_t size) {
+  const char sign = minutes < 0 ? '-' : '+';
+  const int32_t a = minutes < 0 ? -minutes : minutes;
+  fmt(buf, size, "UTC%c%02d:%02d", sign, static_cast<int>(a / 60), static_cast<int>(a % 60));
+}
+
 // --- Queue / history ----------------------------------------------------------------
 
 void queueReason(const UiData& d, const QueueItem& q, char* buf, size_t size) {
