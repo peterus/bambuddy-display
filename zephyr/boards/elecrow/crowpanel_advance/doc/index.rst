@@ -170,9 +170,9 @@ API on a speaker behind the NS4168 amplifier on I2S0. Its driver synthesizes
 the requested tone as a 16 kHz sine, streams it while a tone plays and for a
 short hold after it, and enables the amplifier through line 1 of the board
 controller only while the stream runs, after the stream has started on
-silence. :c:func:`buzzer_set_volume` scales the amplitude on a dB scale, up to
--12 dBFS at 100 % (``max-amplitude``): near full scale the bridged NS4168
-overdrives the small speaker. The speaker only works with the DIP switch S1/S0 at 00 (the factory
+silence. :c:func:`buzzer_set_volume` scales the amplitude on a dB scale, from
+-3 dBFS at 100 % (``max-amplitude``) down 0.3 dB per percent (``volume-range-db``
+30), so 10 % is -30 dBFS. The speaker only works with the DIP switch S1/S0 at 00 (the factory
 default), which connects GPIO 4/5/6 to the amplifier. Its output is
 bridge-tied: never connect either speaker terminal to ground.
 
