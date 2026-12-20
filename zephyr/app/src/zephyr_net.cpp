@@ -309,7 +309,9 @@ bool ZephyrWifi::scan(WifiScanList& out, uint32_t timeoutMs) {
   if (!ok) {
     LOG_WRN("Wi-Fi scan request failed (%d)", rc);
   } else if (k_sem_take(&g_scanDone, K_MSEC(timeoutMs)) != 0) {
+    // No SCAN_DONE (late or dropped event): a failure, not "no networks".
     LOG_WRN("Wi-Fi scan: no end within %u ms", static_cast<unsigned>(timeoutMs));
+    ok = false;
   }
   k_mutex_lock(&g_scanLock, K_FOREVER);
   g_scanOut = nullptr;

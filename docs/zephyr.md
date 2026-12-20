@@ -241,7 +241,10 @@ log subsystem keep writing straight to the UART, so a log line may appear
 in the middle of a command being typed; the command is not affected. The
 shell is lean: `CONFIG_SHELL_MINIMAL`, no history, no other subsystems'
 commands, a 256-byte command buffer (an inline 128-character API key
-fits), the interrupt-driven UART and its 2 KB thread stack. It is on by
+fits), the interrupt-driven UART with a 256-byte receive ring and a 2 KB
+thread stack (the config edits keep their 500-byte candidate in the
+`ConfigService`, not on that stack). An empty hidden entry (just Enter)
+changes nothing; to clear a value, `set <key> ""`. It is on by
 default for every device build (`depends on !POCKET_DEMO`).
 
 Internal RAM (`dram0_0_seg`, 399108 B) cost, measured against main
@@ -249,10 +252,12 @@ Internal RAM (`dram0_0_seg`, 399108 B) cost, measured against main
 
 | Build | Before | After | Change |
 |---|---|---|---|
-| `crowpanel_advance_7/esp32s3/procpu` | 374488 B (93.83 %) | 378992 B (94.96 %) | +4504 B |
-| `crowpanel_advance_5/esp32s3/procpu/battery` | 379248 B (95.02 %) | 383784 B (96.16 %) | +4536 B |
+| `crowpanel_advance_7/esp32s3/procpu` | 374488 B (93.83 %) | 379184 B (95.01 %) | +4696 B |
+| `crowpanel_advance_5/esp32s3/procpu/battery` | 379248 B (95.02 %) | 383976 B (96.21 %) | +4728 B |
 
-Of that, the shell thread stack is 2048 B and its context ~900 B; the
+Of that, the shell thread stack is 2048 B, its context ~900 B and the UART
+RX ring 256 B (the shell thread has the lowest priority: pasted input must
+wait there while the app is busy); the
 `ConfigService` (~1.1 KB) lives in PSRAM (`.ext_ram.bss`), and the shell's
 own log backend is off (saves ~600 B).
 

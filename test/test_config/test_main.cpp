@@ -59,6 +59,9 @@ void test_defaults_are_empty_network_and_config_h_time() {
   TEST_ASSERT_FALSE(configComplete(c));
   DeviceConfig d = c;
   TEST_ASSERT_FALSE(sanitizeConfig(d));
+  DeviceConfig e = complete();
+  setDefaults(e);
+  TEST_ASSERT_EQUAL_MEMORY(&c, &e, sizeof c);
 }
 
 void test_complete_needs_ssid_url_and_key() {

@@ -90,11 +90,13 @@ ConfigError ConfigService::set(const char* key, const char* value) {
   ConfigKey k;
   if (!findConfigKey(key, k)) return ConfigError::UnknownKey;
   LockGuard g(lock_);
-  DeviceConfig next = current_;
-  const ConfigError e = setConfigValue(next, k, value);
+  // The candidate lives in the object, not on the caller's stack: the
+  // shell thread's stack is small (2 KB).
+  scratch_ = current_;
+  const ConfigError e = setConfigValue(scratch_, k, value);
   if (e != ConfigError::Ok) return e;
-  if (memcmp(&next, &current_, sizeof next) == 0) return ConfigError::Ok;
-  current_ = next;
+  if (memcmp(&scratch_, &current_, sizeof scratch_) == 0) return ConfigError::Ok;
+  current_ = scratch_;
   markChanged();
   return ConfigError::Ok;
 }
@@ -110,7 +112,7 @@ ConfigError ConfigService::get(const char* key, bool masked, char* buf, size_t s
 
 void ConfigService::reset() {
   LockGuard g(lock_);
-  current_ = defaultDeviceConfig();
+  setDefaults(current_);  // no temporary on the shell's stack
   markChanged();
 }
 

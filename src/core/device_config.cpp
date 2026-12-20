@@ -212,10 +212,15 @@ void put(char* buf, size_t size, const char* s) {
 
 }  // namespace
 
-DeviceConfig defaultDeviceConfig() {
-  DeviceConfig c;
+void setDefaults(DeviceConfig& c) {
+  c = DeviceConfig{};
   copyString(c.ntpServer, config::kNtpServer);
   copyString(c.timeZone, config::kTimeZoneName);
+}
+
+DeviceConfig defaultDeviceConfig() {
+  DeviceConfig c;
+  setDefaults(c);
   return c;
 }
 

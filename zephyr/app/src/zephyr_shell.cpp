@@ -94,6 +94,10 @@ void finishEntry(const struct shell* sh, bool accept) {
   ConfigService* c = static_cast<ConfigService*>(atomic_ptr_get(&g_config));
   if (!accept) {
     shell_print(sh, "\ncancelled");
+  } else if (g_entryLen == 0 && !g_entryOverflow) {
+    // A stray Enter must not clear a secret; clearing stays explicit.
+    shell_print(sh, "\nnothing entered, unchanged (to clear: pocket config set %s \"\")",
+                configKeyName(g_entryKey));
   } else if (g_entryOverflow) {
     shell_print(sh, "");
     reportError(sh, configKeyName(g_entryKey), ConfigError::TooLong);

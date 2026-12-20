@@ -133,6 +133,14 @@ ZTEST(pocket_shell, test_hidden_entry_reads_without_echo) {
   out = shell_backend_dummy_get_output(sh(), &len);
   zassert_not_null(strstr(out, "cancelled"), "%s", out);
   zassert_equal(strcmp(g_config->current().wifiPassword, "hidden-password"), 0);
+  // A stray Enter does not clear the secret.
+  run("pocket config set wifi.password");
+  shell_backend_dummy_clear_output(sh());
+  shell_backend_dummy_push_input(sh(), "\r", 1);
+  k_msleep(300);
+  out = shell_backend_dummy_get_output(sh(), &len);
+  zassert_not_null(strstr(out, "nothing entered, unchanged"), "%s", out);
+  zassert_equal(strcmp(g_config->current().wifiPassword, "hidden-password"), 0);
 }
 
 ZTEST(pocket_shell, test_reset_clears) {

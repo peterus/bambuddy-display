@@ -116,6 +116,7 @@ class ConfigService {
   ILock* lock_;
   ConfigSource source_ = ConfigSource::Defaults;
   DeviceConfig current_;
+  DeviceConfig scratch_;  ///< set()'s candidate (lock held)
   uint32_t changeSeq_ = 0;  ///< bumped by every change
   uint32_t takenSeq_ = 0;   ///< change handed to the app by takeChange()
   uint32_t savedSeq_ = 0;   ///< change the app saved (save())

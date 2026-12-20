@@ -56,6 +56,8 @@ constexpr uint16_t kDeviceConfigVersion = 1;
 
 /// Empty network and server, NTP server and time zone from include/config.h.
 DeviceConfig defaultDeviceConfig();
+/// The same in place (no temporary copy on a small stack).
+void setDefaults(DeviceConfig& c);
 
 /// Wi-Fi, a valid server URL and an API key are set: the app may go online.
 bool configComplete(const DeviceConfig& c);
