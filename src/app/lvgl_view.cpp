@@ -97,6 +97,19 @@ LvglView::LvglView(ui::Panel& panel, IClock& clock, const UiContext& ctx, const 
           if (g_view != nullptr) g_view->panel_.prepareFrame();
         },
         LV_EVENT_REFR_START, nullptr);
+#if LVGL_VERSION_MAJOR > 9 || (LVGL_VERSION_MAJOR == 9 && LVGL_VERSION_MINOR >= 6)
+    // The copy of the last frame's changes: by the panel where it can
+    // (ZephyrPanel: by DMA), done before LVGL draws (sync_cb, LVGL 9.6).
+    if (panel_.syncsAreas()) {
+      lv_display_set_sync_cb(display_, [](lv_display_t* disp, const lv_area_t* a) {
+        if (g_view != nullptr) {
+          g_view->panel_.syncArea(lv_display_get_buf_active(disp)->data, a->x1, a->y1,
+                                  a->x2 - a->x1 + 1, a->y2 - a->y1 + 1);
+        }
+        lv_display_sync_ready(disp);
+      });
+    }
+#endif
   } else {
     // Band buffer: h/8 rows; on a fragmented heap fall back to fewer rows
     // (slower, still correct) instead of failing the boot. A build may cap

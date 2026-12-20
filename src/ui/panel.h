@@ -58,6 +58,12 @@ class Panel : public PixelSink {
   /// Called before LVGL draws the next frame: returns once the panel no
   /// longer scans out the buffer that frame goes into.
   virtual void prepareFrame() {}
+  /// The panel brings the frame being drawn up to date itself (LVGL's
+  /// buffer sync, syncArea()); otherwise LVGL copies with the CPU.
+  virtual bool syncsAreas() const { return false; }
+  /// Copies the rectangle from the other frame buffer (the last frame) into
+  /// `frameBuffer` (the one LVGL draws into next); done when it returns.
+  virtual void syncArea(void* /*frameBuffer*/, int /*x*/, int /*y*/, int /*w*/, int /*h*/) {}
 };
 
 }  // namespace ui

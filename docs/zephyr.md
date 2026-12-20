@@ -407,17 +407,19 @@ west build -p -b crowpanel_advance_7/esp32s3/procpu $APP -d build-7 \
 Once per second:
 
 ```
-[perf] fps=F refr=avg/max sync=avg render=avg flush=avg vsync=avg ms px=max% loop=max ms idle=I% heap=free/largest
+[perf] fps=F refr=avg/max sync=avg copy=avg render=avg flush=avg vsync=avg ms px=max% cpx=max% loop=max ms idle=I% heap=free/largest
 ```
 
 - `fps`: frames LVGL drew.
 - `refr`: the whole refresh, average and maximum.
-- `sync`: layout, plus LVGL's copy of the last frame's dirty areas into the
+- `sync`: layout, plus the copy of the last frame's dirty areas into the
   other buffer in direct mode.
+- `copy`: that copy alone (by DMA or CPU, see "Frame buffer sync" below).
 - `render`: drawing.
 - `flush`: the band write or the present.
 - `vsync`: waiting until the next buffer is off screen.
 - `px`: the largest frame in % of the screen.
+- `cpx`: the largest copy of a frame in % of the screen.
 - `loop`: the longest main-loop pass.
 - `idle`: CPU idle.
 
@@ -622,6 +624,34 @@ to be measured on hardware, are:
   away from the panel's critical window.
 
 The VSYNC resync of the driver repairs a frame that fell behind.
+
+#### Frame buffer sync
+
+In direct mode LVGL draws each frame into the hidden one of the two frame
+buffers, which still holds the frame before last. Before drawing, the areas
+the last frame changed (and this one does not redraw) are copied over from
+the buffer on screen. LVGL does that with the CPU, a PSRAM-to-PSRAM
+`memcpy()` through the data cache; after a full-screen change that is the
+whole 768 KB.
+
+The app hooks that copy (LVGL 9.6 `lv_display_set_sync_cb()`, no LVGL
+change) and hands it to `ZephyrPanel::syncArea()` (`zephyr/app/src/frame_sync.h`):
+with `CONFIG_POCKET_PANEL_SYNC_DMA` (default) a GDMA pair of its own
+(pair 2; `zephyr,user` `frame-sync-dma` / `frame-sync-channel` in
+`zephyr/app/boards/crowpanel_advance.dtsi`) copies the 64-byte-aligned
+middle of each row, whole rows merged into 4032-byte blocks, at the lowest
+DMA priority (the panel's refills come first). The CPU copies the unaligned
+head and tail of each row meanwhile; they lie in other cache lines than the
+middle. Cache rules: the destination is written back and invalidated before
+the DMA starts, the GDMA driver writes the source back and drops the
+destination lines after it; the thread waits for the end of the copy before
+LVGL draws, so nothing reads or writes the copied lines while the DMA runs.
+
+At start a test copy of a rectangle with unaligned edges in PSRAM must give
+the same bytes as the CPU; if it does not, or a copy fails or times out
+(100 ms), the CPU copies from then on (logged). `copy` and `cpx` in the
+frame timing log show what it costs. The platform tests run the same code
+on native_sim with the DMA emulator (`pocket.platform.syncdma`).
 
 Still open (board docs): the STC8 timing and the "send 0 before dimming
 from off" quirk (exercised by the former Arduino bring-up, but without a

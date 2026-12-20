@@ -619,4 +619,79 @@ static void direct_before(void*) {
   test_display_reset(kTestDisplay);
 }
 
+// LVGL's buffer sync: syncArea() copies a rectangle from the frame on
+// screen into the one drawn next (by DMA in the syncdma variant, the DMA
+// emulator standing in for the GDMA).
+ZTEST(pocket_direct, test_sync_area) {
+  zp::ZephyrPanel panel;
+  void* first = nullptr;
+  void* second = nullptr;
+  if (!panel.frameBuffers(first, second)) {
+    zassert_false(panel.syncsAreas());
+    ztest_test_skip();  // rgb565x variant: no direct mode
+  }
+  zassert_true(panel.syncsAreas());
+  zassert_equal(panel.syncByDma(), IS_ENABLED(CONFIG_POCKET_PANEL_SYNC_DMA));
+  const int w = panel.width(), h = panel.height();
+  const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h);
+  auto* src = static_cast<uint16_t*>(second);
+  auto* dst = static_cast<uint16_t*>(first);
+  struct Rect {
+    int x, y, w, h;
+  };
+  // Unaligned edges, whole rows (more than one DMA run), one pixel, the
+  // bottom-right corner, a column.
+  const Rect rects[] = {{3, 5, 301, 7}, {0, 100, 800, 90}, {17, 0, 1, 1}, {500, 400, 300, 80},
+                        {799, 0, 1, 480}};
+  for (const Rect& r : rects) {
+    for (size_t i = 0; i < n; ++i) {
+      src[i] = static_cast<uint16_t>(i * 13 + 1);
+      dst[i] = 0xBEEF;
+    }
+    panel.syncArea(first, r.x, r.y, r.w, r.h);
+    for (int y = 0; y < h; ++y) {
+      for (int x = 0; x < w; ++x) {
+        const size_t i = static_cast<size_t>(y) * w + x;
+        const bool in = x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+        zassert_equal(dst[i], in ? src[i] : 0xBEEF, "rect %d,%d %dx%d: pixel %d,%d", r.x, r.y,
+                      r.w, r.h, x, y);
+      }
+    }
+  }
+  zassert_equal(panel.syncByDma(), IS_ENABLED(CONFIG_POCKET_PANEL_SYNC_DMA), "no DMA error");
+  // Off the screen, or not a frame buffer: nothing happens.
+  dst[0] = 0xBEEF;
+  panel.syncArea(first, -1, 0, 4, 4);
+  panel.syncArea(first, 798, 0, 4, 4);
+  uint16_t other[8] = {};
+  panel.syncArea(other, 0, 0, 4, 1);
+  zassert_equal(dst[0], 0xBEEF);
+  zassert_equal(other[0], 0);
+}
+
 ZTEST_SUITE(pocket_direct, NULL, NULL, direct_before, NULL, NULL);
+
+// --- Frame sync row split ----------------------------------------------------
+
+ZTEST(pocket_sync, test_split_row) {
+  zp::RowSplit s = zp::splitRow(0x1000 + 10, 200, 64);
+  zassert_equal(s.head, 54u);
+  zassert_equal(s.mid, 128u);
+  zassert_equal(s.tail, 18u);
+  s = zp::splitRow(0x1000, 1600, 64);  // a whole row of the 800 px panel
+  zassert_equal(s.head, 0u);
+  zassert_equal(s.mid, 1600u);
+  zassert_equal(s.tail, 0u);
+  s = zp::splitRow(0x1001, 100, 64);  // no aligned block inside
+  zassert_equal(s.head, 100u);
+  zassert_equal(s.mid, 0u);
+  zassert_equal(s.tail, 0u);
+  s = zp::splitRow(0x1000, 0, 64);
+  zassert_equal(s.head + s.mid + s.tail, 0u);
+  s = zp::splitRow(0x1010, 112, 64);  // ends on a block boundary
+  zassert_equal(s.head, 48u);
+  zassert_equal(s.mid, 64u);
+  zassert_equal(s.tail, 0u);
+}
+
+ZTEST_SUITE(pocket_sync, NULL, NULL, NULL, NULL, NULL);

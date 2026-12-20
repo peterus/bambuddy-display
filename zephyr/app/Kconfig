@@ -49,6 +49,20 @@ config POCKET_PANEL_DIRECT
 	  otherwise LVGL renders bands that are written with display_write().
 	  The 180-degree flip works only with bands.
 
+config POCKET_PANEL_SYNC_DMA
+	bool "Frame buffer sync by DMA"
+	default y
+	depends on POCKET_PANEL_DIRECT && DMA
+	help
+	  Before LVGL draws a frame into the hidden buffer, the areas the last
+	  frame changed are copied over from the other one. With this option a
+	  memory-to-memory DMA channel copies them (zephyr,user:
+	  frame-sync-dma and frame-sync-channel; on the ESP32-S3 a GDMA pair,
+	  zephyr/app/boards/crowpanel_advance.dtsi), the CPU only
+	  the unaligned edges of each row; checked with a test copy at start.
+	  Without it, or without such a channel, the CPU copies (as LVGL
+	  would). CONFIG_POCKET_PERF_LOG shows the time it takes ("copy").
+
 config POCKET_NTP_FALLBACK_SERVER
 	string "Second SNTP server"
 	default "time.cloudflare.com"

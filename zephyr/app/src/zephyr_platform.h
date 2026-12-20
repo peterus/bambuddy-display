@@ -30,6 +30,7 @@
 
 #include <zephyr/kernel.h>
 
+#include "frame_sync.h"
 #include "core/device_config.h"
 #include "net/bambuddy_http_client.h"
 #include "platform/platform.h"
@@ -290,6 +291,10 @@ class ZephyrPanel : public ui::Panel {
   bool frameBuffers(void*& first, void*& second) override;
   void present(void* frameBuffer) override;
   void prepareFrame() override;
+  bool syncsAreas() const override { return direct_; }
+  /// syncArea() copies by DMA (CONFIG_POCKET_PANEL_SYNC_DMA, a channel).
+  bool syncByDma() const { return sync_.dma(); }
+  void syncArea(void* frameBuffer, int x, int y, int w, int h) override;
 
   bool ready() const { return dev_ != nullptr; }
   /// Direct mode is available (CONFIG_POCKET_PANEL_DIRECT, a driver with
@@ -310,6 +315,7 @@ class ZephyrPanel : public ui::Panel {
 
   const struct device* dev_;
   void* fb_[2] = {nullptr, nullptr};  ///< direct mode: the driver's frame buffers
+  FrameSync sync_;                    ///< direct mode: syncArea()'s copies
   bool direct_ = false;
   bool probed_ = false;     ///< directCapable() ran
   bool presented_ = false;  ///< a frame was shown since the last prepareFrame()

@@ -5,4 +5,7 @@ config POCKET_PANEL_DIRECT
 	bool "ZephyrPanel direct mode"
 	default y
 
+config POCKET_PANEL_SYNC_DMA
+	bool "ZephyrPanel buffer sync by DMA (the syncdma variant)"
+
 source "Kconfig.zephyr"

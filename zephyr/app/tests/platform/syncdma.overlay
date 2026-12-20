@@ -1,0 +1,18 @@
+/*
+ * The frame buffer sync of ZephyrPanel by DMA: native_sim's DMA emulator
+ * in place of the ESP32-S3 GDMA (zephyr/app/boards/crowpanel_advance.dtsi).
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+&dma {
+	dma-channels = <6>;
+	dma-requests = <32>;
+};
+
+/ {
+	zephyr,user {
+		frame-sync-dma = <&dma>;
+		frame-sync-channel = <4>;
+	};
+};
