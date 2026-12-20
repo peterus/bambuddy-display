@@ -144,8 +144,8 @@ CI (`.github/workflows/zephyr.yml`) runs exactly these steps. It uses
 
 The firmware needs no secrets at build time: Wi-Fi, server and API key are
 set on the device (see "Device configuration" below). Until they are, the
-connection screen says "Nicht eingerichtet" and nothing is joined. Only
-DHCP is supported (no static IP).
+device boots into the setup wizard and nothing is joined. Only DHCP is
+supported (no static IP).
 
 ```sh
 west build -p -b crowpanel_advance_7/esp32s3/procpu bambuddy-display/zephyr/app -d build-7
@@ -216,6 +216,58 @@ Setting `time.zone` to a built-in European zone (or `UTC`) also sets
 config, not of the settings: it is a string plus a rule, set once per
 installation like the network, while settings are small values from option
 lists.
+
+### On the device: setup wizard and settings pages
+
+A device whose config is incomplete (no SSID, server URL or API key)
+boots into the **setup wizard** (`src/ui/gui_setup.cpp`) instead of the
+main screen; a complete config skips it. Four steps, with "Zurück" /
+"Weiter" ("Weiter" waits for the step's value):
+
+1. **WLAN** — the networks in range (the scan runs on the app thread, as
+   `pocket wifi scan`), strongest first, with signal strength and a lock
+   for secured ones; "Anderes Netzwerk …" takes a name by hand (hidden
+   networks). Picking a secured network asks for its password; network
+   and password are stored together (all or nothing). WPA-Enterprise
+   networks are listed but cannot be picked.
+2. **Bambuddy-Server** — the URL (`http://` prefilled).
+3. **API-Schlüssel** — shown masked (`bb_...1234`) once set.
+4. **Verbindung testen** — starts by itself: ✔ / ✖ for "WLAN verbunden",
+   "Server erreichbar" and "API-Schlüssel akzeptiert", with the reason of a
+   failure. "Fertig" opens the app; after a failure "Ändern" goes back to
+   the failing step, "Erneut testen" repeats, "Später" opens the app anyway
+   (the server may just be down).
+
+The same values can be changed later under **Einstellungen**:
+
+- **Netzwerk**: WLAN ("WLAN wählen": the scan list), Passwort, Verbindung
+  testen; ZEIT: Zeitzone (the built-in zones, or "Andere …": any IANA name
+  with its standard-time offset in 15-minute steps and the EU DST switch),
+  Zeitserver (NTP).
+- **Bambuddy**: Server-Adresse, API-Schlüssel, Verbindung testen, and the
+  poll interval ("Abfrage", also under Aktualisierung).
+
+Every value is edited with the on-screen keyboard (`src/ui/keyboard.h`):
+a German QWERTZ layout with ä ö ü ß (and capitals), digits on top, a
+symbols layer with every printable ASCII character that is no letter or
+digit (`` ! " # $ % & ' ( ) * + , - . / : ; < = > ? @ [ \ ] ^ _ ` { | } ~ ``),
+shift for one letter or locked (the key shows a lock), backspace, OK and
+Abbrechen. The text field stays above the keyboard. Lengths are counted in
+UTF-8 bytes like the config fields (an umlaut takes two). The value is
+validated by the `ConfigService` on OK; a rejected one keeps the keyboard
+open with the German reason ("Mindestens 8 Zeichen", "Keine gültige
+Adresse – …"). Password and API key are hidden while typed (the eye shows
+them); their entries always start empty — a stored secret is never shown
+on the screen again (Abbrechen keeps it).
+
+A stored change is applied by the app without a reboot, as from the shell
+(below); "Verbindung testen" asks the app for a refresh that first applies
+a change made in the same loop pass (`App::handleAction()`), so it always
+tests the new values. While the wizard or one of these pages is up, the
+connection steps are shown on its test card instead of the connection
+screen. The GUI reaches the config only through `ui::ConfigPort`
+(`src/ui/config_port.h`, implemented by `ServiceConfigPort` over the
+`ConfigService`), on the app thread.
 
 ### Serial shell (`CONFIG_POCKET_SHELL`)
 
@@ -289,8 +341,8 @@ An empty or incomplete config (no SSID, URL or key) is not an error: no
 join is attempted (`WifiResult::NotConfigured`), no server alert is raised
 and the device sleeps its normal interval on battery, so it neither crashes
 nor burns the battery retrying. The connection screen shows "Nicht
-eingerichtet (WLAN, Server, API-Schlüssel)"; the GUI wizard (a later PR)
-will build on the same `ConfigService` API.
+eingerichtet (WLAN, Server, API-Schlüssel)" when the wizard is left with
+"Später" and the config is still incomplete.
 
 ### Storage, versions, seeding
 

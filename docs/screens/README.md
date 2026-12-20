@@ -43,7 +43,7 @@ renamed, update the table below.
 | `15_today_empty` | Heute: nothing printed yet ("Heute noch nichts gedruckt") | [png](800x480/15_today_empty.png) | [png](800x480-compact/15_today_empty.png) | [png](800x480-large/15_today_empty.png) |
 | `16_alert_failed` | Alert modal: "Druck fehlgeschlagen" with the big "OK" button | [png](800x480/16_alert_failed.png) | [png](800x480-compact/16_alert_failed.png) | [png](800x480-large/16_alert_failed.png) |
 | `17_alert_finished_more` | Alert modal: "Druck fertig", "+ 3 weitere Meldungen", button "Alle bestätigen" | [png](800x480/17_alert_finished_more.png) | [png](800x480-compact/17_alert_finished_more.png) | [png](800x480-large/17_alert_finished_more.png) |
-| `18_settings` | Einstellungen: grouped list of the sub pages | [png](800x480/18_settings.png) | [png](800x480-compact/18_settings.png) | [png](800x480-large/18_settings.png) |
+| `18_settings` | Einstellungen: grouped list of the sub pages (Netzwerk and Bambuddy on top) | [png](800x480/18_settings.png) | [png](800x480-compact/18_settings.png) | [png](800x480-large/18_settings.png) |
 | `19_settings_display` | Anzeige: brightness slider, "Display drehen", Anzeigegröße (800x480), Startseite, Display aus, "Touch kalibrieren" | [png](800x480/19_settings_display.png) | [png](800x480-compact/19_settings_display.png) | [png](800x480-large/19_settings_display.png) |
 | `20_settings_startpage_dropdown` | Anzeige with the "Startseite" dropdown open | [png](800x480/20_settings_startpage_dropdown.png) | [png](800x480-compact/20_settings_startpage_dropdown.png) | [png](800x480-large/20_settings_startpage_dropdown.png) |
 | `21_settings_alerts` | Alarme: beep switches, tone output (Summer) with Testton, one switch per alert type | [png](800x480/21_settings_alerts.png) | [png](800x480-compact/21_settings_alerts.png) | [png](800x480-large/21_settings_alerts.png) |
@@ -59,8 +59,30 @@ renamed, update the table below.
 | `30_camera_loading` | Kamera: snapshot being fetched | [png](800x480/30_camera_loading.png) | [png](800x480-compact/30_camera_loading.png) | [png](800x480-large/30_camera_loading.png) |
 | `31_camera_snapshot` | Kamera: 1280x720 test JPEG decoded onto the panel | [png](800x480/31_camera_snapshot.png) | [png](800x480-compact/31_camera_snapshot.png) | [png](800x480-large/31_camera_snapshot.png) |
 | `32_camera_error` | Kamera: Bambuddy has no camera for the printer ("Keine Kamera verfügbar") | [png](800x480/32_camera_error.png) | [png](800x480-compact/32_camera_error.png) | [png](800x480-large/32_camera_error.png) |
+| `40_setup_wifi_scan` | Setup wizard, step 1: Wi-Fi scan list (signal colour, lock, WPA-Enterprise not supported), "Anderes Netzwerk …" | [png](800x480/40_setup_wifi_scan.png) | [png](800x480-compact/40_setup_wifi_scan.png) | [png](800x480-large/40_setup_wifi_scan.png) |
+| `41_setup_password_hidden` | Keyboard: Wi-Fi password, hidden (dots), eye button, hint | [png](800x480/41_setup_password_hidden.png) | [png](800x480-compact/41_setup_password_hidden.png) | [png](800x480-large/41_setup_password_hidden.png) |
+| `42_setup_password_shown` | Keyboard: the same password shown in clear text | [png](800x480/42_setup_password_shown.png) | [png](800x480-compact/42_setup_password_shown.png) | [png](800x480-large/42_setup_password_shown.png) |
+| `43_setup_server` | Setup wizard, step 2: Bambuddy server URL | [png](800x480/43_setup_server.png) | [png](800x480-compact/43_setup_server.png) | [png](800x480-large/43_setup_server.png) |
+| `44_setup_api_key` | Setup wizard, step 3: API key, masked | [png](800x480/44_setup_api_key.png) | [png](800x480-compact/44_setup_api_key.png) | [png](800x480-large/44_setup_api_key.png) |
+| `45_setup_test_running` | Setup wizard, step 4: test running (Wi-Fi ✔, server being checked) | [png](800x480/45_setup_test_running.png) | [png](800x480-compact/45_setup_test_running.png) | [png](800x480-large/45_setup_test_running.png) |
+| `46_setup_test_ok` | Setup wizard, step 4: all ✔, "Fertig" | [png](800x480/46_setup_test_ok.png) | [png](800x480-compact/46_setup_test_ok.png) | [png](800x480-large/46_setup_test_ok.png) |
+| `47_setup_test_key_rejected` | Setup wizard, step 4: API key ✖ (HTTP 401), "Später" / "Ändern" / "Erneut testen" | [png](800x480/47_setup_test_key_rejected.png) | [png](800x480-compact/47_setup_test_key_rejected.png) | [png](800x480-large/47_setup_test_key_rejected.png) |
+| `48_keyboard_letters` | Keyboard: QWERTZ lower case with umlauts, server URL | [png](800x480/48_keyboard_letters.png) | [png](800x480-compact/48_keyboard_letters.png) | [png](800x480-large/48_keyboard_letters.png) |
+| `49_keyboard_shift` | Keyboard: shift held (upper case, Ä Ö Ü) | [png](800x480/49_keyboard_shift.png) | [png](800x480-compact/49_keyboard_shift.png) | [png](800x480-large/49_keyboard_shift.png) |
+| `50_keyboard_symbols` | Keyboard: symbols layer, password shown | [png](800x480/50_keyboard_symbols.png) | [png](800x480-compact/50_keyboard_symbols.png) | [png](800x480-large/50_keyboard_symbols.png) |
+| `51_keyboard_error` | Keyboard: rejected value ("Mindestens 8 Zeichen") | [png](800x480/51_keyboard_error.png) | [png](800x480-compact/51_keyboard_error.png) | [png](800x480-large/51_keyboard_error.png) |
+| `52_settings_network` | Einstellungen → Netzwerk: WLAN, Passwort (masked), Verbindung testen, Zeitzone, NTP | [png](800x480/52_settings_network.png) | [png](800x480-compact/52_settings_network.png) | [png](800x480-large/52_settings_network.png) |
+| `52b_settings_network_scrolled` | Netzwerk with another time zone: name, UTC offset stepper, EU DST switch | [png](800x480/52b_settings_network_scrolled.png) | [png](800x480-compact/52b_settings_network_scrolled.png) | [png](800x480-large/52b_settings_network_scrolled.png) |
+| `53_settings_wifi_pick` | Einstellungen → Netzwerk → WLAN wählen: the scan list | [png](800x480/53_settings_wifi_pick.png) | [png](800x480-compact/53_settings_wifi_pick.png) | [png](800x480-large/53_settings_wifi_pick.png) |
+| `54_settings_bambuddy_test` | Einstellungen → Bambuddy: URL, API key (masked), test result (server ✖), Abfrage | [png](800x480/54_settings_bambuddy_test.png) | [png](800x480-compact/54_settings_bambuddy_test.png) | [png](800x480-large/54_settings_bambuddy_test.png) |
 
 ## Examples
+
+Setup wizard and keyboard (Kompakt, the 7"):
+
+![40_setup_wifi_scan Kompakt](800x480-compact/40_setup_wifi_scan.png)
+![41_setup_password_hidden Kompakt](800x480-compact/41_setup_password_hidden.png)
+![47_setup_test_key_rejected Kompakt](800x480-compact/47_setup_test_key_rejected.png)
 
 ![07_printer_running 800x480](800x480/07_printer_running.png)
 ![07_printer_running 800x480 Kompakt](800x480-compact/07_printer_running.png)
