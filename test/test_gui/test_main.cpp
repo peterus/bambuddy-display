@@ -1193,6 +1193,45 @@ void test_slider_drag_is_not_a_back_swipe() {
   TEST_ASSERT_EQUAL_INT32(100, r.gui->settingEdit().value);
 }
 
+void test_volume_slider_drag_and_tap() {
+  GuiCaps caps = GuiRig::defaultCaps();
+  caps.speaker = true;
+  GuiRig r(800, 480, caps);
+  Data s = base();
+  s.settings.toneOutput = ToneOutput::Speaker;
+  s.settings.volume = 40;
+  r.gui->update(s.bind());
+  r.gui->openSubPage(Gui::SubPage::Alerts);
+  r.render();
+  lv_obj_t* sl = r.controlOf("Lautstärke", &lv_slider_class);
+  TEST_ASSERT_NOT_NULL(sl);
+  lv_obj_scroll_to_view_recursive(sl, LV_ANIM_OFF);
+  r.render();
+  lv_area_t a;
+  lv_obj_get_coords(sl, &a);
+  const int y = (a.y1 + a.y2) / 2;
+  // A drag to the right end: 100 %.
+  r.drag(a.x1 + (a.x2 - a.x1) * 4 / 10, y, a.x2 - 2, y, 20);
+  TEST_ASSERT_NOT_NULL(r.find("Lautstärke"));  // still on the sub page
+  TEST_ASSERT_EQUAL(Action::EditSetting, r.gui->takeAction());
+  TEST_ASSERT_EQUAL(SettingId::Volume, r.gui->settingEdit().id);
+  TEST_ASSERT_EQUAL_INT32(100, r.gui->settingEdit().value);
+  // The app stores it; the page keeps the new value.
+  s.settings.volume = 100;
+  r.gui->update(s.bind());
+  r.render();
+  sl = r.controlOf("Lautstärke", &lv_slider_class);
+  TEST_ASSERT_NOT_NULL(sl);
+  TEST_ASSERT_EQUAL_INT32(10, lv_slider_get_value(sl));
+  // A tap near the left end, a finger's half-width below the thin bar: 10 %.
+  lv_obj_get_coords(sl, &a);
+  const int16_t touchMin = metricsFor(800, 480).touchMin;
+  r.tap(a.x1 + 2, (a.y1 + a.y2) / 2 + touchMin / 2 - 4);
+  TEST_ASSERT_EQUAL(Action::EditSetting, r.gui->takeAction());
+  TEST_ASSERT_EQUAL(SettingId::Volume, r.gui->settingEdit().id);
+  TEST_ASSERT_EQUAL_INT32(10, r.gui->settingEdit().value);
+}
+
 void test_slider_disabled_while_auto_brightness() {
   GuiRig r(800, 480);
   Data s = base();
@@ -1979,6 +2018,7 @@ int main(int, char**) {
   RUN_TEST(test_density_change_rebuilds_gui);
   RUN_TEST(test_stored_density_builds_gui_once);
   RUN_TEST(test_slider_drag_is_not_a_back_swipe);
+  RUN_TEST(test_volume_slider_drag_and_tap);
   RUN_TEST(test_slider_disabled_while_auto_brightness);
   RUN_TEST(test_alert_modal_kept_across_refresh);
   RUN_TEST(test_lvgl_view_backlight_after_first_frame_and_page);
