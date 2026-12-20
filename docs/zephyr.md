@@ -421,6 +421,56 @@ Once per second:
 - `loop`: the longest main-loop pass.
 - `idle`: CPU idle.
 
+### Scrolling
+
+A scroll step moves every widget of the scrolled container, so LVGL redraws
+the container's whole visible area each frame; the time per frame follows
+that area and what is drawn in it. Hence:
+
+- **Only the body of a page scrolls.** A head above it stays put: the
+  alert banner (Übersicht), the printer chips (Drucker), the counts
+  (Warteschlange, Heute). Rail and status bar never scroll. Sub pages scroll
+  their centred column only, not the empty margins beside it (a drag there
+  does not scroll).
+- **Bars, not rings, on the overview cards.** An anti-aliased arc costs a
+  multiple of a bar per pixel. The printer page keeps its one ring: the
+  page's focus, at its top, so it is on screen for the first part of a
+  scroll only. While it is, it costs 11 % (Kompakt), 20 % (Normal) and
+  36 % (Groß) of a frame (host probe, full redraw of the page).
+- A step invalidates the scroll container and nothing beyond it (the probe
+  below draws exactly the container's area per step): the scrollbar shows
+  only while scrolling (`LV_SCROLLBAR_MODE_ACTIVE`) and no scrolled widget
+  has a shadow that reaches outside.
+
+The host probe measures this without hardware: it drags a finger up each
+scrolling page in every GUI size and prints the share of the screen drawn
+per step, the host time per step and what the page's labels, arcs and bars
+cost of it:
+
+```sh
+cmake -S test -B build/test && cmake --build build/test -j --target test_gui
+POCKET_PROBE=scroll build/test/test_gui | grep SCROLL
+```
+
+Screen drawn per scroll step, before → after the changes above:
+
+| Page | Normal | Kompakt (7") | Groß |
+|---|---|---|---|
+| Übersicht, 4 printers + banner | 75 % → 64 % | fits, no scroll | 70 % → 57 % |
+| Drucker, 2 printers | 75 % → 61 % | 80 % → 69 % | 70 % → 54 % |
+| Warteschlange | 75 % → 68 % | 80 % → 74 % | 70 % → 61 % |
+| Heute | 75 % → 66 % | 80 % → 73 % | 70 % → 60 % |
+| Sub page (Anzeige) | 84 % → 71 % | fits, no scroll | 81 % (full width) |
+
+Host time per step (Debug + ASan, relative only): Übersicht −34 % (Normal)
+and −37 % (Groß), Drucker −21 % (Normal) and −22 % (Kompakt), Warteschlange
+and Heute −5 % to −15 %. Labels are 30–55 % of what remains; their fonts
+are already uncompressed 4 bpp bitmaps.
+
+On the device, `[perf]` shows the effect (`CONFIG_POCKET_PERF_LOG`): while a
+finger drags a page, `px` is the share of the screen per frame and
+`render` the drawing time per frame.
+
 ### Tests: host tests and twister
 
 19 Unity suites (one per `test/test_*/`) test the shared code on the host: parsers, the app

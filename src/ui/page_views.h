@@ -44,6 +44,12 @@ struct RingView {
   lv_obj_t* text = nullptr;
 };
 
+/// A progress bar with its percentage label.
+struct ProgressView {
+  lv_obj_t* bar = nullptr;
+  lv_obj_t* text = nullptr;
+};
+
 struct OverviewView {
   PageShape shape;
   lv_obj_t* bannerText = nullptr;
@@ -51,7 +57,7 @@ struct OverviewView {
     lv_obj_t* card = nullptr;
     lv_obj_t* name = nullptr;
     lv_obj_t* badge = nullptr;
-    RingView ring;
+    ProgressView progress;
     lv_obj_t* note = nullptr;  ///< no job: why
     lv_obj_t* job = nullptr;
     lv_obj_t* remaining = nullptr;

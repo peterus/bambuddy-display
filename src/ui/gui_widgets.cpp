@@ -301,6 +301,15 @@ void setRing(lv_obj_t* arc, float percent, uint32_t colorHex) {
   }
 }
 
+void setBar(lv_obj_t* bar, float percent, uint32_t colorHex) {
+  const int32_t v = ringValue(percent);
+  if (lv_bar_get_value(bar) != v) lv_bar_set_value(bar, v, LV_ANIM_OFF);
+  const lv_color_t c = col(colorHex);
+  if (!lv_color_eq(lv_obj_get_style_bg_color(bar, LV_PART_INDICATOR), c)) {
+    lv_obj_set_style_bg_color(bar, c, LV_PART_INDICATOR);
+  }
+}
+
 // --- Settings rows ---------------------------------------------------------------------
 
 /// A row of a settings group: icon, title (+ value line), right-side slot.

@@ -333,17 +333,22 @@ struct Shot {
 
 void tab(GuiRig& r, Tab t) { r.gui->selectTab(t, false); }
 
-void scrollPage(GuiRig& r, int32_t dy) {
+/// The scrollable page currently shown: the deepest vertically scrolling
+/// object under the content area.
+lv_obj_t* scrolledPage(GuiRig& r) {
   lv_obj_t* scr = lv_display_get_screen_active(r.disp);
-  // The scrollable page currently shown: the deepest vertically scrolling
-  // object under the content area.
   lv_point_t p{static_cast<int32_t>(r.panel.w_ * 2 / 3), static_cast<int32_t>(r.panel.h_ / 2)};
   lv_obj_t* hit = lv_indev_search_obj(scr, &p);
   while (hit != nullptr && !(lv_obj_has_flag(hit, LV_OBJ_FLAG_SCROLLABLE) &&
                              lv_obj_get_scroll_dir(hit) == LV_DIR_VER)) {
     hit = lv_obj_get_parent(hit);
   }
-  if (hit != nullptr) lv_obj_scroll_by(hit, 0, -dy, LV_ANIM_OFF);
+  return hit;
+}
+
+void scrollPage(GuiRig& r, int32_t dy) {
+  lv_obj_t* page = scrolledPage(r);
+  if (page != nullptr) lv_obj_scroll_by(page, 0, -dy, LV_ANIM_OFF);
 }
 
 std::vector<Shot> shots() {
@@ -1145,11 +1150,15 @@ void test_hidden_main_caught_up() {
   TEST_ASSERT_NOT_NULL(GuiRig::findText(r.gui->mainScreen(), "Bambino"));
 }
 
-lv_obj_t* tabPage(Tab t) {
+/// Tab `t`: its head (banner, chips) and below it its scrolling body.
+lv_obj_t* tabRoot(Tab t) {
   lv_obj_t* tv = GuiRig::findType(lv_screen_active(), &lv_tabview_class);
   TEST_ASSERT_NOT_NULL(tv);
   return lv_obj_get_child(lv_tabview_get_content(tv), static_cast<int32_t>(t));
 }
+
+/// The scrolling body of tab `t` (where the page is built).
+lv_obj_t* tabPage(Tab t) { return lv_obj_get_child(tabRoot(t), 1); }
 
 size_t builtPages() {
   size_t n = 0;
@@ -1361,7 +1370,7 @@ void test_metrics_per_density() {
   TEST_ASSERT_TRUE(c.fonts.body->line_height < n.fonts.body->line_height);
   TEST_ASSERT_INT_WITHIN(3, 23, lv_font_get_line_height(c.fonts.body));  // 17 px Noto
   TEST_ASSERT_INT_WITHIN(4, 31, lv_font_get_line_height(c.fonts.title)); // 23 px Noto
-  TEST_ASSERT_TRUE(c.pad < n.pad && c.railWidth < n.railWidth && c.ring < n.ring);
+  TEST_ASSERT_TRUE(c.pad < n.pad && c.railWidth < n.railWidth && c.progressBar < n.progressBar);
   TEST_ASSERT_TRUE(c.statusHeight < n.statusHeight && c.rowHeight < n.rowHeight);
   // Groß: everything bigger than Normal.
   TEST_ASSERT_TRUE(l.fonts.body->line_height > n.fonts.body->line_height);
@@ -1851,6 +1860,12 @@ void dumpTree(lv_obj_t* o, const lv_area_t& origin, std::string& out) {
                  lv_color_to_u32(lv_obj_get_style_arc_color(o, LV_PART_INDICATOR)) & 0xFFFFFF));
     out += buf;
   }
+  if (lv_obj_check_type(o, &lv_bar_class)) {
+    snprintf(buf, sizeof buf, " bar=%d/%06x", static_cast<int>(lv_bar_get_value(o)),
+             static_cast<unsigned>(
+                 lv_color_to_u32(lv_obj_get_style_bg_color(o, LV_PART_INDICATOR)) & 0xFFFFFF));
+    out += buf;
+  }
   out += "\n";
   for (uint32_t i = 0; i < lv_obj_get_child_count(o); ++i) dumpTree(lv_obj_get_child(o, i), origin, out);
 }
@@ -1888,7 +1903,7 @@ std::string pageAfter(Tab t, Data* first, Data& second, const View& view,
   r.gui->update(second.bind());
   showPage(r, t, view.printerAfter);
   if (inPlace != nullptr) *inPlace = before != nullptr && before == lv_obj_get_child(tabPage(t), 0);
-  lv_obj_t* page = tabPage(t);
+  lv_obj_t* page = tabRoot(t);
   lv_obj_update_layout(page);
   lv_area_t origin;
   lv_obj_get_coords(page, &origin);
@@ -2220,6 +2235,156 @@ void test_render_cost_probe() {
     }
     printf("PROBE %-32s objs %4u build %7.2f layout %6.2f render %7.2f ms\n", shot.name.c_str(),
            countObjs(scr) + countObjs(lv_layer_top()), build, layout, draw);
+  }
+}
+
+// --- Scroll cost probe ---------------------------------------------------------------------
+// Off by default. POCKET_PROBE=scroll drags a finger up each scrolling page
+// in every GUI size, one frame per 16 px step as on the device, and prints
+// per page: the scroll container (in % of the screen), the pixels drawn per
+// step (% of the screen) and the host time per step; then what the label,
+// arc and bar widgets of the page cost (the step time minus the step time
+// with them hidden). Host times are relative (Debug + ASan); the pixels
+// drawn per step are what the device redraws (docs/zephyr.md, "Scrolling").
+//   POCKET_PROBE=scroll build/test/test_gui
+
+namespace {
+
+struct ScrollCost {
+  double containerPct = 0;
+  double pxPct = 0;  ///< drawn per step
+  double ms = 0;     ///< per step
+  int steps = 0;     ///< that scrolled
+};
+
+/// Drags the finger `steps` x 16 px up the page (down again past its end)
+/// and measures the frames in between. The first frames, before the drag
+/// passes LVGL's scroll limit, are not counted.
+ScrollCost measureScroll(GuiRig& r, int steps) {
+  ScrollCost c;
+  lv_obj_t* page = scrolledPage(r);
+  if (page == nullptr) return c;
+  lv_area_t a;
+  lv_obj_get_coords(page, &a);
+  const double screen = static_cast<double>(r.panel.w_) * r.panel.h_;
+  c.containerPct = 100.0 * lv_area_get_size(&a) / screen;
+  const int32_t x = (a.x1 + a.x2) / 2;
+  int32_t y = a.y2 - 20;
+  int dir = -1;
+  r.pt = {x, y};
+  r.down = true;
+  r.gui->setPointerDown(true);
+  r.read();
+  r.render();
+  for (int i = 0; i < 3; ++i) {  // past the scroll limit
+    y += dir * 16;
+    r.pt = {x, y};
+    r.read();
+    r.render();
+  }
+  uint64_t px = 0;
+  double ms = 0;
+  for (int i = 0; i < steps; ++i) {
+    const int32_t before = lv_obj_get_scroll_y(page);
+    y += dir * 16;
+    r.pt = {x, y};
+    r.read();
+    const bool moved = lv_obj_get_scroll_y(page) != before;
+    const uint64_t p0 = r.panel.pushedPx;
+    const auto t0 = std::chrono::steady_clock::now();
+    r.render();
+    if (moved) {
+      ms += msSince(t0);
+      px += r.panel.pushedPx - p0;
+      ++c.steps;
+    }
+    // At either end: drag back the other way (the finger stays down).
+    if (!moved || y < a.y1 + 20 || y > a.y2 - 20) dir = -dir;
+  }
+  r.down = false;
+  r.read();
+  r.gui->setPointerDown(false);
+  r.advance(600);
+  if (c.steps > 0) {
+    c.pxPct = 100.0 * static_cast<double>(px) / c.steps / screen;
+    c.ms = ms / c.steps;
+  }
+  return c;
+}
+
+/// Stops drawing every object of `cls` below `o` (and with it its
+/// children); the layout stays as it is.
+void hideAll(lv_obj_t* o, const lv_obj_class_t* cls) {
+  if (lv_obj_check_type(o, cls)) {
+    lv_obj_set_style_opa(o, LV_OPA_TRANSP, 0);
+    return;
+  }
+  for (uint32_t i = 0; i < lv_obj_get_child_count(o); ++i) hideAll(lv_obj_get_child(o, i), cls);
+}
+
+uint32_t countType(lv_obj_t* o, const lv_obj_class_t* cls) {
+  uint32_t n = lv_obj_check_type(o, cls) ? 1 : 0;
+  for (uint32_t i = 0; i < lv_obj_get_child_count(o); ++i) n += countType(lv_obj_get_child(o, i), cls);
+  return n;
+}
+
+}  // namespace
+
+void test_scroll_cost_probe() {
+  const char* probe = getenv("POCKET_PROBE");
+  if (probe == nullptr || strcmp(probe, "scroll") != 0) return;
+  const char* pages[] = {"04_overview_four_alert", "07_printer_running", "09_printer_hms", "12_queue",
+                         "14_today", "18_settings", "19_settings_display"};
+  constexpr int kSteps = 200;
+  const std::vector<Shot> list = shots();
+  for (const Size& sz : kSizes) {
+    printf("SCROLL %dx%d%s\n", sz.w, sz.h, sz.suffix);
+    for (const Shot& shot : list) {
+      bool wanted = false;
+      for (const char* p : pages) wanted = wanted || shot.name == p;
+      if (!wanted) continue;
+      struct Variant {
+        const char* name;
+        const lv_obj_class_t* hidden;
+      };
+      const Variant variants[] = {{"", nullptr},
+                                  {"label", &lv_label_class},
+                                  {"arc", &lv_arc_class},
+                                  {"bar", &lv_bar_class}};
+      ScrollCost all;
+      char costs[160] = "";
+      for (const Variant& v : variants) {
+        GuiRig r(sz.w, sz.h, capsFor(sz));
+        Data s = shot.data();
+        r.gui->update(s.bind());
+        if (shot.act) shot.act(r, s);
+        r.advance(400);
+        r.render();
+        lv_obj_t* page = scrolledPage(r);
+        if (page == nullptr) break;
+        uint32_t n = 0;
+        if (v.hidden != nullptr) {
+          n = countType(page, v.hidden);
+          if (n == 0) continue;
+          hideAll(page, v.hidden);
+          r.render();
+        }
+        const ScrollCost c = measureScroll(r, kSteps);
+        if (c.steps == 0) break;
+        if (v.hidden == nullptr) {
+          all = c;
+        } else {
+          const size_t len = strlen(costs);
+          snprintf(costs + len, sizeof costs - len, " %s x%u %.2f ms", v.name, n, all.ms - c.ms);
+        }
+      }
+      if (all.steps == 0) {
+        printf("SCROLL   %-26s does not scroll\n", shot.name.c_str());
+        continue;
+      }
+      printf("SCROLL   %-26s container %4.1f%% drawn/step %4.1f%% %6.2f ms/step |%s\n",
+             shot.name.c_str(), all.containerPct, all.pxPct, all.ms, costs);
+    }
   }
 }
 
@@ -2851,5 +3016,6 @@ int main(int, char**) {
   RUN_TEST(test_network_page_wifi_and_time);
   RUN_TEST(test_render_all_screens);
   RUN_TEST(test_render_cost_probe);
+  RUN_TEST(test_scroll_cost_probe);
   return UNITY_END();
 }

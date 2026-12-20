@@ -156,8 +156,24 @@ void Gui::buildMain() {
   lv_tabview_set_tab_bar_size(tabview_, 0);
   lv_obj_add_flag(lv_tabview_get_tab_bar(tabview_), LV_OBJ_FLAG_HIDDEN);
   for (size_t i = 0; i < static_cast<size_t>(Tab::Count); ++i) {
-    lv_obj_t* page = lv_tabview_add_tab(tabview_, kTabs[i].name);
+    // Only the body scrolls, below a head that stays put: a scroll step
+    // redraws the body alone (docs/zephyr.md, "Scrolling").
+    lv_obj_t* tab = lv_tabview_add_tab(tabview_, kTabs[i].name);
+    lv_obj_set_style_pad_all(tab, 0, 0);
+    lv_obj_set_style_pad_gap(tab, 0, 0);
+    lv_obj_set_flex_flow(tab, LV_FLEX_FLOW_COLUMN);
+    lv_obj_remove_flag(tab, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t* head = vbox(tab, m_.gap);
+    lv_obj_set_width(head, lv_pct(100));
+    lv_obj_set_style_pad_hor(head, m_.pad, 0);
+    lv_obj_set_style_pad_top(head, m_.pad, 0);
+    lv_obj_add_flag(head, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_t* page = lv_obj_create(tab);
+    lv_obj_remove_style_all(page);
+    lv_obj_set_width(page, lv_pct(100));
+    lv_obj_set_flex_grow(page, 1);
     pageLayout(page, m_);
+    heads_[i] = head;
     pages_[i] = page;
   }
   lv_obj_add_event_cb(tabview_, onTabview, LV_EVENT_VALUE_CHANGED, nullptr);
@@ -480,17 +496,23 @@ void Gui::rebuildPage(Tab t) {
   stale_ = static_cast<uint8_t>(stale_ & ~(1u << static_cast<uint8_t>(t)));
   if (fillInPlace(t)) return;
   lv_obj_t* page = pages_[static_cast<size_t>(t)];
+  lv_obj_t* head = heads_[static_cast<size_t>(t)];
   const int32_t y = lv_obj_get_scroll_y(page);
   lv_obj_scroll_to_y(page, 0, LV_ANIM_OFF);
+  lv_obj_clean(head);
   lv_obj_clean(page);
   switch (t) {
-    case Tab::Overview: buildOverview(page); break;
-    case Tab::Printer: buildPrinter(page); break;
-    case Tab::Queue: buildQueue(page); break;
-    case Tab::Today: buildToday(page); break;
+    case Tab::Overview: buildOverview(head, page); break;
+    case Tab::Printer: buildPrinter(head, page); break;
+    case Tab::Queue: buildQueue(head, page); break;
+    case Tab::Today: buildToday(head, page); break;
     case Tab::Settings: buildSettings(page); break;
     case Tab::Count: break;
   }
+  // Below a head, the body starts a gap further down, as if both scrolled.
+  const bool headShown = lv_obj_get_child_count(head) > 0;
+  setHidden(head, !headShown);
+  lv_obj_set_style_pad_top(page, headShown ? m_.gap : m_.pad, 0);
   if (y > 0) {
     lv_obj_update_layout(page);
     const int32_t bottom = lv_obj_get_scroll_bottom(page);

@@ -77,7 +77,7 @@ void densityMetrics(Metrics& m, UiDensity d) {
       m.statusHeight = 52;
       m.touchMin = 48;
       m.rowHeight = 52;
-      m.ring = 64;
+      m.progressBar = 7;
       m.heroRing = 112;
       m.ringWidth = 7;
       m.cardColumns = 2;
@@ -92,7 +92,7 @@ void densityMetrics(Metrics& m, UiDensity d) {
       m.statusHeight = 80;
       m.touchMin = 76;
       m.rowHeight = 84;
-      m.ring = 116;
+      m.progressBar = 12;
       m.heroRing = 196;
       m.ringWidth = 12;
       m.cardColumns = 1;
@@ -108,7 +108,7 @@ void densityMetrics(Metrics& m, UiDensity d) {
       m.statusHeight = 64;
       m.touchMin = 64;
       m.rowHeight = 68;
-      m.ring = 96;
+      m.progressBar = 10;
       m.heroRing = 160;
       m.ringWidth = 10;
       m.cardColumns = 2;
