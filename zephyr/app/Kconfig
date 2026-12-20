@@ -56,6 +56,19 @@ config POCKET_NTP_FALLBACK_SERVER
 	  Asked when the configured server (config::kNtpServer) did not
 	  answer twice. Empty: no second server.
 
+config POCKET_DEEP_SLEEP
+	bool "Deep sleep between wakes"
+	default y if $(dt_alias_enabled,fuel-gauge0)
+	depends on SOC_FAMILY_ESPRESSIF_ESP32
+	select POWEROFF
+	help
+	  On battery the app sleeps between polls. With this option the ESP32
+	  goes into deep sleep: it wakes on a timer or a touch (the GT911's
+	  INT line as an ext1 wake source) and restarts. Without it, sleep()
+	  waits awake with the display off. On by default on boards with a
+	  fuel gauge (alias fuel-gauge0, the battery variants); boards
+	  without one run on mains and never sleep.
+
 config POCKET_PERF_LOG
 	bool "Frame timing log"
 	select THREAD_RUNTIME_STATS

@@ -51,6 +51,7 @@ target_sources(app PRIVATE
   src/zephyr_platform.cpp
   src/zephyr_net.cpp
   src/zephyr_io.cpp
+  src/zephyr_sleep.cpp
   src/perf.cpp
   ${POCKET_SHARED_SOURCES}
   ${POCKET_FONTS}

@@ -120,7 +120,9 @@ class ZephyrPower : public IPower {
   /// Reads the reset cause (hwinfo) and starts the watchdog.
   void begin();
   WakeCause wakeCause() override { return cause_; }
-  /// No deep sleep yet (docs/zephyr.md, "Gaps"): waits with the display off.
+  /// CONFIG_POCKET_DEEP_SLEEP (battery boards): ESP32-S3 deep sleep with
+  /// timer and touch wake; does not return (the chip restarts). Otherwise
+  /// (mains boards, native_sim) it waits awake with the display off.
   void sleep(uint32_t seconds) override;
   void setMotionWake(const MotionWake& /*m*/) override {}
   void feedWatchdog() override;
@@ -129,6 +131,15 @@ class ZephyrPower : public IPower {
   bool usbHostActive() override { return false; }
 
  private:
+  /// Waits `seconds` with the watchdog fed; then a timer wake.
+  void awakeWait(uint32_t seconds);
+#ifdef CONFIG_POCKET_DEEP_SLEEP
+  // zephyr_sleep.cpp; returns only if the timer wake could not be set.
+  void deepSleep(uint32_t seconds);
+  /// Timer or touch (Button) after a wake from deep sleep.
+  static WakeCause deepSleepWakeCause();
+#endif
+
   WakeCause cause_ = WakeCause::PowerOn;
   int wdtChannel_ = -1;
 };

@@ -26,3 +26,12 @@
 		reg = <0x36>;
 	};
 };
+
+/*
+ * Dark at boot: every timer wake from deep sleep is a boot, and most of
+ * them never switch the display on. The app lights the backlight once it
+ * shows a frame.
+ */
+&backlight_ctrl {
+	default-brightness = <0>;
+};

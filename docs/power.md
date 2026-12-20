@@ -4,8 +4,9 @@
 > build. The battery logic it describes stays in the shared core
 > (`src/core/`, `src/app/app.cpp`) and is host-tested; it is meant for the
 > battery-powered CrowPanel Advance 5" (MAX17048 fuel gauge, deep sleep
-> with touch and timer wake — not implemented in the Zephyr firmware yet,
-> see [zephyr.md](zephyr.md)). The Wio drivers, envs, keys and menus it
+> with touch and timer wake: see "Deep sleep (battery variant)" in
+> [zephyr.md](zephyr.md); after a wake the chip restarts, as described
+> below for the Wio). The Wio drivers, envs, keys and menus it
 > names no longer exist, nor do the SNTP and LIS3DH helpers
 > (`src/platform/sntp.*`, `lis3dh.*`) and their host tests.
 >
