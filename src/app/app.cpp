@@ -389,14 +389,14 @@ void App::samplePower() {
   if (b.present) {
     // Charging or on the cable (also with mains mode switched off, e.g. a
     // full battery on a PC port): not a consumption window.
-    // A full cell in percent units (MAX17048) rests on the charger with rate
-    // 0 and "not charging": its zero-drop windows are no consumption either.
-    const bool full = !b.mahKnown && b.percent >= 100;
-    const bool external =
-        mains_ || b.charging || (b.currentKnown && b.currentMa > 0) || full;
+    const bool external = mains_ || b.charging || (b.currentKnown && b.currentMa > 0);
     lastExternal_ = external;
+    // A full cell in percent units (MAX17048) may rest on the charger with
+    // rate 0 and "not charging": no consumption window for the learner (the
+    // display still shows battery rules, as it cannot tell).
+    const bool full = !b.mahKnown && b.percent >= 100;
     observe(state_.battery, estimateConfigFor(b.mahKnown), now(),
-            chargeUnits(b.remainingMah, b.percent, b.mahKnown), external);
+            chargeUnits(b.remainingMah, b.percent, b.mahKnown), external || full);
   }
   lastPowerSampleMs_ = d_.clock.millis();
   if (cfg_.mainsMode) powerFilter_.update(s, lastPowerSampleMs_);

@@ -1895,8 +1895,10 @@ void test_full_cell_on_charger_is_not_learned() {
   r.battery.info.percent = 100;
   r.boot(WakeCause::Timer);
   r.ntp.epoch = kDay + 49 * 3600;
-  App& app = r.boot(WakeCause::Timer);
+  App& app = r.boot(WakeCause::Button);
   TEST_ASSERT_EQUAL_UINT16(0, app.state().battery.windows);
+  // Only the learner skips it: on its own the device still reads as battery.
+  TEST_ASSERT_FALSE(app.model().device.onCable);
   // Below full it learns again.
   r.battery.info.percent = 90;
   r.boot(WakeCause::Timer);
