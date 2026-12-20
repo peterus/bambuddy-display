@@ -244,12 +244,13 @@ commands, a 256-byte command buffer (an inline 128-character API key
 fits), the interrupt-driven UART and its 2 KB thread stack. It is on by
 default for every device build (`depends on !POCKET_DEMO`).
 
-Internal RAM (`dram0_0_seg`) cost, measured against main (777904b):
+Internal RAM (`dram0_0_seg`, 399108 B) cost, measured against main
+(aa54275):
 
 | Build | Before | After | Change |
 |---|---|---|---|
-| `crowpanel_advance_7/esp32s3/procpu` | 374480 B (93.83 %) | 378984 B (94.96 %) | +4504 B |
-| `crowpanel_advance_5/esp32s3/procpu/battery` | 379240 B (95.02 %) | 383776 B (96.16 %) | +4536 B |
+| `crowpanel_advance_7/esp32s3/procpu` | 374488 B (93.83 %) | 378992 B (94.96 %) | +4504 B |
+| `crowpanel_advance_5/esp32s3/procpu/battery` | 379248 B (95.02 %) | 383784 B (96.16 %) | +4536 B |
 
 Of that, the shell thread stack is 2048 B and its context ~900 B; the
 `ConfigService` (~1.1 KB) lives in PSRAM (`.ext_ram.bss`), and the shell's
