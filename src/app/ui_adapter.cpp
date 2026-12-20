@@ -33,6 +33,8 @@ ui::ConnError wifiError(WifiResult r) {
       return ui::ConnError::WifiTimeout;
     case WifiResult::NoModule:
       return ui::ConnError::WifiModule;
+    case WifiResult::NotConfigured:
+      return ui::ConnError::NotConfigured;
     case WifiResult::Connected:
       break;
   }
