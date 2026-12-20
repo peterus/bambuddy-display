@@ -118,7 +118,7 @@ differently:
 cd ~/zephyrproject && . .venv/bin/activate
 APP=bambuddy-display/zephyr/app
 
-# Device (secrets from include/secrets.h)
+# Device (configured on the device: "Device configuration" below)
 west build -p -b crowpanel_advance_7/esp32s3/procpu $APP -d build-7
 west build -p -b crowpanel_advance_5/esp32s3/procpu $APP -d build-5
 west build -p -b crowpanel_advance_5/esp32s3/procpu/battery $APP -d build-5b   # + MAX17048
@@ -131,7 +131,7 @@ west build -p -b native_sim/native/64 $APP -d build-sim && build-sim/zephyr/zeph
 west build -p -b native_sim/native/64 $APP -d build-sim -- \
   -DEXTRA_CONF_FILE=headless.conf -DEXTRA_DTC_OVERLAY_FILE=headless.overlay
 
-# Tests: platform layer (ztest) + demo run (console harness)
+# Tests: platform layer + shell (ztest), demo and config runs (console harness)
 west twister -T $APP -p native_sim/native/64
 # Driver build_all tests and board samples (build only)
 west twister --build-only -T bambuddy-display/zephyr/tests -T bambuddy-display/zephyr/samples
@@ -142,11 +142,10 @@ CI (`.github/workflows/zephyr.yml`) runs exactly these steps. It uses
 
 ### The full app on the CrowPanel Advance 7"
 
-For `include/secrets.h`, copy
-`include/secrets.example.h` and fill in the Wi-Fi network, the Bambuddy URL
-and the API key. The Zephyr app reads it at build time; without it the
-placeholders are built in and the Wi-Fi join fails, which is shown on the
-connection screen. Static IP settings are not used yet (parity step 5).
+The firmware needs no secrets at build time: Wi-Fi, server and API key are
+set on the device (see "Device configuration" below). Until they are, the
+connection screen says "Nicht eingerichtet" and nothing is joined. Only
+DHCP is supported (no static IP).
 
 ```sh
 west build -p -b crowpanel_advance_7/esp32s3/procpu bambuddy-display/zephyr/app -d build-7
@@ -155,7 +154,10 @@ west flash -d build-7
 
 The serial console (UART0, 115200 Bd) logs:
 
-- the boot line: `Bambuddy Pocket <version> (Zephyr) wake=PowerOn url=ok key=ok`;
+- the boot line: `Bambuddy Pocket <version> (Zephyr) wake=PowerOn`, then the
+  config: `config: stored ssid=<ssid> url=<url> key=bb_...1234 ntp=… tz=…`
+  (`defaults (not configured: …)` / `seeded` instead of `stored`; the key
+  masked, the password never shown);
 - `LVGL renders into the display's frame buffers`;
 - the Wi-Fi join: `Wi-Fi connect result 0 …`, `Wi-Fi up, IPv4 a.b.c.d after N ms`
   and `Wi-Fi AP xx:xx:xx:dd:ee:ff channel C rssi R dBm` (only the end of
@@ -165,14 +167,15 @@ The serial console (UART0, 115200 Bd) logs:
   the default fast scan, it took the first AP of a mesh at -84 dBm;
 - SNTP: an unanswered request is retried once after 0.3 s, then
   `CONFIG_POCKET_NTP_FALLBACK_SERVER` is asked (time.cloudflare.com by
-  default; set it to "" to ask only `config::kNtpServer`). The queries stay
+  default; set it to "" to ask only `time.ntp_server`). The queries stay
   within `config::kNtpTimeoutMs`, at most a third of it per try (rounded
   down to the end of a query of Zephyr's SNTP backoff: 3 s gives 0.7 s per
   try); DNS lookups come on top. Right after the DHCP lease, the first request
   timed out on the CrowPanel (`SNTP pool.ntp.org failed (-116)`);
 - one line per screen update (`src/app/log_view.cpp`):
   - `[conn] wifi=…(<SSID> …) server=… key=… data=…`, with the SSID masked
-    (first character only);
+    (first character only); `NOT CONFIGURED` inside the brackets while the
+    device config is incomplete;
   - `[data] updated hh:mm … printers=N queue=N`, plus a line per printer
     with its progress (`RUNNING 35% eta …`; the log view formats it with
     `%f`, so the app enables picolibc's float printf. `src/main.cpp`
@@ -188,6 +191,150 @@ The log buffer is 4 KB (`CONFIG_LOG_BUFFER_SIZE`). With the 1 KB default,
 the boot burst dropped messages (`--- N messages dropped ---`).
 
 Neither the API key nor the Wi-Fi password is ever logged.
+
+## Device configuration
+
+Everything that ties the device to a network and a server is a runtime
+**device config** (`src/core/device_config.h`), stored in flash and set on
+the device. The user-facing settings (intervals, alerts, display; the
+"Einstellungen" pages) stay separate (`src/core/settings.h`).
+
+| Key | Value | Default |
+|---|---|---|
+| `wifi.ssid` | network name, up to 32 bytes (2.4 GHz) | — |
+| `wifi.password` | 8..63 characters or 64 hex digits; empty = open network (**secret**) | — |
+| `bambuddy.url` | `http://host[:port][/prefix]`, plain HTTP, up to 127 characters | — |
+| `bambuddy.api_key` | Bambuddy API key, up to 128 printable characters (**secret**) | — |
+| `time.ntp_server` | host name or IPv4; empty = only `CONFIG_POCKET_NTP_FALLBACK_SERVER` | `pool.ntp.org` |
+| `time.zone` | IANA name, sent to Bambuddy ("Heute" page) | `Europe/Vienna` |
+| `time.utc_offset` | standard-time offset in minutes, -720..840, steps of 15 | `60` |
+| `time.eu_dst` | EU daylight saving rules `on`/`off` | `on` |
+
+Setting `time.zone` to a built-in European zone (or `UTC`) also sets
+`time.utc_offset` and `time.eu_dst`; for other zones set those two as well
+(only the EU DST rule is implemented). The time zone is part of the device
+config, not of the settings: it is a string plus a rule, set once per
+installation like the network, while settings are small values from option
+lists.
+
+### Serial shell (`CONFIG_POCKET_SHELL`)
+
+The USB serial console (UART0, 115200 Bd) has a shell (prompt `pocket> `):
+
+```text
+pocket config list                  all keys, secrets masked, and the status
+pocket config get <key>             one value (secrets masked)
+pocket config set <key> <value>     set a value (quotes for spaces: "My Wifi")
+pocket config set <key>             hidden entry: type the value, Enter (Ctrl-C cancels)
+pocket config reset                 clear Wi-Fi, server and key; NTP and zone to defaults
+pocket wifi scan                    networks in range: RSSI, channel, security, SSID
+```
+
+`set` validates the value (errors are explained with the key's help),
+never echoes a secret back and reports when the app has saved and applied
+it (`saved and applied`). Use the hidden entry for the password and the
+API key: a value typed on the command line stays visible in the
+terminal's scrollback. The keys complete with Tab.
+
+The shell coexists with the logs: `printk()` (the serial log view) and the
+log subsystem keep writing straight to the UART, so a log line may appear
+in the middle of a command being typed; the command is not affected. The
+shell is lean: `CONFIG_SHELL_MINIMAL`, no history, no other subsystems'
+commands, a 256-byte command buffer (an inline 128-character API key
+fits), the interrupt-driven UART and its 2 KB thread stack. It is on by
+default for every device build (`depends on !POCKET_DEMO`).
+
+Internal RAM (`dram0_0_seg`) cost, measured against main (777904b):
+
+| Build | Before | After | Change |
+|---|---|---|---|
+| `crowpanel_advance_7/esp32s3/procpu` | 374480 B (93.83 %) | 378984 B (94.96 %) | +4504 B |
+| `crowpanel_advance_5/esp32s3/procpu/battery` | 379240 B (95.02 %) | 383776 B (96.16 %) | +4536 B |
+
+Of that, the shell thread stack is 2048 B and its context ~900 B; the
+`ConfigService` (~1.1 KB) lives in PSRAM (`.ext_ram.bss`), and the shell's
+own log backend is off (saves ~600 B).
+
+### Applying a change
+
+The shell runs on its own thread and only touches the `ConfigService`
+(`src/app/config_service.h`) under a mutex. The app thread picks a change
+up in `App::loop()`, saves it to flash and applies it without a reboot:
+
+- new Wi-Fi credentials: the link is dropped and the new network joined
+  (the cached channel is forgotten);
+- new server URL: the old server's data, alerts and history are dropped
+  (the data source id is the CRC of the URL, as across reboots); a new API
+  key alone keeps them;
+- new NTP server or time zone: synced / "Heute" refetched;
+- then one refresh at once, showing the connection steps if the display is
+  on.
+
+While the app is busy (a Wi-Fi join, an HTTP request) or the device sleeps,
+`set` answers `accepted` and the change applies on the next loop pass. In
+deep sleep (battery variant) the console is off; wake the device first.
+Nothing outside the app thread ever touches the Wi-Fi driver, the HTTP
+client or LVGL. `pocket wifi scan` works the same way: the scan runs on
+the app thread (`IWifi::scan()`, up to `config::kWifiScanTimeoutMs`), the
+result is deduplicated per SSID (strongest access point), sorted by RSSI and
+SSIDs are printed with control characters replaced.
+
+An empty or incomplete config (no SSID, URL or key) is not an error: no
+join is attempted (`WifiResult::NotConfigured`), no server alert is raised
+and the device sleeps its normal interval on battery, so it neither crashes
+nor burns the battery retrying. The connection screen shows "Nicht
+eingerichtet (WLAN, Server, API-Schlüssel)"; the GUI wizard (a later PR)
+will build on the same `ConfigService` API.
+
+### Storage, versions, seeding
+
+The config is one record of the power-loss-safe `FlashLog`
+(`src/platform/flash_log.h`) in the settings partition, sectors 4 and 5
+(the settings use sectors 0-1, the learned values 2-3; the device partition
+has 16 sectors of 4 KB, native_sim's 8), in 1 KB slots: a save never
+touches the slot of the current record, so a power loss during a save
+leaves the old config. On load every field is validated again
+(`sanitizeConfig()`); a field that fails falls back to its default.
+
+The record has a version (`kDeviceConfigVersion`, now 1). A layout change
+bumps it and adds a migration in `ConfigService::begin()`: load the old
+record with its own version and size and copy its fields over the new
+defaults, as `App::begin()` does for the settings. The 1 KB slot leaves
+room for new fields (the slot size itself must not change, or old records
+become unreadable). A record of a newer firmware (after a downgrade) is
+left alone and the device starts unconfigured.
+
+`include/secrets.h` is optional. If it exists at build time, its values
+(`POCKET_WIFI_SSID`, `POCKET_WIFI_PASSWORD`, `POCKET_BAMBUDDY_URL`,
+`POCKET_BAMBUDDY_API_KEY`, optional `POCKET_NTP_SERVER`,
+`POCKET_TIME_ZONE`) seed the store on the first boot when it holds no
+readable record and the seed is complete. A stored config is never
+overwritten; `pocket config reset` stores an empty config (so a developer
+build does not bring the old values back on the next boot).
+
+### Threat model
+
+The config, the Wi-Fi password and the API key included, is stored **in
+plain text** in the ESP32-S3's external SPI flash. Anyone with physical
+access can read it: over the USB serial port (esptool `read_flash` needs
+no authentication on this board, there is no secure boot or flash
+encryption), or by desoldering the flash chip. Masking in the shell and the
+log only protects against shoulder surfing, screenshots and pasted logs;
+anyone at the USB port can also simply run `pocket config set` or reflash.
+No obfuscation is added: with the firmware public, it would protect
+nothing. What it means in practice:
+
+- use a Bambuddy API key with **read-only** permissions (the firmware only
+  reads), so a leaked key cannot control printers;
+- treat the device like any other device that knows the Wi-Fi password
+  (a guest or IoT network is a good idea);
+- before giving the device away, run `pocket config reset` — the old
+  records stay in flash until their sectors are reused, so for a clean
+  wipe erase the settings partition (`west flash --erase` or esptool
+  `erase_region`).
+
+ESP32-S3 flash encryption and secure boot would close the readout path; they
+are not enabled (they make development and recovery much harder).
 
 ### Frame timing log (`CONFIG_POCKET_PERF_LOG`)
 
@@ -218,8 +365,8 @@ Once per second:
 
 ### Tests: host tests and twister
 
-18 Unity suites (one per `test/test_*/`) test the shared code on the host: parsers, the app
-state machine, scheduler, alerts, HTTP, OTA logic and GUI screenshot tests.
+19 Unity suites (one per `test/test_*/`) test the shared code on the host: parsers, the app
+state machine, device config, scheduler, alerts, HTTP, OTA logic and GUI screenshot tests.
 They are portable C++, touch no Zephyr API, and build with plain CMake
 (`test/CMakeLists.txt`, ASan + UBSan); porting them to ztest would only
 add a west workspace to every test run:
@@ -243,8 +390,14 @@ Twister covers only what is new on the Zephyr track, in
 - the TCP connect / read / deadline / refused cases against a loopback
   server (native_sim offloaded sockets).
 
-There is also a console-harness run of the whole demo app with the dummy
-display.
+`zephyr/app/tests/shell` runs the `pocket` shell commands through the
+shell's dummy backend (masking, no echo, the hidden entry, validation
+errors, a busy app, the scan listing with a crafted SSID).
+
+There are also console-harness runs of the whole app with the dummy
+display: the demo, and the real firmware path (`pocket.app.config`,
+`CONFIG_POCKET_DEMO=n`) booting with an empty config into the
+not-configured state.
 
 ## What works (compile- and sim-tested)
 
@@ -644,7 +797,7 @@ links all three font sets.
 | Settings / learned values in flash | same `FlashLog` on a flash_map partition |
 | State across resets | retained RAM in RTC slow memory |
 | Wi-Fi fast reconnect | channel hint passed to the connect request |
-| Static IP from `secrets.h` | **not wired yet** (`net_if_ipv4_addr_add`, small) |
+| Device config (Wi-Fi, server, key, NTP, zone) | `FlashLog` record + serial shell `pocket config`; DHCP only |
 | Power log CSV dump (`powerlog`) | **not wired yet** (would become a shell command) |
 | Firmware update | **not wired yet** (MCUboot, see below) |
 | Deep sleep / touch wake | battery variant: ESP32-S3 deep sleep, timer + GT911 INT (ext1) wake; plain boards wait awake |
@@ -667,7 +820,7 @@ links all three font sets.
 | Deep sleep + touch wake (battery 5") | `sys_poweroff()` = ESP32 deep sleep; timer wake via the HAL | done: see "Deep sleep (battery variant)" above; hardware validation pending | — |
 | Fuel gauge MAX17048 | upstream driver, in the battery variant | done: charging from CRATE, see "Battery variant" above | — |
 | Camera JPEG | tjpgd (shared) | none | 0 |
-| Static IP, power-log shell command | APIs exist | small | 1 day |
+| Power-log shell command | APIs exist | small | 1 day |
 | Internal-RAM headroom | — | done: LVGL direct mode on the PSRAM framebuffers | — |
 | LVGL version skew | Zephyr ships LVGL 9.6, PlatformIO 9.2.2 | the shared GUI compiles on 9.6 (only `lv_obj_add/remove_flag` deprecation warnings); align both tracks on one version | 0.5–1 day |
 

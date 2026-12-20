@@ -78,21 +78,32 @@ west packages pip --install
 west blobs fetch hal_espressif          # Wi-Fi / PHY binary blobs
 ```
 
-Configure Wi-Fi and Bambuddy (the file is gitignored and compiled in):
-
-```sh
-cp bambuddy-display/include/secrets.example.h bambuddy-display/include/secrets.h
-# edit: Wi-Fi SSID and password (2.4 GHz), Bambuddy URL, API key
-```
-
-Create the API key in Bambuddy (Settings → API keys); read permissions are
-enough. Build and flash over the board's USB-C port:
+Build and flash over the board's USB-C port:
 
 ```sh
 west build -p -b crowpanel_advance_7/esp32s3/procpu bambuddy-display/zephyr/app -d build-7
 west flash -d build-7
 # 5": -b crowpanel_advance_5/esp32s3/procpu
 ```
+
+Configure Wi-Fi and Bambuddy on the device: open the serial console
+(115200 baud, e.g. `west espressif monitor` or any terminal) and set the
+values; they are stored in flash and applied at once, no rebuild:
+
+```text
+pocket> pocket wifi scan
+pocket> pocket config set wifi.ssid my-wifi
+pocket> pocket config set wifi.password          (typed without echo)
+pocket> pocket config set bambuddy.url http://192.168.1.10:8000
+pocket> pocket config set bambuddy.api_key       (typed without echo)
+pocket> pocket config list
+```
+
+Create the API key in Bambuddy (Settings → API keys); read permissions are
+enough. Developers can instead put the values into `include/secrets.h`
+(gitignored, see `include/secrets.example.h`): it seeds an empty config on
+the first boot. Details, the time zone and the security notes:
+[docs/zephyr.md](docs/zephyr.md#device-configuration).
 
 The serial console (115200 baud) logs the connection steps and one line
 per screen update; neither the API key nor the Wi-Fi password is logged.
@@ -126,7 +137,7 @@ src/platform/   hardware interfaces and portable helpers
 zephyr/app/     the Zephyr application (platform layer, Kconfig, boards)
 zephyr/         Zephyr module: CrowPanel Advance boards, STC8 board-controller
                 drivers, ESP32-S3 RGB display driver, bindings, samples, tests
-include/        config.h (defaults and tunables), secrets.example.h
+include/        config.h (defaults and tunables), secrets.example.h (optional seed)
 test/           host unit tests and Bambuddy API fixtures
 tools/          font generator, power-log analyzer
 docs/           hardware notes, Zephyr port, design records, screenshots
