@@ -139,6 +139,17 @@ TouchSample ZephyrTouch::read() {
 
 // --- Buzzer ------------------------------------------------------------------
 
+ZephyrBuzzer::ZephyrBuzzer(Output out) : out_(out) {
+  k_mutex_init(&mutex_);
+  k_work_init_delayable(&step_.work, &ZephyrBuzzer::onStep);
+  step_.owner = this;
+}
+
+ZephyrBuzzer::~ZephyrBuzzer() {
+  struct k_work_sync sync;
+  k_work_cancel_delayable_sync(&step_.work, &sync);
+}
+
 void ZephyrBuzzer::begin() {
   dev_ = out_ == Output::Speaker ? kSpeaker : kBuzzer;
   ready_ = isReady(dev_);
@@ -177,19 +188,50 @@ void ZephyrBuzzer::setVolume(uint8_t percent) {
 
 void ZephyrBuzzer::play(BeepPattern p) {
   if (!ready_) return;
+  k_mutex_lock(&mutex_, K_FOREVER);
   seq_.start(p, k_uptime_get_32());
-  update();
+  advance();
+  k_mutex_unlock(&mutex_);
 }
 
-void ZephyrBuzzer::update() {
-  if (!seq_.active()) return;
-  set(seq_.update(k_uptime_get_32()));
-  if (!seq_.active()) set(0);
+bool ZephyrBuzzer::busy() {
+  k_mutex_lock(&mutex_, K_FOREVER);
+  const bool active = seq_.active();
+  k_mutex_unlock(&mutex_);
+  return active;
 }
 
 void ZephyrBuzzer::stop() {
+  k_mutex_lock(&mutex_, K_FOREVER);
   seq_.stop();
+  // A work item already running finds the pattern stopped and stays silent.
+  k_work_cancel_delayable(&step_.work);
   set(0);
+  k_mutex_unlock(&mutex_);
+}
+
+void ZephyrBuzzer::onStep(struct k_work* work) {
+  StepWork* step = CONTAINER_OF(k_work_delayable_from_work(work), StepWork, work);
+  ZephyrBuzzer& self = *step->owner;
+  k_mutex_lock(&self.mutex_, K_FOREVER);
+  self.advance();
+  k_mutex_unlock(&self.mutex_);
+}
+
+void ZephyrBuzzer::advance() {
+  if (!seq_.active()) {
+    set(0);
+    return;
+  }
+  const int64_t nowMs = k_uptime_get();
+  const uint32_t now = static_cast<uint32_t>(nowMs);
+  set(seq_.update(now));
+  if (seq_.active()) {
+    // Absolute: a relative timeout adds a tick, and the steps would drift.
+    k_work_reschedule(&step_.work, K_TIMEOUT_ABS_MS(nowMs + seq_.msToStepEnd(now)));
+  } else {
+    set(0);
+  }
 }
 
 // --- Battery -----------------------------------------------------------------

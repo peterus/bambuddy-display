@@ -423,6 +423,25 @@ ZTEST(pocket_buzzer, test_problem_pattern_timeline) {
   zassert_false(buzzer.busy());
 }
 
+// The pattern plays on its own timeline: the main loop that calls update()
+// can stall for a whole LVGL frame (~100 ms), which used to swallow the
+// pauses and stretch the tones.
+ZTEST(pocket_buzzer, test_pattern_timeline_without_update) {
+  zp::ZephyrBuzzer buzzer;
+  buzzer.begin();
+
+  const int64_t t0 = k_uptime_get();
+  buzzer.play(BeepPattern::Problem);
+  for (int64_t at = 5; at <= 900; at += 10) {
+    k_sleep(K_TIMEOUT_ABS_MS(t0 + at));
+    const int64_t el = k_uptime_get() - t0;
+    const bool on = el < 150 || (el >= 250 && el < 400) || (el >= 500 && el < 650);
+    zassert_equal(pin(), on ? 1 : 0, "pin at %lld ms", (long long)el);
+    zassert_equal(buzzer.busy(), el < 650, "busy at %lld ms", (long long)el);
+  }
+  zassert_equal(pin(), 0, "ends silent");
+}
+
 ZTEST(pocket_buzzer, test_stop_silences_at_once) {
   zp::ZephyrBuzzer buzzer;
   buzzer.begin();

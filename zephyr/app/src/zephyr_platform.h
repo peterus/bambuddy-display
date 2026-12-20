@@ -210,26 +210,47 @@ class ZephyrTouch : public ITouch {
 /// (alias buzzer0; on the CrowPanel a gpio-buzzer on a line of the helper
 /// MCU, which plays its own pitch and ignores the volume) or the speaker
 /// (alias speaker0; the I2S speaker of the CrowPanel, pitch and volume).
+///
+/// The steps of a pattern change on a delayable work item of the system
+/// work queue, at the times of the pattern: the main loop that calls
+/// update() stalls for whole LVGL frames (up to ~100 ms), which swallowed
+/// the pauses and stretched the tones while it timed them.
 class ZephyrBuzzer : public IBuzzer {
  public:
   enum class Output : uint8_t { Buzzer, Speaker };
 
-  explicit ZephyrBuzzer(Output out = Output::Buzzer) : out_(out) {}
+  explicit ZephyrBuzzer(Output out = Output::Buzzer);
+  ~ZephyrBuzzer() override;
+  ZephyrBuzzer(const ZephyrBuzzer&) = delete;
+  ZephyrBuzzer& operator=(const ZephyrBuzzer&) = delete;
   void begin();
   /// The device is there and ready (else every call is a no-op).
   bool ready() const { return ready_; }
   void play(BeepPattern p) override;
-  void update() override;
-  bool busy() override { return seq_.active(); }
+  /// Nothing to do: the work item advances the pattern.
+  void update() override {}
+  bool busy() override;
   void stop() override;
   /// buzzer_set_volume(), only when it changed.
   void setVolume(uint8_t percent) override;
 
  private:
+  /// The work item, with a way back to its buzzer (standard layout for
+  /// CONTAINER_OF).
+  struct StepWork {
+    struct k_work_delayable work;
+    ZephyrBuzzer* owner;
+  };
+
+  static void onStep(struct k_work* work);
+  /// Plays the step current now and schedules the next change; under mutex_.
+  void advance();
   void set(uint16_t freqHz);
 
   Output out_;
   const struct device* dev_ = nullptr;
+  struct k_mutex mutex_;  ///< seq_ and freq_, between the caller and the work item
+  StepWork step_;
   ToneSequencer seq_;
   uint16_t freq_ = 0;    ///< what the buzzer plays now, 0 = silent
   uint8_t volume_ = 0;   ///< last level set, 0 = none yet (driver default)

@@ -119,6 +119,23 @@ void test_tone_skips_elapsed_steps() {
   TEST_ASSERT_EQUAL_UINT16(3000, s.update(150 + 60 + 150 + 60 + 10));
 }
 
+void test_tone_ms_to_step_end() {
+  ToneSequencer s;
+  TEST_ASSERT_EQUAL_UINT32(0, s.msToStepEnd(0));  // inactive
+  s.start(BeepPattern::Done, 1000);
+  TEST_ASSERT_EQUAL_UINT16(1800, s.update(1000));
+  TEST_ASSERT_EQUAL_UINT32(150, s.msToStepEnd(1000));
+  TEST_ASSERT_EQUAL_UINT32(1, s.msToStepEnd(1149));
+  // The step boundary is the pattern's, not the time of the late update.
+  TEST_ASSERT_EQUAL_UINT16(0, s.update(1170));
+  TEST_ASSERT_EQUAL_UINT32(40, s.msToStepEnd(1170));
+  TEST_ASSERT_EQUAL_UINT16(3000, s.update(1000 + 150 + 60 + 150 + 60));
+  TEST_ASSERT_EQUAL_UINT32(250, s.msToStepEnd(1000 + 150 + 60 + 150 + 60));
+  TEST_ASSERT_EQUAL_UINT16(0, s.update(1000 + patternDurationMs(BeepPattern::Done)));
+  TEST_ASSERT_FALSE(s.active());
+  TEST_ASSERT_EQUAL_UINT32(0, s.msToStepEnd(1000 + patternDurationMs(BeepPattern::Done)));
+}
+
 void test_tone_patterns_nonempty() {
   TEST_ASSERT_TRUE(patternDurationMs(BeepPattern::Short) > 0);
   TEST_ASSERT_TRUE(patternDurationMs(BeepPattern::Done) > patternDurationMs(BeepPattern::Short));
@@ -136,6 +153,7 @@ int main() {
   RUN_TEST(test_memory_store_bounds);
   RUN_TEST(test_tone_sequence_problem);
   RUN_TEST(test_tone_skips_elapsed_steps);
+  RUN_TEST(test_tone_ms_to_step_end);
   RUN_TEST(test_tone_patterns_nonempty);
   return UNITY_END();
 }
