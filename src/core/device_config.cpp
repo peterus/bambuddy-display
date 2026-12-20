@@ -3,6 +3,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <type_traits>
+
 #include "core/model.h"
 #include "net/http.h"
 #include "platform/persist.h"
@@ -213,7 +215,13 @@ void put(char* buf, size_t size, const char* s) {
 }  // namespace
 
 void setDefaults(DeviceConfig& c) {
-  c = DeviceConfig{};
+  // In place: `c = DeviceConfig{}` builds a temporary (a 512-byte frame on
+  // the shell's small stack). Trivially copyable, so zeroing is a valid
+  // start; the non-zero member defaults follow.
+  static_assert(std::is_trivially_copyable<DeviceConfig>::value, "flash record");
+  memset(static_cast<void*>(&c), 0, sizeof c);
+  c.utcOffsetMin = config::kUtcOffsetMin;
+  c.euDst = config::kUseEuDst;
   copyString(c.ntpServer, config::kNtpServer);
   copyString(c.timeZone, config::kTimeZoneName);
 }
