@@ -29,6 +29,9 @@ ICONS="0xf009,0xf02f,0xf0ca,0xf783,0xf013,0xf0f3,0xf1eb,0xf2f1,0xf00c,0xf00d,\
 0xf11e,0xf057,0xf058,0xf186,0xf185,0xf028,0xf019,0xf0e2,0xf05b,0xf1e6,0xf240,\
 0xf242,0xf243,0xf244,0xf0e7,0xf5fd,0xf252,0xf061,0xf233,0xf084,0xf1c0,0xf1de,\
 0xf2db,0xf576,0xf0c9"
+# On-screen keyboard and password entry (src/ui/keyboard.h): not in the hero
+# fonts, which only show numbers and status icons.
+KEY_ICONS="0xf062,0xf55a,0xf06e,0xf070,0xf023"
 HERO_CHARS="0123456789%:-–.,/ "
 
 gen() {  # name size ttf [with icons] [chars instead of Latin-1]
@@ -41,7 +44,9 @@ gen() {  # name size ttf [with icons] [chars instead of Latin-1]
     args+=(-r "$LATIN" "--symbols=$EXTRA")
   fi
   if [[ -n $icons ]]; then
-    args+=(--font "$FA" -r "$ICONS")
+    local list=$ICONS
+    [[ -z $chars ]] && list="$ICONS,$KEY_ICONS"
+    args+=(--font "$FA" -r "$list")
   fi
   "${CONV[@]}" "${args[@]}"
   echo "$OUT/$name.c"

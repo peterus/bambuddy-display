@@ -53,6 +53,11 @@ constexpr const char* kSliders = "\xEF\x87\x9E";  // sliders-h U+F1DE
 constexpr const char* kChip = "\xEF\x8B\x9B";  // microchip U+F2DB
 constexpr const char* kFilament = "\xEF\x95\xB6";  // fill-drip U+F576
 constexpr const char* kMenu = "\xEF\x83\x89";  // bars U+F0C9
+constexpr const char* kShift = "\xEF\x81\xA2";  // arrow-up U+F062
+constexpr const char* kBackspace = "\xEF\x95\x9A";  // backspace U+F55A
+constexpr const char* kEye = "\xEF\x81\xAE";  // eye U+F06E
+constexpr const char* kEyeSlash = "\xEF\x81\xB0";  // eye-slash U+F070
+constexpr const char* kLock = "\xEF\x80\xA3";  // lock U+F023
 
 }  // namespace icon
 }  // namespace ui
