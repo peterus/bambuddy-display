@@ -252,8 +252,8 @@ Internal RAM (`dram0_0_seg`, 399108 B) cost, measured against main
 
 | Build | Before | After | Change |
 |---|---|---|---|
-| `crowpanel_advance_7/esp32s3/procpu` | 374488 B (93.83 %) | 379184 B (95.01 %) | +4696 B |
-| `crowpanel_advance_5/esp32s3/procpu/battery` | 379248 B (95.02 %) | 383976 B (96.21 %) | +4728 B |
+| `crowpanel_advance_7/esp32s3/procpu` | 374488 B (93.83 %) | 379192 B (95.01 %) | +4704 B |
+| `crowpanel_advance_5/esp32s3/procpu/battery` | 379248 B (95.02 %) | 383984 B (96.21 %) | +4736 B |
 
 Of that, the shell thread stack is 2048 B, its context ~900 B and the UART
 RX ring 256 B (the shell thread has the lowest priority: pasted input must

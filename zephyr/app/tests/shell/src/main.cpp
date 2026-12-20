@@ -157,6 +157,17 @@ ZTEST(pocket_shell, test_hidden_entry_reads_without_echo) {
   zassert_not_null(strstr(out, "saved and applied"), "%s", out);
   zassert_equal(strcmp(g_config->current().wifiPassword, "crlf-password"), 0, "%s",
                 g_config->current().wifiPassword);
+  // An LF-only terminal: the command ends with LF (no tail to skip), and a
+  // later bare Enter (LF) ends the empty entry instead of waiting on.
+  shell_backend_dummy_clear_output(sh());
+  const char lfOnly[] = "pocket config set wifi.password\n";
+  shell_backend_dummy_push_input(sh(), lfOnly, sizeof lfOnly - 1);
+  k_msleep(300);
+  shell_backend_dummy_push_input(sh(), "\n", 1);
+  k_msleep(300);
+  out = shell_backend_dummy_get_output(sh(), &len);
+  zassert_not_null(strstr(out, "nothing entered, unchanged"), "%s", out);
+  zassert_equal(strcmp(g_config->current().wifiPassword, "crlf-password"), 0);
   // A stray Enter does not clear the secret.
   run("pocket config set wifi.password");
   shell_backend_dummy_clear_output(sh());
