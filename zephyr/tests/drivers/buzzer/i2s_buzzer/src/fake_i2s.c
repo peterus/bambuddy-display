@@ -62,9 +62,14 @@ static void play_block(struct k_timer *timer)
 	frames = queue[queue_head];
 	count = fake_cfg.block_size / (2 * sizeof(int16_t));
 	for (size_t n = 0; n < count; n++) {
-		if (frames[2 * n] != 0 &&
-		    gpio_emul_output_get(amp_enable.port, amp_enable.pin) != 1) {
+		bool amp = gpio_emul_output_get(amp_enable.port, amp_enable.pin) == 1;
+
+		if (frames[2 * n] != 0 && !amp) {
 			fake_i2s.unmuted_violations++;
+		}
+		if (amp && !fake_i2s.amp_seen) {
+			fake_i2s.amp_seen = true;
+			fake_i2s.amp_on_index = fake_i2s.captured;
 		}
 		if (fake_i2s.captured < FAKE_I2S_CAPTURE_SAMPLES) {
 			fake_i2s.capture[fake_i2s.captured++] = frames[2 * n];

@@ -5,7 +5,8 @@
  *
  * The i2s-buzzer driver against a fake I2S controller that plays in real
  * time (fake_i2s.c): tone frequency, volume, duration, the hold between the
- * tones of a pattern, the amplifier enable and the underrun recovery.
+ * tones of a pattern, the fades, the amplifier enable on a running stream
+ * and the underrun recovery.
  */
 
 #include <stdlib.h>
@@ -19,6 +20,10 @@
 #include "fake_i2s.h"
 
 #define RATE 16000
+/* max-amplitude in app.overlay: the peak at volume 100 % */
+#define FULL 16384
+/* The raised-cosine fade, 8 ms */
+#define RAMP (RATE / 125)
 
 static const struct device *const speaker = DEVICE_DT_GET(DT_NODELABEL(speaker));
 static const struct gpio_dt_spec amp_enable = GPIO_DT_SPEC_GET(DT_NODELABEL(speaker), enable_gpios);
@@ -50,12 +55,22 @@ static size_t first_sound(void)
 	return i;
 }
 
+/*
+ * Samples in tones: the spans from the first to the last non-zero sample of
+ * each tone. A tone starts at phase 0, so its zero crossings can be exact 0
+ * samples; gaps of up to 4 samples are inside the tone.
+ */
 static size_t sounding_samples(void)
 {
 	size_t n = 0;
+	size_t last = SIZE_MAX;
 
 	for (size_t i = 0; i < fake_i2s.captured; i++) {
-		n += fake_i2s.capture[i] != 0 ? 1 : 0;
+		if (fake_i2s.capture[i] == 0) {
+			continue;
+		}
+		n += (last != SIZE_MAX && i - last <= 4U) ? i - last : 1U;
+		last = i;
 	}
 	return n;
 }
@@ -107,11 +122,11 @@ ZTEST(i2s_buzzer, test_tone_frequency_and_level)
 	zassert_ok(buzzer_stop(speaker));
 	wait_idle();
 
-	/* 100 ms after the fade-in: 100 periods at full scale */
-	start = first_sound() + RATE / 100;
+	/* 100 ms after the fade-in: 100 periods at max-amplitude */
+	start = first_sound() + RAMP;
 	zassert_true(fake_i2s.captured >= start + RATE / 10, "only %zu samples", fake_i2s.captured);
 	zassert_within(rising_crossings(start, RATE / 10), 100, 1);
-	zassert_within(peak(start, RATE / 10), 32767, 300);
+	zassert_within(peak(start, RATE / 10), FULL, 150);
 
 	zassert_equal(fake_i2s.starts, 1);
 	zassert_equal(fake_i2s.drops, 1);
@@ -127,8 +142,64 @@ ZTEST(i2s_buzzer, test_volume_scales_amplitude)
 	zassert_ok(buzzer_stop(speaker));
 	wait_idle();
 
-	/* Square law: half the volume is a quarter of the amplitude */
-	zassert_within(peak(first_sound() + RATE / 100, RATE / 20), 32767 / 4, 300);
+	/* dB scale, volume-range-db = 40: 50 % is -20 dB */
+	zassert_within(peak(first_sound() + RAMP, RATE / 20), FULL / 10, 30);
+
+	fake_i2s_reset();
+	zassert_ok(buzzer_set_volume(speaker, 75));
+	zassert_ok(buzzer_tone(speaker, 1000, BUZZER_DURATION_FOREVER));
+	k_msleep(100);
+	zassert_ok(buzzer_stop(speaker));
+	wait_idle();
+	/* 75 %: -10 dB */
+	zassert_within(peak(first_sound() + RAMP, RATE / 20), FULL * 10362 / 32767, 30);
+
+	fake_i2s_reset();
+	zassert_ok(buzzer_set_volume(speaker, 1));
+	zassert_ok(buzzer_tone(speaker, 1000, BUZZER_DURATION_FOREVER));
+	k_msleep(100);
+	zassert_ok(buzzer_stop(speaker));
+	wait_idle();
+	/* 1 %: -39.6 dB, still audible */
+	zassert_within(peak(first_sound() + RAMP, RATE / 20), 171, 4);
+}
+
+ZTEST(i2s_buzzer, test_amplifier_enabled_on_running_silence)
+{
+	zassert_ok(buzzer_tone(speaker, 1000, 100));
+	wait_idle();
+
+	/* The stream starts silent, the amplifier is enabled at least
+	 * CONFIG_BUZZER_I2S_LEAD_MS into it and the tone follows
+	 * enable-delay-ms (5) later.
+	 */
+	zassert_true(fake_i2s.amp_seen);
+	zassert_true(fake_i2s.amp_on_index >= CONFIG_BUZZER_I2S_LEAD_MS * RATE / 1000, "%zu",
+		     fake_i2s.amp_on_index);
+	zassert_true(first_sound() >= fake_i2s.amp_on_index + 5 * RATE / 1000, "%zu / %zu",
+		     first_sound(), fake_i2s.amp_on_index);
+	zassert_equal(fake_i2s.unmuted_violations, 0);
+	zassert_equal(fake_i2s.underruns, 0);
+}
+
+ZTEST(i2s_buzzer, test_fade_is_raised_cosine)
+{
+	size_t start;
+
+	zassert_ok(buzzer_tone(speaker, 1000, 100));
+	wait_idle();
+
+	/* Starts at phase 0: the sample before the first sound is 0 */
+	start = first_sound();
+	zassert_true(start > 0 && fake_i2s.capture[start - 1] == 0);
+	/* Quiet in the first eighth of the fade, full after it */
+	zassert_true(peak(start, RAMP / 8) < FULL / 20, "%d", peak(start, RAMP / 8));
+	zassert_within(peak(start + RAMP / 2 - RATE / 2000, RATE / 1000), FULL / 2, FULL / 8);
+	zassert_within(peak(start + RAMP, RATE / 100), FULL, 150);
+	/* And fades out over the same time after the 100 ms */
+	zassert_within(peak(start + RATE / 10 + RAMP / 2 - RATE / 2000, RATE / 1000), FULL / 2,
+		       FULL / 8);
+	zassert_true(peak(start + RATE / 10 + RAMP * 7 / 8, RAMP / 8) < FULL / 20);
 }
 
 ZTEST(i2s_buzzer, test_duration)
@@ -137,7 +208,7 @@ ZTEST(i2s_buzzer, test_duration)
 	wait_idle();
 
 	/* 50 ms plus the fade-out */
-	zassert_within(sounding_samples(), RATE / 20 + 16, 24, "%zu", sounding_samples());
+	zassert_within(sounding_samples(), RATE / 20 + RAMP, 24, "%zu", sounding_samples());
 	zassert_equal(fake_i2s.starts, 1);
 	zassert_equal(fake_i2s.drops, 1);
 }
@@ -145,14 +216,15 @@ ZTEST(i2s_buzzer, test_duration)
 ZTEST(i2s_buzzer, test_pattern_gap_keeps_stream)
 {
 	zassert_ok(buzzer_tone(speaker, 1000, 50));
-	k_msleep(80);
+	/* The first tone starts after the amplifier start-up (about 60 ms here) */
+	k_msleep(140);
 	zassert_true(fake_i2s.running, "stream ended within the hold time");
 	zassert_ok(buzzer_tone(speaker, 1500, 50));
 	wait_idle();
 
 	zassert_equal(fake_i2s.starts, 1, "the gap restarted the stream");
 	zassert_equal(fake_i2s.drops, 1);
-	zassert_within(sounding_samples(), 2 * (RATE / 20 + 16), 48, "%zu", sounding_samples());
+	zassert_within(sounding_samples(), 2 * (RATE / 20 + RAMP), 48, "%zu", sounding_samples());
 }
 
 ZTEST(i2s_buzzer, test_stop_holds_then_ends)

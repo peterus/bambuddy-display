@@ -23,6 +23,8 @@
 		i2s = <&fake_i2s>;
 		enable-gpios = <&gpio0 3 GPIO_ACTIVE_HIGH>;
 		enable-delay-ms = <5>;
+		max-amplitude = <16384>;
+		volume-range-db = <40>;
 		sample-rate = <16000>;
 		beep-frequency = <1000>;
 	};

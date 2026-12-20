@@ -21,6 +21,9 @@ struct fake_i2s_stats {
 	int underruns;
 	/* Samples played that were not 0 while the amplifier was disabled */
 	int unmuted_violations;
+	/* Index in the recording of the first sample played with the amplifier enabled */
+	bool amp_seen;
+	size_t amp_on_index;
 	bool running;
 	size_t captured;
 	int16_t capture[FAKE_I2S_CAPTURE_SAMPLES];
