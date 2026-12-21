@@ -15,6 +15,7 @@
 #include <zephyr/net/net_if.h>
 #include <zephyr/net/net_mgmt.h>
 #include <zephyr/net/socket.h>
+#include <zephyr/random/random.h>
 #include <zephyr/sys/fdtable.h>
 
 #include "core/model.h"
@@ -510,6 +511,103 @@ size_t ZephyrTcpConnection::readBytes(char* buffer, size_t length) {
     done += n;
   }
   return done;
+}
+
+// --- Phone setup server ----------------------------------------------------------
+
+bool ZephyrTcpListener::open(uint16_t port) {
+  close();
+#ifdef CONFIG_NET_SOCKETS
+  listenFd_ = zsock_socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+  if (listenFd_ < 0) {
+    LOG_WRN("setup server: no socket (%d)", errno);
+    return false;
+  }
+  int one = 1;
+  zsock_setsockopt(listenFd_, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+  struct sockaddr_in addr = {};
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(port);
+  addr.sin_addr.s_addr = htonl(INADDR_ANY);
+  zsock_fcntl(listenFd_, ZVFS_F_SETFL, zsock_fcntl(listenFd_, ZVFS_F_GETFL, 0) | ZVFS_O_NONBLOCK);
+  if (zsock_bind(listenFd_, reinterpret_cast<struct sockaddr*>(&addr), sizeof addr) != 0 ||
+      zsock_listen(listenFd_, 1) != 0) {
+    LOG_WRN("setup server: cannot listen on port %u (%d)", port, errno);
+    close();
+    return false;
+  }
+  return true;
+#else
+  ARG_UNUSED(port);
+  return false;
+#endif
+}
+
+void ZephyrTcpListener::close() {
+  drop();
+#ifdef CONFIG_NET_SOCKETS
+  if (listenFd_ >= 0) zsock_close(listenFd_);
+#endif
+  listenFd_ = -1;
+}
+
+bool ZephyrTcpListener::accept() {
+#ifdef CONFIG_NET_SOCKETS
+  if (listenFd_ < 0 || connFd_ >= 0) return false;
+  const int fd = zsock_accept(listenFd_, nullptr, nullptr);
+  if (fd < 0) return false;  // EAGAIN: nobody waits
+  zsock_fcntl(fd, ZVFS_F_SETFL, zsock_fcntl(fd, ZVFS_F_GETFL, 0) | ZVFS_O_NONBLOCK);
+  connFd_ = fd;
+  return true;
+#else
+  return false;
+#endif
+}
+
+int ZephyrTcpListener::read(void* buf, size_t size) {
+#ifdef CONFIG_NET_SOCKETS
+  if (connFd_ < 0) return -1;
+  const ssize_t n = zsock_recv(connFd_, buf, size, ZSOCK_MSG_DONTWAIT);
+  if (n > 0) return static_cast<int>(n);
+  if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return 0;
+  return -1;  // closed by the peer, or an error
+#else
+  ARG_UNUSED(buf);
+  ARG_UNUSED(size);
+  return -1;
+#endif
+}
+
+int ZephyrTcpListener::write(const void* data, size_t size) {
+#ifdef CONFIG_NET_SOCKETS
+  if (connFd_ < 0) return -1;
+  const ssize_t n = zsock_send(connFd_, data, size, ZSOCK_MSG_DONTWAIT);
+  if (n >= 0) return static_cast<int>(n);
+  if (errno == EAGAIN || errno == EWOULDBLOCK || errno == ENOBUFS) return 0;
+  return -1;
+#else
+  ARG_UNUSED(data);
+  ARG_UNUSED(size);
+  return -1;
+#endif
+}
+
+void ZephyrTcpListener::drop() {
+#ifdef CONFIG_NET_SOCKETS
+  // Zephyr's TCP sends what is queued before the FIN.
+  if (connFd_ >= 0) zsock_close(connFd_);
+#endif
+  connFd_ = -1;
+}
+
+bool ZephyrRandom::fill(void* buf, size_t size) {
+#ifdef CONFIG_CSPRNG_ENABLED
+  return sys_csrand_get(buf, size) == 0;
+#else
+  ARG_UNUSED(buf);
+  ARG_UNUSED(size);
+  return false;
+#endif
 }
 
 }  // namespace zp

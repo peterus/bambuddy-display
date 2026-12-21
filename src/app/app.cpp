@@ -818,6 +818,7 @@ void App::beepForEvents() {
 
 void App::goToSleep() {
   mode_ = AppMode::Sleeping;
+  if (x_.phone != nullptr) x_.phone->stop();
   const int64_t t = now();
   WakePlan plan;
   int64_t seconds = cfg_.scheduler.pollIntervalSec;
@@ -894,6 +895,25 @@ void App::handleTouch(const TouchSample& t) {
   }
 }
 
+void App::startPhoneSetup() {
+  if (x_.phone == nullptr) return;
+  // A network stored in this pass is the one to join.
+  pollConfig(false);
+  bool haveWifi = true;
+  if (x_.config != nullptr) {
+    char ssid[kWifiSsidMax + 1];
+    x_.config->get(configKeyName(ConfigKey::WifiSsid), true, ssid, sizeof ssid);
+    haveWifi = ssid[0] != '\0';
+  }
+  // Not joined yet: the config may still be incomplete (the wizard's server
+  // and key steps), which keeps the poll cycles off the radio.
+  if (haveWifi && !d_.wifi.isConnected()) {
+    joinWifi(d_.wifi, state_.wifi, cfg_.wifi);
+    d_.power.feedWatchdog();
+  }
+  x_.phone->start();  // NoWifi without a connection: the GUI explains
+}
+
 void App::handleAction(ViewAction action) {
   if (action == ViewAction::None) return;
   lastInputMs_ = d_.clock.millis();
@@ -910,6 +930,12 @@ void App::handleAction(ViewAction action) {
   }
   if (action == ViewAction::Camera) {
     runCamera();
+    return;
+  }
+  if (action == ViewAction::PhoneSetup) {
+    startPhoneSetup();
+    // The join may have blocked for seconds.
+    lastInputMs_ = d_.clock.millis();
     return;
   }
   if (action == ViewAction::TestTone) {
@@ -985,6 +1011,11 @@ void App::loop() {
   d_.power.feedWatchdog();
   tone_.update();
   pollConfig(true);
+  if (x_.phone != nullptr) {
+    x_.phone->poll();
+    // The user is busy on the phone: no idle sleep, the display stays on.
+    if (x_.phone->active()) lastInputMs_ = d_.clock.millis();
+  }
 
   if (d_.clock.millis() - lastPowerSampleMs_ >= cfg_.powerSampleMs) samplePower();
   if (powerFilter_.mains() != mains_) onPowerChange();

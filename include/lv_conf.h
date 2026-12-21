@@ -48,7 +48,7 @@
 #define LV_USE_BUTTON 1
 #define LV_USE_BUTTONMATRIX 1
 #define LV_USE_CALENDAR 0
-#define LV_USE_CANVAS 0
+#define LV_USE_CANVAS 1
 #define LV_USE_CHART 0
 #define LV_USE_CHECKBOX 0
 #define LV_USE_DROPDOWN 1
@@ -76,6 +76,9 @@
 #define LV_USE_TABVIEW 1
 #define LV_USE_TILEVIEW 0
 #define LV_USE_WIN 0
+
+// "Am Handy eingeben": the URL as a QR code (ui/gui_phone.cpp).
+#define LV_USE_QRCODE 1
 
 #define LV_USE_THEME_DEFAULT 1
 #define LV_THEME_DEFAULT_DARK 1

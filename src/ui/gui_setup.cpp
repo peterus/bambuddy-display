@@ -250,6 +250,7 @@ void Gui::openSetup(SetupStep s) {
       lv_obj_t* g = group(body, m_);
       valueRow(g, m_, icon::kServer, "Server-Adresse", canGoOn ? value : "antippen zum Eingeben",
                onField, toUd(static_cast<intptr_t>(Field::ServerUrl)));
+      phoneButton(body, "Adresse und API-Schlüssel im Handy-Browser eingeben statt hier zu tippen.");
       break;
     }
     case SetupStep::ApiKey: {
@@ -260,6 +261,7 @@ void Gui::openSetup(SetupStep s) {
       lv_obj_t* g = group(body, m_);
       valueRow(g, m_, icon::kKey, "API-Schlüssel", canGoOn ? value : "antippen zum Eingeben",
                onField, toUd(static_cast<intptr_t>(Field::ApiKey)));
+      phoneButton(body, "Den langen Schlüssel im Handy-Browser einfügen statt hier zu tippen.");
       break;
     }
     case SetupStep::Test:
@@ -675,6 +677,8 @@ void Gui::buildConfigPage(lv_obj_t* parent) {
       lv_obj_t* pw = valueRow(g, m_, icon::kLock, "Passwort",
                               value[0] != '\0' ? value : "kein Passwort", onPassword, nullptr);
       if (!haveSsid) lv_obj_add_state(pw, LV_STATE_DISABLED);
+      phoneButton(parent, "Ein anderes WLAN im Handy-Browser eingeben (das Gerät muss noch im "
+                          "jetzigen WLAN sein).");
       break;
     }
     case SubPage::Server: {
@@ -687,6 +691,7 @@ void Gui::buildConfigPage(lv_obj_t* parent) {
       config_->value(ConfigKey::ApiKey, true, value, sizeof value);
       valueRow(g, m_, icon::kKey, "API-Schlüssel", value[0] != '\0' ? value : "nicht eingerichtet",
                onField, toUd(static_cast<intptr_t>(Field::ApiKey)));
+      phoneButton(parent, "Adresse und API-Schlüssel im Handy-Browser eingeben statt hier zu tippen.");
       break;
     }
     default:

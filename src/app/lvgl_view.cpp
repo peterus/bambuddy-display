@@ -21,6 +21,7 @@ ViewAction toViewAction(ui::Action a) {
     case ui::Action::Acknowledge: return ViewAction::Acknowledge;
     case ui::Action::SaveCalibration: return ViewAction::SaveCalibration;
     case ui::Action::TestTone: return ViewAction::TestTone;
+    case ui::Action::PhoneSetup: return ViewAction::PhoneSetup;
     case ui::Action::None: break;
   }
   return ViewAction::None;

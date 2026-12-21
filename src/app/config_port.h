@@ -3,13 +3,16 @@
 // the GUI's setup wizard and settings pages edit.
 
 #include "app/config_service.h"
+#include "app/phone_setup.h"
 #include "ui/config_port.h"
 
 namespace pocket {
 
 class ServiceConfigPort : public ui::ConfigPort {
  public:
-  explicit ServiceConfigPort(ConfigService& s) : s_(s) {}
+  /// `phone` null: no "Am Handy eingeben".
+  explicit ServiceConfigPort(ConfigService& s, PhoneSetup* phone = nullptr)
+      : s_(s), phone_(phone) {}
 
   bool complete() const override { return s_.complete(); }
   void value(ConfigKey k, bool masked, char* buf, size_t size) const override {
@@ -37,8 +40,24 @@ class ServiceConfigPort : public ui::ConfigPort {
   bool scanOk() const override { return s_.scanOk(); }
   bool scanEntry(uint8_t i, WifiScanEntry& out) const override { return s_.scanEntry(i, out); }
 
+  bool phoneAvailable() const override { return phone_ != nullptr; }
+  void phoneStatus(PhoneSetupStatus& out) const override {
+    if (phone_ != nullptr) {
+      phone_->status(out);
+    } else {
+      out = PhoneSetupStatus{};
+    }
+  }
+  void phoneStop() override {
+    if (phone_ != nullptr) phone_->stop();
+  }
+  void phoneFinish(bool ok, const char* message) override {
+    if (phone_ != nullptr) phone_->finish(ok, message);
+  }
+
  private:
   ConfigService& s_;
+  PhoneSetup* phone_;
 };
 
 }  // namespace pocket

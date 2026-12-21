@@ -108,8 +108,19 @@ zp::ZephyrLock g_configLock(&g_configMutex);
 __attribute__((section(".ext_ram.bss")))
 #endif
 ConfigService g_config(kSettingsArea >= 0 ? &g_flash : nullptr, &g_configLock);
+// "Am Handy eingeben" (app/phone_setup.h): runs only while its dialog is
+// up. Its request / answer buffer (3.5 KB) in PSRAM where there is one;
+// only the app thread uses it.
+zp::ZephyrTcpListener g_setupSocket;
+zp::ZephyrRandom g_random;
+#ifdef CONFIG_ESP_SPIRAM
+__attribute__((section(".ext_ram.bss")))
+#endif
+char g_setupBuf[kPhoneSetupBufferBytes];
+PhoneSetup g_phone(g_setupSocket, g_wifi, g_clock, g_random, g_config, g_setupBuf,
+                   sizeof g_setupBuf, logLine);
 // What the GUI's setup wizard and Netzwerk / Bambuddy pages edit.
-ServiceConfigPort g_configPort(g_config);
+ServiceConfigPort g_configPort(g_config, &g_phone);
 
 /// The values of include/secrets.h as a config (false: no secrets.h). The
 /// values are never logged; a rejected one is named by its key only.
@@ -207,6 +218,7 @@ AppExtras appExtras() {
   if (g_speaker.ready()) x.speaker = &g_speaker;
 #ifndef CONFIG_POCKET_DEMO
   x.config = &g_config;
+  x.phone = &g_phone;
 #endif
   return x;
 }

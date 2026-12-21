@@ -369,6 +369,7 @@ void Gui::update(const UiData& d) {
   if (test_ == TestState::Running) {
     test_ = TestState::Done;  // the test's cycle ended with this data
     fillTestCard();
+    if (phoneAwait_) phoneReport();
   }
   if (nav_.printer >= kMaxPrinters ||
       (data_.poll != nullptr && data_.printerCount() > 0 && nav_.printer >= data_.printerCount())) {
@@ -396,6 +397,7 @@ void Gui::tick(const UiData& d) {
       config_->scanSeq() != scanShown_) {
     fillNetworkList();
   }
+  tickPhone();
 }
 
 void Gui::updateChrome() {
@@ -746,6 +748,12 @@ void Gui::acknowledge() {
 // --- Modals --------------------------------------------------------------------------------
 
 void Gui::closeModal() {
+  if (phoneShown_) {
+    // The dialog goes: the server with it.
+    phoneShown_ = false;
+    if (config_ != nullptr) config_->phoneStop();
+  }
+  phoneBody_ = phoneTime_ = phoneLockLabel_ = nullptr;
   if (modal_ != nullptr) lv_obj_delete(modal_);
   modal_ = nullptr;
   pickerRoller_ = nullptr;

@@ -36,6 +36,11 @@ Touch GUI on [LVGL](https://lvgl.io):
   display and beeps.
 - **Freshness**: the status bar shows when the data was fetched; stale
   data is marked as such, never shown as current.
+- **Setup on the device**: a first-run wizard (WLAN, Bambuddy server, API
+  key, connection test) with a German on-screen keyboard — or **"Am Handy
+  eingeben"**: the device shows an address, QR code and PIN, and the long
+  API key is pasted in the phone's browser instead
+  ([docs/zephyr.md](docs/zephyr.md#setup-via-phone-am-handy-eingeben)).
 - **Einstellungen**: brightness, display size (Kompakt / Normal / Groß),
   start page, display timeout, poll interval, alert types, quiet hours;
   stored in flash.

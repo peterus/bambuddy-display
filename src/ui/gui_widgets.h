@@ -50,6 +50,12 @@ lv_obj_t* emptyState(lv_obj_t* parent, const Metrics& m, const char* icon, const
 /// Vertical scrolling page body with padding and a flex column.
 void pageLayout(lv_obj_t* page, const Metrics& m);
 
+/// Modal dialog on the top layer: a dimmed backdrop (returned, delete it
+/// to close) with a centred card; `body` receives the card.
+lv_obj_t* dialog(const Metrics& m, lv_obj_t** body);
+/// The button row at the bottom of a dialog card.
+lv_obj_t* dialogButtons(lv_obj_t* body, const Metrics& m);
+
 // Rows of the settings pages (grouped in a card, hairlines between).
 
 /// A row of a settings group: icon, title (+ value line), right-side slot.

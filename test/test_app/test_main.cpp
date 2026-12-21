@@ -11,6 +11,7 @@
 #include "app/log_view.h"
 #include "app/ui_adapter.h"
 #include "core/version.h"
+#include "fake_phone.h"
 #include "fake_platform.h"
 #include "net/fake_bambuddy_client.h"
 
@@ -2702,6 +2703,99 @@ void test_unconfigured_device_neither_joins_nor_alerts() {
   TEST_ASSERT_EQUAL_UINT32(0, r.app->state().counters.wifiFailures);
 }
 
+namespace {
+
+/// The rig's Wi-Fi with a LAN address while connected (for the phone
+/// setup server).
+class AddressedWifi : public FakeWifi {
+ public:
+  explicit AddressedWifi(FakeWifi& w) : w_(w) {}
+  bool isConnected() override { return w_.isConnected(); }
+  bool localIp(char* buf, size_t size) override {
+    snprintf(buf, size, "%s", w_.isConnected() ? "192.168.1.50" : "");
+    return w_.isConnected();
+  }
+
+ private:
+  FakeWifi& w_;
+};
+
+struct PhoneRig : ConfigRig {
+  FakeListener net;
+  AddressedWifi lan{wifi};
+  FakeRandom random;
+  char buf[kPhoneSetupBufferBytes];
+  PhoneSetup phone{net, lan, clock, random, service, buf, sizeof buf};
+  PhoneRig() { extras.phone = &phone; }
+  void ask() {
+    view.nextAction = ViewAction::PhoneSetup;
+    touch.tap();
+    clock.advanceMs(100);
+    app->loop();
+  }
+};
+
+}  // namespace
+
+void test_phone_setup_joins_wifi_and_keeps_the_device_awake() {
+  PhoneRig r;
+  App& app = r.bootWith(WakeCause::PowerOn);
+  TEST_ASSERT_FALSE(app.configured());
+  // The wizard's Wi-Fi step stored a network; URL and key are missing, so
+  // no poll cycle joins it.
+  const ConfigAssignment wifi[] = {{"wifi.ssid", "home"}, {"wifi.password", "secret-pass"}};
+  TEST_ASSERT_EQUAL(ConfigError::Ok, r.service.set(wifi, 2));
+  r.run(1000);
+  TEST_ASSERT_EQUAL(0u, r.wifi.connects);
+  r.ask();
+  TEST_ASSERT_EQUAL(1u, r.wifi.connects);
+  TEST_ASSERT_EQUAL_STRING("home", r.wifi.ssidSet.c_str());
+  PhoneSetupStatus s;
+  r.phone.status(s);
+  TEST_ASSERT_EQUAL(PhoneSetupState::Waiting, s.state);
+  TEST_ASSERT_TRUE(r.net.opened);
+  // Far past the idle timeout: awake while the phone may still send.
+  r.run(config::kIdleTimeoutSec * 1000 * 3);
+  TEST_ASSERT_EQUAL(AppMode::Interactive, app.mode());
+  TEST_ASSERT_TRUE(r.power.sleeps.empty());
+  // The phone stores URL and key: the poll loop serves it.
+  const std::string body = "pin=004242&url=http%3A%2F%2F192.0.2.5%3A8000&key=bb_abcdefghijkl1234";
+  r.net.push("POST /setup HTTP/1.1\r\nHost: 192.168.1.50\r\nContent-Type: "
+             "application/x-www-form-urlencoded\r\nX-Pocket-Setup: 1\r\nContent-Length: " +
+             std::to_string(body.size()) + "\r\n\r\n" + body);
+  r.run(1000);
+  r.phone.status(s);
+  TEST_ASSERT_EQUAL(PhoneSetupState::Testing, s.state);
+  TEST_ASSERT_TRUE(app.configured());
+  r.phone.finish(true, "ok");
+  r.run(1000);
+  TEST_ASSERT_FALSE(r.phone.active());
+  // Then the normal idle rules again.
+  r.run(config::kIdleTimeoutSec * 1000 + 1000);
+  TEST_ASSERT_EQUAL(AppMode::Sleeping, app.mode());
+}
+
+void test_phone_setup_without_network_and_before_sleep() {
+  PhoneRig r;
+  App& app = r.bootWith(WakeCause::PowerOn);
+  r.ask();  // no network configured: nothing to join, no server
+  TEST_ASSERT_EQUAL(0u, r.wifi.connects);
+  PhoneSetupStatus s;
+  r.phone.status(s);
+  TEST_ASSERT_EQUAL(PhoneSetupState::NoWifi, s.state);
+  TEST_ASSERT_FALSE(r.net.opened);
+  // Running, then the time is up: the device sleeps after the idle timeout
+  // and the server is closed.
+  const DeviceConfig home = homeConfig();
+  r.bootWith(WakeCause::PowerOn, &home);
+  r.ask();
+  TEST_ASSERT_TRUE(r.net.opened);
+  r.run(kPhoneSetupMaxMs + config::kIdleTimeoutSec * 1000 + 2000, 1000);
+  TEST_ASSERT_EQUAL(AppMode::Sleeping, r.app->mode());
+  TEST_ASSERT_FALSE(r.net.opened);
+  (void)app;
+}
+
 void test_config_from_another_thread_applies_without_reboot() {
   ConfigRig r;
   App& app = r.bootWith(WakeCause::PowerOn);
@@ -3074,6 +3168,8 @@ int main() {
   RUN_TEST(test_power_log_watchdog_skip_still_logged);
   RUN_TEST(test_config_is_handed_to_the_network_objects_at_boot);
   RUN_TEST(test_unconfigured_device_neither_joins_nor_alerts);
+  RUN_TEST(test_phone_setup_joins_wifi_and_keeps_the_device_awake);
+  RUN_TEST(test_phone_setup_without_network_and_before_sleep);
   RUN_TEST(test_config_from_another_thread_applies_without_reboot);
   RUN_TEST(test_connection_test_applies_the_guis_change_first);
   RUN_TEST(test_time_zone_change_before_a_test_refetches_history);
