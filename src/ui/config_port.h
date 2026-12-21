@@ -11,6 +11,7 @@
 #include <stdint.h>
 
 #include "core/device_config.h"
+#include "core/phone_setup_state.h"
 #include "platform/platform.h"
 
 namespace pocket {
@@ -41,6 +42,17 @@ class ConfigPort {
   virtual bool scanOk() const = 0;
   /// Entry `i` of the last scan (strongest first); false past the end.
   virtual bool scanEntry(uint8_t i, WifiScanEntry& out) const = 0;
+
+  // "Am Handy eingeben" (app/phone_setup.h). The server is started by
+  // Action::PhoneSetup (the app joins Wi-Fi first if needed).
+  /// A phone setup server exists (else the GUI offers none).
+  virtual bool phoneAvailable() const { return false; }
+  virtual void phoneStatus(PhoneSetupStatus& out) const { out = PhoneSetupStatus{}; }
+  /// Stops the server (its screen closed).
+  virtual void phoneStop() {}
+  /// Outcome of the connection test a phone submission asked for: sent
+  /// to the phone.
+  virtual void phoneFinish(bool /*ok*/, const char* /*message*/) {}
 };
 
 }  // namespace ui

@@ -177,6 +177,7 @@ enum class ViewAction : uint8_t {
   Acknowledge,      ///< acknowledge all alerts
   SaveCalibration,  ///< store IView::calibration() as the touch calibration
   TestTone,         ///< play a tone on the chosen output (settings "Testton")
+  PhoneSetup,       ///< start "Am Handy eingeben" (AppExtras::phone), joining Wi-Fi first
 };
 
 class IView {

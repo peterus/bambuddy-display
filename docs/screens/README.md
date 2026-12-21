@@ -75,6 +75,8 @@ renamed, update the table below.
 | `52b_settings_network_scrolled` | Netzwerk with another time zone: name, UTC offset stepper, EU DST switch | [png](800x480/52b_settings_network_scrolled.png) | [png](800x480-compact/52b_settings_network_scrolled.png) | [png](800x480-large/52b_settings_network_scrolled.png) |
 | `53_settings_wifi_pick` | Einstellungen → Netzwerk → WLAN wählen: the scan list | [png](800x480/53_settings_wifi_pick.png) | [png](800x480-compact/53_settings_wifi_pick.png) | [png](800x480-large/53_settings_wifi_pick.png) |
 | `54_settings_bambuddy_test` | Einstellungen → Bambuddy: URL, API key (masked), test result (server ✖), Abfrage | [png](800x480/54_settings_bambuddy_test.png) | [png](800x480-compact/54_settings_bambuddy_test.png) | [png](800x480-large/54_settings_bambuddy_test.png) |
+| `55_phone_setup` | "Am Handy eingeben" (setup wizard, API key): address as text and QR code, PIN, time left | [png](800x480/55_phone_setup.png) | [png](800x480-compact/55_phone_setup.png) | [png](800x480-large/55_phone_setup.png) |
+| `56_phone_setup_no_wifi` | "Am Handy eingeben" without Wi-Fi: what to do first | [png](800x480/56_phone_setup_no_wifi.png) | [png](800x480-compact/56_phone_setup_no_wifi.png) | [png](800x480-large/56_phone_setup_no_wifi.png) |
 
 ## Examples
 

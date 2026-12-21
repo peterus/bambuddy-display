@@ -19,6 +19,7 @@
 #include "app/lvgl_view.h"
 #include "core/json_parse.h"
 #include "core/time_util.h"
+#include "fake_phone.h"
 #include "fixtures.h"
 #include "gui_rig.h"
 #include "ui/camera_image.h"
@@ -196,8 +197,28 @@ namespace {
 /// The device config in RAM, as the app hands it to the GUI.
 struct ConfigFixture {
   ConfigService service{nullptr};
-  ServiceConfigPort port{service};
-  ConfigFixture() { service.begin(); }
+  // "Am Handy eingeben": the real server on fakes; the app's part
+  // (Action::PhoneSetup -> start()) is done by the test.
+  FakeListener net;
+  LanWifi wifi;
+  FakeClock clock;
+  FakeRandom random;
+  char phoneBuf[kPhoneSetupBufferBytes];
+  PhoneSetup phone{net, wifi, clock, random, service, phoneBuf, sizeof phoneBuf};
+  ServiceConfigPort port{service, &phone};
+  ConfigFixture() {
+    service.begin();
+    wifi.connected = true;
+    random.values = {482913};
+  }
+  /// What the phone's page sends.
+  void post(const std::string& body) {
+    net.push("POST /setup HTTP/1.1\r\nHost: 192.168.1.50\r\nContent-Type: "
+             "application/x-www-form-urlencoded\r\nX-Pocket-Setup: 1\r\nContent-Length: " +
+             std::to_string(body.size()) + "\r\n\r\n" + body);
+    for (int i = 0; i < 4; ++i) phone.poll();
+  }
+  std::string answer() const { return net.closed.empty() ? "" : net.closed.back(); }
   void fill() {
     const ConfigAssignment all[] = {{"wifi.ssid", "Werkstatt"},
                                     {"wifi.password", "geheim-123"},
@@ -292,6 +313,7 @@ lv_obj_t* screen(GuiRig& r) { return lv_display_get_screen_active(r.disp); }
 /// The screenshots' device config: complete, or empty (setup wizard).
 ConfigFixture& shotConfig(bool complete) {
   static ConfigFixture fx;
+  fx.phone.stop();
   fx.service.reset();
   if (complete) fx.fill();
   return fx;
@@ -696,6 +718,29 @@ std::vector<Shot> shots() {
     s.d.connection.step(ConnStep::Data) = ui::StepState::Pending;
     s.d.connection.error = ConnError::ServerUnreachable;
     r.gui->update(s.bind());
+  });
+  add("55_phone_setup", [] { return base(); }, [](GuiRig& r, Data&) {
+    ConfigFixture& fx = shotConfig(false);
+    fx.service.set("wifi.ssid", "Werkstatt");
+    fx.random.values = {482913};
+    r.gui->setConfig(&fx.port);
+    r.gui->openSetup(Gui::SetupStep::ApiKey);
+    r.gui->openPhone();
+    r.gui->takeAction();
+    fx.phone.start();
+    r.gui->tick(r.gui->data());
+  });
+  add("56_phone_setup_no_wifi", [] { return base(); }, [](GuiRig& r, Data&) {
+    ConfigFixture& fx = shotConfig(false);
+    fx.service.set("wifi.ssid", "Werkstatt");
+    fx.wifi.connected = false;
+    r.gui->setConfig(&fx.port);
+    r.gui->openSetup(Gui::SetupStep::Server);
+    r.gui->openPhone();
+    r.gui->takeAction();
+    fx.phone.start();
+    r.gui->tick(r.gui->data());
+    fx.wifi.connected = true;
   });
   return v;
 }
@@ -2820,6 +2865,184 @@ void test_setup_test_failure_goes_back_to_the_step() {
   TEST_ASSERT_FALSE(r.gui->setupShown());
 }
 
+// --- Am Handy eingeben ------------------------------------------------------------------------
+
+void test_phone_setup_from_the_bambuddy_page() {
+  ConfigFixture fx;
+  fx.fill();
+  GuiRig r(800, 480);
+  Data s = base();
+  r.gui->update(s.bind());
+  r.gui->setConfig(&fx.port);
+  r.gui->openSubPage(Gui::SubPage::Server);
+  r.advance(100);
+  tapShown(r, "Am Handy eingeben");
+  TEST_ASSERT_EQUAL(Action::PhoneSetup, r.gui->takeAction());
+  TEST_ASSERT_NOT_NULL(r.find("Verbinde mit dem WLAN …"));
+  r.gui->tick(r.gui->data());  // the app has not answered yet
+  TEST_ASSERT_NOT_NULL(r.find("Verbinde mit dem WLAN …"));
+  TEST_ASSERT_TRUE(fx.phone.start());
+  r.gui->tick(r.gui->data());
+  r.advance(100);
+  TEST_ASSERT_NOT_NULL(r.find("http://192.168.1.50/"));
+  TEST_ASSERT_NOT_NULL(r.find("482 913"));
+  TEST_ASSERT_NOT_NULL(GuiRig::findType(lv_layer_top(), &lv_qrcode_class));
+  // The phone stores a new key: the dialog goes, the page tests.
+  fx.post("pin=482913&key=bb_fromthephone12345");
+  TEST_ASSERT_EQUAL_STRING("bb_fromthephone12345", fx.service.current().apiKey);
+  r.gui->tick(r.gui->data());
+  r.advance(100);
+  TEST_ASSERT_NULL(r.find("482 913"));
+  TEST_ASSERT_EQUAL(Gui::SubPage::Server, r.gui->subPage());
+  TEST_ASSERT_EQUAL(Action::Retry, r.gui->takeAction());
+  TEST_ASSERT_TRUE(fx.phone.active());  // the phone waits for the outcome
+  r.gui->update(s.bind());
+  for (int i = 0; i < 4; ++i) fx.phone.poll();
+  TEST_ASSERT_TRUE(fx.answer().find("\"ok\":true") != std::string::npos);
+  TEST_ASSERT_TRUE(fx.answer().find("Verbindung erfolgreich") != std::string::npos);
+  TEST_ASSERT_FALSE(fx.phone.active());
+  TEST_ASSERT_FALSE(fx.net.opened);
+  r.advance(100);
+  TEST_ASSERT_NOT_NULL(r.find("bb_...2345"));  // the page shows the new key, masked
+}
+
+void test_phone_setup_in_the_wizard_reports_a_failed_test() {
+  ConfigFixture fx;
+  fx.service.set("wifi.ssid", "Werkstatt");
+  GuiRig r(800, 480);
+  Data s = base();
+  r.gui->update(s.bind());
+  r.gui->setConfig(&fx.port);
+  TEST_ASSERT_TRUE(r.gui->setupShown());
+  r.gui->openSetup(Gui::SetupStep::Server);
+  r.advance(100);
+  tapShown(r, "Am Handy eingeben");
+  TEST_ASSERT_EQUAL(Action::PhoneSetup, r.gui->takeAction());
+  fx.phone.start();
+  r.gui->tick(r.gui->data());
+  fx.post("pin=482913&url=http%3A%2F%2F10.0.0.9%3A8000&key=bb_fromthephone12345");
+  r.gui->tick(r.gui->data());
+  r.advance(100);
+  TEST_ASSERT_EQUAL(Gui::SetupStep::Test, r.gui->setupStep());
+  TEST_ASSERT_EQUAL(Action::Retry, r.gui->takeAction());
+  s.d.connection.step(ConnStep::ApiKey) = ui::StepState::Failed;
+  s.d.connection.step(ConnStep::Data) = ui::StepState::Pending;
+  s.d.connection.error = ConnError::KeyRejected;
+  s.d.connection.httpStatus = 401;
+  r.gui->update(s.bind());
+  for (int i = 0; i < 4; ++i) fx.phone.poll();
+  const std::string a = fx.answer();
+  TEST_ASSERT_TRUE(a.find("\"ok\":false") != std::string::npos);
+  TEST_ASSERT_TRUE(a.find("Schlüssel abgelehnt (HTTP 401)") != std::string::npos);
+  r.advance(100);
+  TEST_ASSERT_NOT_NULL(r.find("Schlüssel abgelehnt (HTTP 401)"));
+}
+
+void test_phone_setup_in_the_wizard_goes_on_to_the_missing_step() {
+  ConfigFixture fx;
+  fx.service.set("wifi.ssid", "Werkstatt");
+  GuiRig r(800, 480);
+  Data s = base();
+  r.gui->update(s.bind());
+  r.gui->setConfig(&fx.port);
+  r.gui->openSetup(Gui::SetupStep::Server);
+  r.gui->openPhone();
+  r.gui->takeAction();
+  fx.phone.start();
+  r.gui->tick(r.gui->data());
+  fx.post("pin=482913&url=http%3A%2F%2F10.0.0.9%3A8000");  // no key yet
+  r.gui->tick(r.gui->data());
+  r.advance(100);
+  TEST_ASSERT_EQUAL(Gui::SetupStep::ApiKey, r.gui->setupStep());
+  TEST_ASSERT_EQUAL(Action::None, r.gui->takeAction());  // nothing to test yet
+  for (int i = 0; i < 4; ++i) fx.phone.poll();
+  TEST_ASSERT_TRUE(fx.answer().find("nächsten Schritt") != std::string::npos);
+  TEST_ASSERT_FALSE(fx.phone.active());
+}
+
+void test_phone_setup_stops_with_its_dialog() {
+  ConfigFixture fx;
+  fx.fill();
+  GuiRig r(800, 480);
+  Data s = base();
+  r.gui->update(s.bind());
+  r.gui->setConfig(&fx.port);
+  r.gui->openSubPage(Gui::SubPage::Network);
+  r.advance(100);
+  tapShown(r, "Am Handy eingeben");
+  TEST_ASSERT_EQUAL(Action::PhoneSetup, r.gui->takeAction());
+  fx.phone.start();
+  r.gui->tick(r.gui->data());
+  r.advance(100);
+  TEST_ASSERT_TRUE(fx.net.opened);
+  r.tapText("Abbrechen");
+  r.advance(100);
+  TEST_ASSERT_FALSE(fx.net.opened);
+  TEST_ASSERT_FALSE(fx.phone.active());
+  // Leaving the page with the dialog up stops it too.
+  r.gui->openPhone();
+  fx.phone.start();
+  r.gui->tick(r.gui->data());
+  TEST_ASSERT_TRUE(fx.phone.active());
+  r.gui->closeSubPage();
+  TEST_ASSERT_FALSE(fx.phone.active());
+  // A server without its dialog (it went another way) is stopped.
+  fx.phone.start();
+  r.gui->tick(r.gui->data());
+  TEST_ASSERT_FALSE(fx.phone.active());
+}
+
+void test_phone_setup_shows_lockout_and_expiry() {
+  ConfigFixture fx;
+  fx.fill();
+  fx.random.values = {482913, 111222};
+  GuiRig r(800, 480);
+  Data s = base();
+  r.gui->update(s.bind());
+  r.gui->setConfig(&fx.port);
+  r.gui->openSubPage(Gui::SubPage::Server);
+  r.gui->openPhone();
+  r.gui->takeAction();
+  fx.phone.start();
+  r.gui->tick(r.gui->data());
+  r.advance(100);
+  TEST_ASSERT_NOT_NULL(r.find("Noch 5:00 Min. · unverschlüsselt, nur im Heimnetz nutzen"));
+  for (unsigned i = 0; i < kPhoneSetupMaxTries; ++i) fx.post("pin=000000");
+  r.gui->tick(r.gui->data());
+  r.advance(100);
+  TEST_ASSERT_NOT_NULL(r.find("111 222"));
+  TEST_ASSERT_NOT_NULL(r.find("Zu viele falsche PINs: neue PIN, gilt in 30 s."));
+  fx.clock.advanceMs(kPhoneSetupMaxMs);
+  fx.phone.poll();
+  r.gui->tick(r.gui->data());
+  r.advance(100);
+  TEST_ASSERT_NOT_NULL(r.find("Beendet"));
+  r.tapText("Neu starten");
+  TEST_ASSERT_EQUAL(Action::PhoneSetup, r.gui->takeAction());
+  TEST_ASSERT_NOT_NULL(r.find("Verbinde mit dem WLAN …"));
+}
+
+void test_phone_setup_without_wifi_explains() {
+  ConfigFixture fx;
+  GuiRig r(800, 480);
+  Data s = base();
+  r.gui->update(s.bind());
+  r.gui->setConfig(&fx.port);
+  r.gui->openSetup(Gui::SetupStep::ApiKey);
+  fx.wifi.connected = false;
+  r.advance(100);
+  tapShown(r, "Am Handy eingeben");
+  r.gui->takeAction();
+  fx.phone.start();
+  r.gui->tick(r.gui->data());
+  r.advance(100);
+  TEST_ASSERT_NOT_NULL(r.find("Dafür muss das Gerät im WLAN sein"));
+  TEST_ASSERT_NOT_NULL(r.find("Richte zuerst das WLAN ein; danach geht der Rest am Handy."));
+  r.tapText("Schließen");
+  r.advance(100);
+  TEST_ASSERT_NULL(r.find("Dafür muss das Gerät im WLAN sein"));
+}
+
 void test_keyboard_entry_utf8_limits_and_keys() {
   ConfigFixture fx;
   GuiRig r(800, 480);
@@ -3157,6 +3380,12 @@ int main(int, char**) {
   RUN_TEST(test_keyboard_symbols_layer_and_back);
   RUN_TEST(test_fits_bytes_counts_utf8_bytes);
   RUN_TEST(test_setup_skipped_when_config_complete);
+  RUN_TEST(test_phone_setup_from_the_bambuddy_page);
+  RUN_TEST(test_phone_setup_in_the_wizard_reports_a_failed_test);
+  RUN_TEST(test_phone_setup_in_the_wizard_goes_on_to_the_missing_step);
+  RUN_TEST(test_phone_setup_stops_with_its_dialog);
+  RUN_TEST(test_phone_setup_shows_lockout_and_expiry);
+  RUN_TEST(test_phone_setup_without_wifi_explains);
   RUN_TEST(test_setup_wizard_from_fresh_to_app);
   RUN_TEST(test_setup_test_failure_goes_back_to_the_step);
   RUN_TEST(test_keyboard_entry_utf8_limits_and_keys);

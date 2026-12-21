@@ -14,7 +14,8 @@
 //   camera      the snapshot, streamed onto the panel by the view; tap closes
 //   calibration four crosshairs
 // Overlays on LVGL's top layer: the alert modal, confirmation dialogs, the
-// time picker, the text entry with the on-screen keyboard (ui/keyboard.h).
+// time picker, the text entry with the on-screen keyboard (ui/keyboard.h),
+// the "Am Handy eingeben" dialog.
 //
 // Device config (ui/config_port.h): the setup wizard and the Einstellungen
 // pages Netzwerk (WLAN, password, time zone, NTP server) and Bambuddy
@@ -23,6 +24,14 @@
 // "Verbindung testen" queues Action::Retry; while one of these screens is
 // up, the connection steps are shown on its test card (✔ / ✖ per step)
 // instead of the connection screen.
+//
+// "Am Handy eingeben" (wizard steps Bambuddy-Server and API-Schlüssel, the
+// Netzwerk and Bambuddy pages; gui_phone.cpp): a dialog queues
+// Action::PhoneSetup (the app joins Wi-Fi and starts the server) and shows
+// the address as text and QR code, the PIN and the time left. The server
+// runs only while the dialog is up. Once the phone has stored values the
+// dialog closes and the screen's connection test runs; its outcome goes
+// back to the phone (ConfigPort::phoneFinish()).
 //
 // The Gui never talks to the app: user requests are queued as Actions that
 // the view (app/lvgl_view.h) hands to the app. Data comes in as UiData;
@@ -59,6 +68,7 @@ enum class Action : uint8_t {
   Acknowledge,     ///< all alerts
   SaveCalibration, ///< see calibration()
   TestTone,        ///< "Testton" on the chosen output
+  PhoneSetup,      ///< start the phone setup server (ConfigPort::phoneStatus())
 };
 
 /// Hardware the settings pages offer controls for.
@@ -168,6 +178,9 @@ class Gui {
   void pickNetwork(uint8_t index);
   void rescan();
   void testConnection();
+  /// "Am Handy eingeben": the dialog, and the server with it.
+  void openPhone();
+  void closePhone();
   void selectTimeZone(uint32_t index);
   void stepUtcOffset(int dir);
   void setEuDst(bool on);
@@ -246,6 +259,16 @@ class Gui {
   void wifiStored();
   /// Netzwerk / Bambuddy page content (gui_setup.cpp).
   void buildConfigPage(lv_obj_t* parent);
+  /// "Am Handy eingeben" button / row (none without ConfigPort::phoneAvailable()).
+  void phoneButton(lv_obj_t* parent, const char* hintText);
+  /// Every tick: follows the server's state (gui_phone.cpp).
+  void tickPhone();
+  void fillPhone(const PhoneSetupStatus& s);
+  void updatePhoneTime(const PhoneSetupStatus& s);
+  /// The phone stored values: dialog closed, connection test.
+  void phoneSubmitted(const PhoneSetupStatus& s);
+  /// The connection test ended: its outcome to the phone.
+  void phoneReport();
   void loadScreen(lv_obj_t* scr);
   lv_obj_t* activeBaseScreen() const;
 
@@ -300,6 +323,18 @@ class Gui {
   bool subRebuild_ = false;       ///< requestSubRebuild() pending
   bool subSaveFailed_ = false;    ///< ConfigPort::saveFailed() when the config page was built
   uint32_t subConfigSeq_ = 0;     ///< ConfigPort::changeSeq() then
+
+  // "Am Handy eingeben" (the dialog is modal_).
+  bool phoneShown_ = false;     ///< modal_ is the phone dialog
+  bool phoneStarting_ = false;  ///< Action::PhoneSetup not answered yet
+  bool phoneAwait_ = false;     ///< the phone waits for the connection test
+  uint32_t phoneOpenSeq_ = 0;   ///< PhoneSetupStatus::seq when opened
+  uint32_t phoneSeq_ = 0;       ///< seq the dialog shows
+  uint32_t phoneSec_ = 0;       ///< remainingSec shown
+  uint32_t phoneLock_ = 0;      ///< lockedSec shown
+  lv_obj_t* phoneBody_ = nullptr;
+  lv_obj_t* phoneTime_ = nullptr;  ///< "Noch m:ss"
+  lv_obj_t* phoneLockLabel_ = nullptr;
 
   lv_obj_t* connScreen_ = nullptr;
   bool connStay_ = false;  ///< a step failed: stays until "Weiter" / success

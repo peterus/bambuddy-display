@@ -135,6 +135,40 @@ class ITimeSync {
   virtual void setServer(const char* /*host*/) {}
 };
 
+/// A listening TCP socket on the LAN with at most one accepted connection
+/// at a time, all calls non-blocking (polled from the main loop). Used by
+/// the phone setup server (app/phone_setup.h) only while its screen is up.
+class ITcpListener {
+ public:
+  virtual ~ITcpListener() = default;
+  /// Listens on `port` (IPv4, any interface: the station is the only one).
+  /// False on error.
+  virtual bool open(uint16_t port) = 0;
+  /// Stops listening; closes the connection too.
+  virtual void close() = 0;
+  /// Stops listening but keeps the open connection.
+  virtual void stopListening() = 0;
+  /// Takes the next waiting connection; false if none waits or one is
+  /// still open.
+  virtual bool accept() = 0;
+  /// Reads up to `size` bytes of the open connection: > 0 bytes read, 0
+  /// nothing yet, -1 the peer closed it or an error.
+  virtual int read(void* buf, size_t size) = 0;
+  /// Queues up to `size` bytes: bytes taken (0: send buffer full, try
+  /// later), -1 error.
+  virtual int write(const void* data, size_t size) = 0;
+  /// Closes the open connection (queued bytes are still sent).
+  virtual void drop() = 0;
+};
+
+/// Cryptographically secure random bytes (a hardware RNG).
+class IRandom {
+ public:
+  virtual ~IRandom() = default;
+  /// False if no secure source is available.
+  virtual bool fill(void* buf, size_t size) = 0;
+};
+
 // --- Power -----------------------------------------------------------------
 
 /// Why the firmware is running right now.

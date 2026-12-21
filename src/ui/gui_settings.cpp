@@ -701,8 +701,6 @@ void Gui::syncSettingWidgets() {
 
 // --- Dialogs --------------------------------------------------------------------------------------
 
-namespace {
-
 lv_obj_t* dialog(const Metrics& m, lv_obj_t** body) {
   lv_obj_t* bd = lv_obj_create(lv_layer_top());
   lv_obj_remove_style_all(bd);
@@ -728,6 +726,8 @@ lv_obj_t* dialogButtons(lv_obj_t* body, const Metrics& m) {
   lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   return row;
 }
+
+namespace {
 
 void onPickerOk(lv_event_t* /*e*/);
 

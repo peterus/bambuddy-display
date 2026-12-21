@@ -132,6 +132,30 @@ class ZephyrTcpConnection : public ITcpConnection {
   size_t pos_ = 0;
 };
 
+/// The phone setup server's socket (app/phone_setup.h): IPv4 on all
+/// interfaces, everything non-blocking, one accepted connection at a time.
+class ZephyrTcpListener : public ITcpListener {
+ public:
+  ~ZephyrTcpListener() override { close(); }
+  bool open(uint16_t port) override;
+  void close() override;
+  void stopListening() override;
+  bool accept() override;
+  int read(void* buf, size_t size) override;
+  int write(const void* data, size_t size) override;
+  void drop() override;
+
+ private:
+  int listenFd_ = -1;
+  int connFd_ = -1;
+};
+
+/// sys_csrand_get() (the ESP32's hardware RNG); false without a CSPRNG.
+class ZephyrRandom : public IRandom {
+ public:
+  bool fill(void* buf, size_t size) override;
+};
+
 // --- Power -------------------------------------------------------------------
 
 class ZephyrPower : public IPower {

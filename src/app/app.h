@@ -95,6 +95,12 @@
 // configured": no join is attempted (WifiResult::NotConfigured on the
 // connection screen), no server alert is raised, wakes stay cheap.
 //
+// Phone setup (app/phone_setup.h, AppExtras::phone): ViewAction::PhoneSetup
+// joins the configured Wi-Fi if needed (also while the config is still
+// incomplete: the setup wizard's server and key steps) and starts the
+// server; loop() polls it every pass. While it runs the device stays awake
+// (it counts as input); it is stopped before sleep.
+//
 // Tones (app/tone_router.h): every beep goes to the output chosen in the
 // settings (buzzer, or AppExtras::speaker at the set volume). The test tone
 // (ViewAction::TestTone) plays once on it even in quiet hours or with tones
@@ -103,6 +109,7 @@
 #include <stdint.h>
 
 #include "app/config_service.h"
+#include "app/phone_setup.h"
 #include "app/tone_router.h"
 #include "app/view.h"
 #include "config.h"
@@ -215,6 +222,7 @@ struct AppExtras {
   IOtaService* ota = nullptr;
   PowerLog* powerLog = nullptr;
   IBuzzer* speaker = nullptr;
+  PhoneSetup* phone = nullptr;  ///< "Am Handy eingeben" (ViewAction::PhoneSetup)
 };
 
 struct AppConfig {
@@ -326,6 +334,8 @@ class App {
   void updateBrightness(uint32_t ms, bool immediate);
   /// Firmware update steps (ViewAction::OtaCheck / OtaInstall).
   void runOtaCheck();
+  /// ViewAction::PhoneSetup: Wi-Fi up (joined if needed), server started.
+  void startPhoneSetup();
   void runOtaInstall();
   /// Battery at or above otaMinBatteryPercent, or a USB host right now, or
   /// never a battery this boot (USB powered). Samples the power first.
