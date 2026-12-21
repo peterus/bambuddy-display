@@ -1863,6 +1863,76 @@ void test_lvgl_view_direct_mode_double_buffers() {
   TEST_ASSERT_TRUE(panel.a == panel.b);
 }
 
+/// Touch latency: a new touch sample reaches LVGL and is drawn in the same
+/// tick, not at the next turn of LVGL's read and refresh timers
+/// (LV_DEF_REFR_PERIOD each), here never due because the clock stands still.
+void test_lvgl_view_touch_drawn_in_same_tick() {
+  FramebufferPanel panel(800, 480);
+  TestClock clock;
+  Data s = base();
+  ViewModel m;
+  m.nowEpoch = kNow;
+  m.poll = &s.poll;
+  m.hasData = true;
+  m.stale = false;
+  m.lastSuccessEpoch = kPollAt;
+  m.queue = &s.queue;
+  m.queueValid = true;
+  m.alerts = &s.alerts;
+  m.settings = &s.settings;
+  m.connection.wifi = m.connection.server = m.connection.apiKey = m.connection.data =
+      pocket::StepState::Ok;
+  LvglView view(panel, clock, UiContext{}, GuiCaps{});
+  view.restorePage(encodePage(NavState{Tab::Settings, 0}));
+  view.setDisplayOn(true);
+  view.showData(m);
+  for (int i = 0; i < 20; ++i) {  // settle every timer and animation
+    clock.ms += 50;
+    view.tick(m);
+  }
+  lv_point_t p{560, 400};
+  lv_obj_t* page = lv_indev_search_obj(lv_screen_active(), &p);
+  while (page != nullptr && !(lv_obj_has_flag(page, LV_OBJ_FLAG_SCROLLABLE) &&
+                              lv_obj_get_scroll_dir(page) == LV_DIR_VER)) {
+    page = lv_obj_get_parent(page);
+  }
+  TEST_ASSERT_NOT_NULL(page);
+  TEST_ASSERT_EQUAL_INT32(0, lv_obj_get_scroll_y(page));
+  lv_indev_t* indev = lv_indev_get_next(nullptr);
+  TEST_ASSERT_NOT_NULL(indev);
+
+  TouchSample t;
+  t.pressed = true;
+  t.point = TouchPoint{static_cast<int16_t>(p.x), static_cast<int16_t>(p.y)};
+  view.touch(t);
+  view.tick(m);
+  TEST_ASSERT_EQUAL(LV_INDEV_STATE_PRESSED, lv_indev_get_state(indev));
+  // The finger moves up: past the scroll limit, each sample scrolls the page
+  // and is on the panel before the tick returns.
+  int32_t scrolled = 0;
+  for (int i = 0; i < 6; ++i) {
+    t.point.y = static_cast<int16_t>(t.point.y - 20);
+    view.touch(t);
+    const unsigned pushes = panel.pushes;
+    view.tick(m);
+    if (i >= 1) {
+      TEST_ASSERT_GREATER_THAN_INT32(scrolled, lv_obj_get_scroll_y(page));
+      TEST_ASSERT_GREATER_THAN_UINT(pushes, panel.pushes);
+    }
+    scrolled = lv_obj_get_scroll_y(page);
+  }
+  // An unchanged sample (finger held still) is not read again: LVGL's own
+  // read timer keeps its pace.
+  view.touch(t);
+  const unsigned pushes = panel.pushes;
+  view.tick(m);
+  TEST_ASSERT_EQUAL_UINT(pushes, panel.pushes);
+  // The release reaches LVGL at once as well.
+  view.touch(TouchSample{});
+  view.tick(m);
+  TEST_ASSERT_EQUAL(LV_INDEV_STATE_RELEASED, lv_indev_get_state(indev));
+}
+
 // --- In-place updates ------------------------------------------------------------------
 
 /// What a page shows, in tree order: object, position relative to the page,
@@ -3039,6 +3109,7 @@ int main(int, char**) {
   RUN_TEST(test_lvgl_view_backlight_after_first_frame_and_page);
   RUN_TEST(test_lvgl_view_routes_steps_to_the_setup_wizard);
   RUN_TEST(test_lvgl_view_direct_mode_double_buffers);
+  RUN_TEST(test_lvgl_view_touch_drawn_in_same_tick);
   RUN_TEST(test_pages_update_in_place);
   RUN_TEST(test_unchanged_data_redraws_nothing);
   RUN_TEST(test_unchanged_pages_not_rebuilt);

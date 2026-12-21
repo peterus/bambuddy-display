@@ -152,6 +152,9 @@ ui::Gui& LvglView::gui() {
 LvglView::~LvglView() {
   delete gui_;
   gui_ = nullptr;
+  // A scroll throw still running animates through the pointer device
+  // (LVGL 9.2): ended while the device still exists.
+  lv_anim_delete_all();
   lv_indev_delete(indev_);
   lv_display_delete(display_);
   free(buffer_);
@@ -189,7 +192,7 @@ void LvglView::setDisplayOn(bool on) {
     if (brightness_ > 0) panel_.setBrightness(brightness_);
     backlightPending_ = true;
     // A gesture interrupted by the display going off must not continue.
-    down_ = pressSeen_ = false;
+    down_ = pressSeen_ = touchChanged_ = false;
     gui().setPointerDown(false);
     gui().invalidateAll();
   } else {
@@ -231,9 +234,15 @@ void LvglView::showAlerts(const ViewModel& m) {
 }
 
 void LvglView::touch(const TouchSample& s) {
+  const bool changed = s.pressed != down_ ||
+                       (s.pressed && (s.point.x != point_.x || s.point.y != point_.y));
+  if (changed) touchChanged_ = true;
   if (s.pressed) {
     point_ = s.point;
-    pressSeen_ = true;
+    // Only a new sample latches: a held finger's repeats would otherwise
+    // keep the latch set past the read, and the release would reach LVGL
+    // one read late.
+    if (changed) pressSeen_ = true;
     cameraSinceMs_ = clock_.millis();
   }
   down_ = s.pressed;
@@ -242,7 +251,17 @@ void LvglView::touch(const TouchSample& s) {
 
 ViewAction LvglView::tick(const ViewModel& m) {
   convert(m);
+  bool inputRead = false;
   if (on_) {
+    if (touchChanged_) {
+      // A new sample now, not at the read timer's next turn; the timer
+      // starts its period over (a second read of the same sample would
+      // only dilute the scroll throw's speed history).
+      touchChanged_ = false;
+      lv_indev_read(indev_);
+      lv_timer_reset(lv_indev_get_read_timer(indev_));
+      inputRead = true;
+    }
     // Input first: a tap released since the last pass must reach the
     // widget before a rebuild could delete it.
     lv_timer_handler();
@@ -259,6 +278,10 @@ ViewAction LvglView::tick(const ViewModel& m) {
   }
   if (!gui().cameraShown()) cameraResult_ = false;
   if (on_) {
+    // What the input changed is drawn now, not at the refresh timer's next
+    // turn. The timer only runs when something was invalidated (LVGL
+    // pauses it otherwise): an input that changed nothing draws nothing.
+    if (inputRead) lv_timer_ready(lv_display_get_refr_timer(display_));
     lv_timer_handler();  // draws what the tick changed
     if (backlightPending_) render();
   }
