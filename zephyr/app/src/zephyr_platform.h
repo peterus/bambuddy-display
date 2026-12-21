@@ -217,6 +217,10 @@ class ZephyrTouch : public ITouch {
 
   /// From the input thread.
   static void onEvent(struct input_event* evt, void* user);
+  /// Waits up to `timeoutMs` for a report that changed the pointer (press,
+  /// move, release) since the last wait; true if one came. The main loop
+  /// sleeps on it, so a touch is handled at once, not after its sleep.
+  static bool waitEvent(int32_t timeoutMs);
 
  private:
   int16_t width_;

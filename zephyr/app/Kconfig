@@ -146,6 +146,13 @@ config POCKET_PERF_LOG
 	  sync, render, flush and vsync-wait times, the largest frame, the
 	  longest main-loop pass and CPU idle (src/perf.h). For tuning only.
 
+# The GT911 is polled (the board leaves its interrupt line to the address
+# select and the deep-sleep touch wake): every 5 ms instead of 10 halves the
+# wait for a new report (touch latency). A poll without new data is one
+# short I2C read.
+configdefault INPUT_GT911_PERIOD_MS
+	default 5
+
 # Bands need a single RGB frame buffer: with two, every band write would
 # present a whole frame.
 configdefault DISPLAY_ESP32_RGB_FB_NUM

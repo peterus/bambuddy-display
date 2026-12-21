@@ -61,6 +61,9 @@ namespace {
 
 using namespace pocket;
 
+/// The least the main loop sleeps between two passes.
+constexpr int32_t kMinPassSleepMs = 2;
+
 // Flash partitions by label (the board's or the app overlay's
 // fixed-partitions); a missing one turns the feature off.
 #if PARTITION_EXISTS(settings_partition)
@@ -268,7 +271,15 @@ int main() {
   for (;;) {
     app.loop();
     zp::perf::loopPass();
-    k_msleep(10);
+    // 10 ms, or less: a touch report (press, move, release) ends the wait,
+    // so the next pass hands it to LVGL at once. A report that came during
+    // the pass (a drag) would end it at once, pass after pass: the threads
+    // below the main loop's priority (network, logging, shell) get a short
+    // sleep then.
+    const int64_t waitStart = k_uptime_get();
+    if (zp::ZephyrTouch::waitEvent(10) && k_uptime_get() - waitStart < kMinPassSleepMs) {
+      k_msleep(kMinPassSleepMs);
+    }
   }
   return 0;
 }

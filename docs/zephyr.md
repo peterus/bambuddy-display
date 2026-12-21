@@ -423,6 +423,45 @@ Once per second:
 - `loop`: the longest main-loop pass.
 - `idle`: CPU idle.
 
+In a second with touch input, a second line on the touch latency:
+
+```
+[touch] n=N in>app=avg/max app>frame=avg/max in>frame=avg/max ms
+```
+
+- `n`: touch reports that changed the pointer (press, move, release) and
+  were drawn (several taken in one loop pass count once, from the oldest;
+  one that changed nothing on screen is not counted).
+- `in>app`: from the driver's report (input thread) until the main loop
+  takes it.
+- `app>frame`: from there until the end of the first frame drawn after it
+  (the frame presented).
+- `in>frame`: the sum.
+
+Not in the figures: the GT911's own scan and the poll period before the
+driver reports (up to 5 ms, `CONFIG_INPUT_GT911_PERIOD_MS`), and the panel
+picking up the presented frame at its next vsync (up to one panel frame,
+~23 ms on the 7").
+
+### Touch latency
+
+The path of a touch, and what keeps it short:
+
+- The GT911 is polled every 5 ms (the app's default for
+  `CONFIG_INPUT_GT911_PERIOD_MS`; Zephyr's is 10).
+- The input thread (priority -2) stores the report and, if it changed the
+  pointer, wakes the main loop: the loop waits for a report or 10 ms
+  (`ZephyrTouch::waitEvent()`), not a fixed 10 ms. It sleeps at least 2 ms
+  between passes, so lower-priority threads (network, logging) still run
+  during a drag.
+- `LvglView` hands a changed sample to LVGL in the same pass
+  (`lv_indev_read()`) and draws the frame right away; a move at most every
+  13 ms, as LVGL's scroll throw sums the last 8 moves over 99 ms. LVGL's own read and
+  refresh timers (`LV_DEF_REFR_PERIOD`, 30 ms each) would add up to two
+  periods; they still run for long press, scroll throw and animations.
+- The frame is shown at the panel's next vsync (direct mode, double
+  buffered).
+
 ### Scrolling
 
 A scroll step moves every widget of the scrolled container, so LVGL redraws

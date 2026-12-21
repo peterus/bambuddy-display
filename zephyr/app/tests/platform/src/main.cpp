@@ -138,6 +138,37 @@ ZTEST(pocket_touch, test_flip_and_clamp) {
   (void)touch.read();
 }
 
+ZTEST(pocket_touch, test_report_wakes_the_loop) {
+  zp::ZephyrTouch touch(800, 480);
+  report(300, 200, true);
+  (void)touch.read();
+  (void)zp::ZephyrTouch::waitEvent(0);  // whatever earlier tests left
+  // Nothing new: the wait runs to its timeout.
+  int64_t t0 = k_uptime_get();
+  zassert_false(zp::ZephyrTouch::waitEvent(20));
+  zassert_true(k_uptime_get() - t0 >= 20);
+  // The same report again (a finger held still) is nothing new either.
+  report(300, 200, true);
+  zassert_false(zp::ZephyrTouch::waitEvent(0));
+  // A move ends the wait at once, as does the release.
+  report(310, 200, true);
+  t0 = k_uptime_get();
+  zassert_true(zp::ZephyrTouch::waitEvent(1000));
+  zassert_true(k_uptime_get() - t0 < 1000);
+  report(310, 200, false);
+  zassert_true(zp::ZephyrTouch::waitEvent(1000));
+  (void)touch.read();
+  // A tap within one pass: one wake for both reports; the read that hands
+  // on the press wakes the loop again for the release.
+  report(50, 60, true);
+  report(50, 60, false);
+  zassert_true(zp::ZephyrTouch::waitEvent(0));
+  zassert_true(touch.read().pressed);
+  zassert_true(zp::ZephyrTouch::waitEvent(0));
+  zassert_false(touch.read().pressed);
+  zassert_false(zp::ZephyrTouch::waitEvent(0));
+}
+
 ZTEST_SUITE(pocket_touch, NULL, NULL, NULL, NULL, NULL);
 
 // --- TCP ---------------------------------------------------------------------
