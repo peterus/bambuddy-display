@@ -64,9 +64,8 @@ atomic_t g_touchIn = ATOMIC_INIT(0);
 uint32_t g_touchFrameIn = 0;
 uint32_t g_touchTakenAt = 0;
 uint32_t g_touchInApp = 0;
-// A report whose frame takes longer changed nothing on screen (a held
-// finger's jitter, a tap on nothing): the next frame is not its.
-constexpr uint32_t kTouchFrameMaxMs = 250;
+lv_display_t* g_display = nullptr;
+constexpr uint32_t kTouchNoFrameMs = 20;
 uint32_t g_screenPx = 1;
 // Within the frame being refreshed.
 uint32_t g_refrStart = 0;
@@ -129,7 +128,7 @@ void onEvent(lv_event_t* e) {
       g_win.copy += g_frameCopy;
       if (g_framePx > g_win.pxMax) g_win.pxMax = g_framePx;
       if (g_frameCopyPx > g_win.cpxMax) g_win.cpxMax = g_frameCopyPx;
-      if (g_touchFrameIn != 0 && k_cyc_to_ms_floor32(now - g_touchTakenAt) < kTouchFrameMaxMs) {
+      if (g_touchFrameIn != 0) {
         TouchWindow& t = g_touchWin;
         const uint32_t appFrame = now - g_touchTakenAt;
         const uint32_t inFrame = now - g_touchFrameIn;
@@ -246,6 +245,7 @@ void benchmarkPsram() {
 
 void attach(lv_display_t* display) {
   if (display == nullptr) return;
+  g_display = display;
   g_screenPx = static_cast<uint32_t>(lv_display_get_horizontal_resolution(display)) *
                static_cast<uint32_t>(lv_display_get_vertical_resolution(display));
   if (g_screenPx == 0) g_screenPx = 1;
@@ -282,7 +282,7 @@ void touchTaken() {
   if (in == 0) return;
   const uint32_t now = k_cycle_get_32();
   // A report still waiting for its frame keeps it (the oldest counts).
-  if (g_touchFrameIn != 0 && k_cyc_to_ms_floor32(now - g_touchTakenAt) < kTouchFrameMaxMs) return;
+  if (g_touchFrameIn != 0) return;
   g_touchFrameIn = in;
   g_touchTakenAt = now;
   g_touchInApp = now - in;
@@ -290,6 +290,16 @@ void touchTaken() {
 
 void loopPass() {
   const uint32_t now = k_cycle_get_32();
+  // A report taken a while ago and still not drawn, with nothing waiting to
+  // be drawn (LVGL pauses the refresh timer then), changed nothing on
+  // screen (a held finger's jitter, a tap on nothing): the next frame is
+  // not its. The while covers LvglView holding a move back (13 ms) for the
+  // scroll throw. A report whose frame is pending counts, however late.
+  if (g_touchFrameIn != 0 && g_display != nullptr &&
+      k_cyc_to_ms_floor32(now - g_touchTakenAt) >= kTouchNoFrameMs &&
+      lv_timer_get_paused(lv_display_get_refr_timer(g_display))) {
+    g_touchFrameIn = 0;
+  }
   const uint32_t pass = now - g_lastPass;
   g_lastPass = now;
   if (pass > g_win.loopMax) g_win.loopMax = pass;

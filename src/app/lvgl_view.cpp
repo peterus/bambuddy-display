@@ -70,6 +70,14 @@ void LvglView::readCb(lv_indev_t* /*indev*/, lv_indev_data_t* data) {
   v->pressSeen_ = false;
 }
 
+namespace {
+// LVGL's scroll throw sums the last 8 moves read, weighted over 99 ms
+// (indev_scroll_throw_decay(), LV_INDEV_VECT_HIST_SIZE): moves read closer
+// together than 99 / 8 ms span less of that window and throw weaker. A
+// press or a release is read at once.
+constexpr uint32_t kMinMoveReadMs = 13;
+}  // namespace
+
 LvglView::LvglView(ui::Panel& panel, IClock& clock, const UiContext& ctx, const ui::GuiCaps& caps)
     : panel_(panel), clock_(clock), ctx_(ctx), caps_(caps),
       cameraImage_(panel, ui::Rect{0, 0, panel.width(), panel.height()}) {
@@ -192,7 +200,7 @@ void LvglView::setDisplayOn(bool on) {
     if (brightness_ > 0) panel_.setBrightness(brightness_);
     backlightPending_ = true;
     // A gesture interrupted by the display going off must not continue.
-    down_ = pressSeen_ = touchChanged_ = false;
+    down_ = pressSeen_ = touchChanged_ = touchEdge_ = false;
     gui().setPointerDown(false);
     gui().invalidateAll();
   } else {
@@ -237,6 +245,7 @@ void LvglView::touch(const TouchSample& s) {
   const bool changed = s.pressed != down_ ||
                        (s.pressed && (s.point.x != point_.x || s.point.y != point_.y));
   if (changed) touchChanged_ = true;
+  if (s.pressed != down_) touchEdge_ = true;
   if (s.pressed) {
     point_ = s.point;
     // Only a new sample latches: a held finger's repeats would otherwise
@@ -253,11 +262,13 @@ ViewAction LvglView::tick(const ViewModel& m) {
   convert(m);
   bool inputRead = false;
   if (on_) {
-    if (touchChanged_) {
+    const uint32_t now = clock_.millis();
+    if (touchChanged_ && (touchEdge_ || now - touchReadMs_ >= kMinMoveReadMs)) {
       // A new sample now, not at the read timer's next turn; the timer
       // starts its period over (a second read of the same sample would
       // only dilute the scroll throw's speed history).
-      touchChanged_ = false;
+      touchChanged_ = touchEdge_ = false;
+      touchReadMs_ = now;
       lv_indev_read(indev_);
       lv_timer_reset(lv_indev_get_read_timer(indev_));
       inputRead = true;

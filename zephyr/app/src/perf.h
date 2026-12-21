@@ -37,7 +37,9 @@
 // Not included: the controller's own scan and the driver's poll period
 // before the report, and the panel showing the presented frame (in direct
 // mode at its next vsync, up to one panel frame). Several reports taken in
-// one pass count once, from the oldest.
+// one pass count once, from the oldest. A report with nothing left to
+// draw 20 ms after it was taken changed nothing on screen and is not
+// counted.
 //
 // Without the option every call is an empty inline function.
 

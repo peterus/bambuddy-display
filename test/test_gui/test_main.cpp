@@ -1865,7 +1865,8 @@ void test_lvgl_view_direct_mode_double_buffers() {
 
 /// Touch latency: a new touch sample reaches LVGL and is drawn in the same
 /// tick, not at the next turn of LVGL's read and refresh timers
-/// (LV_DEF_REFR_PERIOD each), here never due because the clock stands still.
+/// (LV_DEF_REFR_PERIOD = 30 ms each), here never due: the clock moves less.
+/// Moves are read at most every 13 ms (the scroll throw's speed history).
 void test_lvgl_view_touch_drawn_in_same_tick() {
   FramebufferPanel panel(800, 480);
   TestClock clock;
@@ -1911,6 +1912,7 @@ void test_lvgl_view_touch_drawn_in_same_tick() {
   // and is on the panel before the tick returns.
   int32_t scrolled = 0;
   for (int i = 0; i < 6; ++i) {
+    clock.ms += 20;
     t.point.y = static_cast<int16_t>(t.point.y - 20);
     view.touch(t);
     const unsigned pushes = panel.pushes;
@@ -1921,17 +1923,37 @@ void test_lvgl_view_touch_drawn_in_same_tick() {
     }
     scrolled = lv_obj_get_scroll_y(page);
   }
+  // A move 5 ms after the last read waits for a later pass.
+  clock.ms += 5;
+  t.point.y = static_cast<int16_t>(t.point.y - 20);
+  view.touch(t);
+  view.tick(m);
+  TEST_ASSERT_EQUAL_INT32(scrolled, lv_obj_get_scroll_y(page));
+  clock.ms += 10;
+  view.touch(t);  // the finger held still: the move is still pending
+  view.tick(m);
+  TEST_ASSERT_GREATER_THAN_INT32(scrolled, lv_obj_get_scroll_y(page));
+  scrolled = lv_obj_get_scroll_y(page);
   // An unchanged sample (finger held still) is not read again: LVGL's own
   // read timer keeps its pace.
   view.touch(t);
   const unsigned pushes = panel.pushes;
   view.tick(m);
   TEST_ASSERT_EQUAL_UINT(pushes, panel.pushes);
-  // The release reaches LVGL at once as well.
+  // The release reaches LVGL at once as well, even right after a read.
+  clock.ms += 1;
   view.touch(TouchSample{});
   view.tick(m);
   TEST_ASSERT_EQUAL(LV_INDEV_STATE_RELEASED, lv_indev_get_state(indev));
+  // The flick goes on after the release (scroll throw).
+  scrolled = lv_obj_get_scroll_y(page);
+  for (int i = 0; i < 10; ++i) {
+    clock.ms += 30;
+    view.tick(m);
+  }
+  TEST_ASSERT_GREATER_THAN_INT32(scrolled, lv_obj_get_scroll_y(page));
 }
+
 
 // --- In-place updates ------------------------------------------------------------------
 

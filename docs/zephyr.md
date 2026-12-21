@@ -430,8 +430,8 @@ In a second with touch input, a second line on the touch latency:
 ```
 
 - `n`: touch reports that changed the pointer (press, move, release) and
-  were followed by a frame (several taken in one loop pass count once,
-  from the oldest).
+  were drawn (several taken in one loop pass count once, from the oldest;
+  one that changed nothing on screen is not counted).
 - `in>app`: from the driver's report (input thread) until the main loop
   takes it.
 - `app>frame`: from there until the end of the first frame drawn after it
@@ -451,9 +451,12 @@ The path of a touch, and what keeps it short:
   `CONFIG_INPUT_GT911_PERIOD_MS`; Zephyr's is 10).
 - The input thread (priority -2) stores the report and, if it changed the
   pointer, wakes the main loop: the loop waits for a report or 10 ms
-  (`ZephyrTouch::waitEvent()`), not a fixed 10 ms.
+  (`ZephyrTouch::waitEvent()`), not a fixed 10 ms. It sleeps at least 2 ms
+  between passes, so lower-priority threads (network, logging) still run
+  during a drag.
 - `LvglView` hands a changed sample to LVGL in the same pass
-  (`lv_indev_read()`) and draws the frame right away. LVGL's own read and
+  (`lv_indev_read()`) and draws the frame right away; a move at most every
+  13 ms, as LVGL's scroll throw sums the last 8 moves over 99 ms. LVGL's own read and
   refresh timers (`LV_DEF_REFR_PERIOD`, 30 ms each) would add up to two
   periods; they still run for long press, scroll throw and animations.
 - The frame is shown at the panel's next vsync (direct mode, double

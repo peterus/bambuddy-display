@@ -17,7 +17,8 @@
 // differs from the last one (press, move, release) is read by LVGL in the
 // next tick() and drawn in that same tick, not at the next turn of LVGL's
 // read and refresh timers (LV_DEF_REFR_PERIOD each: up to two periods of
-// touch latency). LVGL's pointer device still reads on its own period as
+// touch latency); a move at most every kMinMoveReadMs (the scroll throw's
+// speed history must span its window). LVGL's pointer device still reads on its own period as
 // well (long press, scroll throw), so a tap shorter than one loop pass is
 // still seen as pressed once.
 //
@@ -133,6 +134,8 @@ class LvglView : public IView {
   bool pressSeen_ = false;
   TouchPoint point_;
   bool touchChanged_ = false;  ///< a sample LVGL has not read yet
+  bool touchEdge_ = false;     ///< ... and it is a press or a release
+  uint32_t touchReadMs_ = 0;   ///< when tick() last read a sample
 
   uint32_t heapFree_ = 0;          ///< last heap sample (info page)
   uint32_t heapLargest_ = 0;
