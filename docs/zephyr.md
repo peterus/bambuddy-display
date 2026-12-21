@@ -616,8 +616,10 @@ writes GCC's call graph with every function's frame (`.ci` files);
 virtual calls of the app (by method name) and LVGL's and the sockets'
 function pointers, and prints the deepest chain from `main()`. CI runs it
 on all four CrowPanel builds: at most 8 KB (half the stack: recursion in
-the JSON parser is counted once, interrupt frames not at all) and no app
-function over a 2 KB frame.
+the JSON parser is counted once, interrupt frames not at all), no app
+function over a 2 KB frame, no unbounded (alloca / VLA) frame on the
+paths, and no new unresolved function pointer on them (resolve it with
+`--link` in the script).
 
 | build | worst case from `main()` |
 |---|---|
@@ -627,7 +629,8 @@ function over a 2 KB frame.
 
 `test/test_stack` runs a whole power-on wake (real HTTP client over the
 Bambuddy fixtures, alert engine) on a painted host stack: 10.8 KB on the
-host (x86-64, -O0, sanitizers), 48 KB with the temporaries; budget 16 KB.
+host (x86-64, -O0, sanitizers), 48 KB with the temporaries; budget 12 KB
+(one 3 KB temporary back fails it).
 
 **On the device** (`zephyr/app/debug-stack.conf`):
 

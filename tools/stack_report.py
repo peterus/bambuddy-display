@@ -21,6 +21,7 @@ NAME = re.compile(r'([A-Za-z_]\w*)\(')
 
 def load(build):
     frames, names, edges, indirect = {}, {}, collections.defaultdict(set), collections.defaultdict(list)
+    dynamic = {}
     for path in glob.glob(os.path.join(build, '**', '*.ci'), recursive=True):
         with open(path, errors='replace') as f:
             text = f.read()
@@ -31,13 +32,15 @@ def load(build):
             names.setdefault(sym, name)
             if m:
                 frames[sym] = max(frames.get(sym, 0), int(m.group(1)))
+                if m.group(2) == 'dynamic':
+                    dynamic[sym] = m.group(2)  # alloca / VLA: the size is only a minimum
         for src, dst, label in EDGE.findall(text):
             src = src.rsplit(':', 1)[-1]
             if dst == '__indirect_call':
                 indirect[src].append(label)
             else:
                 edges[src].add(dst.rsplit(':', 1)[-1])
-    return frames, names, edges, indirect
+    return frames, names, edges, indirect, dynamic
 
 
 _lines = {}
@@ -76,21 +79,14 @@ def main():
     ap.add_argument('--link', action='append', default=[], metavar='[CALLER:]NAME=SYMBOL',
                     help='an indirect call through NAME (a function pointer member, e.g. '
                          'dispatch_cb), in CALLER only if given, may reach SYMBOL (repeatable)')
+    ap.add_argument('--max-unresolved', type=int, default=-1,
+                    help='fail if more distinct indirect calls stay unresolved on the '
+                         'root\'s paths (-1: no limit)')
     ap.add_argument('--unresolved', type=int, default=12, help='unresolved call names to list')
     ap.add_argument('--top', type=int, default=15, help='largest frames to list')
     args = ap.parse_args()
 
-    frames, names, edges, indirect = load(args.build)
-    if args.exclude:
-        skip = re.compile('|'.join(args.exclude))
-        for sym, name in names.items():
-            if skip.search(name):
-                edges[sym] = set()
-                frames[sym] = 0
-                names[sym] = name + ' [excluded]'
-    if not frames:
-        sys.exit(f'no .ci files with stack sizes under {args.build} (-fcallgraph-info=su?)')
-
+    frames, names, edges, indirect, dynamic = load(args.build)
     # Virtual methods of the namespace by their unqualified name.
     by_method = collections.defaultdict(set)
     for sym, name in names.items():
@@ -118,6 +114,17 @@ def main():
                 edges[src] |= by_method[target]
             elif site:  # no location: a ROM function (memcpy, ...)
                 unresolved[src].add(target or site)
+
+    # After the resolution: an excluded function gets no callees back from it.
+    if args.exclude:
+        skip = re.compile('|'.join(args.exclude))
+        for sym, name in names.items():
+            if skip.search(name):
+                edges[sym] = set()
+                frames[sym] = 0
+                names[sym] = name + ' [excluded]'
+    if not frames:
+        sys.exit(f'no .ci files with stack sizes under {args.build} (-fcallgraph-info=su?)')
 
     memo, state, cycles = {}, {}, set()
 
@@ -167,8 +174,9 @@ def main():
             reach.add(n)
             todo.extend(edges.get(n, ()))
     names_left = collections.Counter(t for n in reach for t in unresolved.get(n, ()))
+    left = sum(names_left.values())
     if names_left:
-        print('unresolved indirect calls (not counted): ' +
+        print(f'unresolved indirect calls (not counted): {left}: ' +
               ', '.join(f'{t} x{c}' for t, c in names_left.most_common(args.unresolved)))
     if cycles:
         print(f'recursion (counted once): {len(cycles)} back edges, e.g.')
@@ -181,6 +189,15 @@ def main():
         print(f'  {f:6d}  {names[s][:150]}')
 
     failed = False
+    # "dynamic,bounded" frames are counted with their bound; an unbounded
+    # one (alloca, VLA) makes the worst case unknown.
+    for n in sorted(n for n in reach if n in dynamic):
+        print(f'FAIL: unbounded dynamic frame on the path: {names.get(n, n)[:150]}')
+        failed = True
+    if 0 <= args.max_unresolved < left:
+        print(f'FAIL: {left} unresolved indirect calls > {args.max_unresolved}: '
+              'resolve the new ones with --link (or raise the limit)')
+        failed = True
     if args.budget and total > args.budget:
         print(f'FAIL: worst case {total} > budget {args.budget}')
         failed = True

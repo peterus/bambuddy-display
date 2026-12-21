@@ -62,6 +62,28 @@ class StackReportTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertIn('worst-case stack from main: 300 bytes', r.stdout)
 
+    def test_excluded_caller_keeps_no_resolved_callees(self):
+        # run() reaches fetch() only by its virtual call.
+        r = self.run_report('--exclude', r'pocket::run\(')
+        self.assertIn('worst-case stack from main: 160 bytes', r.stdout)
+
+    def test_unresolved_calls_limit(self):
+        r = self.run_report('--exclude', 'Client::fetch', '--max-unresolved', '0')
+        self.assertEqual(r.returncode, 0, r.stdout)
+        with open(os.path.join(self.dir.name, 'more.ci'), 'w') as f:
+            f.write(edge('small', '__indirect_call', 'nowhere.c:1:1'))
+        r = self.run_report('--max-unresolved', '0')
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('FAIL: 1 unresolved indirect calls > 0', r.stdout)
+
+    def test_unbounded_dynamic_frame_fails(self):
+        with open(os.path.join(self.dir.name, 'dyn.ci'), 'w') as f:
+            f.write('node: { title: "f.c:small" label: "void pocket::small()\\nf.c:1:1\\n'
+                    '50 bytes (dynamic)" }\n')
+        r = self.run_report()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('FAIL: unbounded dynamic frame on the path', r.stdout)
+
 
 if __name__ == '__main__':
     unittest.main()

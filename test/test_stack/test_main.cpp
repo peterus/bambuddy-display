@@ -33,7 +33,7 @@ namespace {
 constexpr int64_t kDay = 1797328800;  // 2026-12-15T10:00:00Z (the fixtures' day)
 /// The host peak of the wake above an empty thread's, in bytes: ~10.8 KB
 /// (gcc 14, Debug); 48 KB with the snapshot temporaries.
-constexpr size_t kHostBudget = 16 * 1024;
+constexpr size_t kHostBudget = 12 * 1024;
 constexpr size_t kStackBytes = 1024 * 1024;
 constexpr uint8_t kPaint = 0xA5;
 
