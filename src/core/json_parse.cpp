@@ -522,7 +522,7 @@ ParseResult walkObjectArray(ByteSource& in, const char* arrayKey, const JsonDocu
 // --- Public parsers --------------------------------------------------------------
 
 ParseResult parsePrinters(ByteSource& in, PrinterList& out) {
-  out = PrinterList{};
+  resetValue(out);
   JsonDocument filter;
   filter["id"] = true;
   filter["name"] = true;
@@ -549,8 +549,8 @@ ParseResult parsePrinters(const char* json, size_t length, PrinterList& out) {
 }
 
 ParseResult parsePrinterStatus(ByteSource& in, PrinterStatus& out, AmsInfo* ams) {
-  out = PrinterStatus{};
-  if (ams != nullptr) *ams = AmsInfo{};
+  resetValue(out);
+  if (ams != nullptr) resetValue(*ams);
   JsonDocument filter;
   for (const char* key : {"id", "name", "connected", "state", "current_print", "subtask_name",
                           "stg_cur_name", "progress", "remaining_time", "layer_num",
@@ -629,7 +629,7 @@ ParseResult parsePrinterStatus(const char* json, size_t length, PrinterStatus& o
 }
 
 ParseResult parseQueue(ByteSource& in, QueueSnapshot& out) {
-  out = QueueSnapshot{};
+  resetValue(out);
   JsonDocument filter;
   for (const char* key : {"id", "printer_id", "printer_name", "archive_name", "library_file_name",
                           "position", "status", "print_time_seconds", "waiting_reason",
@@ -655,7 +655,7 @@ ParseResult parseQueue(const char* json, size_t length, QueueSnapshot& out) {
 
 ParseResult parseHistory(ByteSource& in, int64_t fromEpoch, int64_t toEpoch,
                          HistorySnapshot& out) {
-  out = HistorySnapshot{};
+  resetValue(out);
   JsonDocument filter;
   for (const char* key : {"id", "printer_id", "printer_name", "print_name", "status", "started_at",
                           "completed_at", "duration_seconds"}) {

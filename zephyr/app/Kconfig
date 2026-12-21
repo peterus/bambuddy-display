@@ -146,6 +146,16 @@ config POCKET_PERF_LOG
 	  sync, render, flush and vsync-wait times, the largest frame, the
 	  longest main-loop pass and CPU idle (src/perf.h). For tuning only.
 
+config POCKET_STACK_LOG
+	bool "Main thread stack log"
+	select INIT_STACKS
+	select THREAD_STACK_INFO
+	help
+	  Prints "[stack] main used=... of ... B" at start and then once a
+	  minute: the main thread's stack high-water mark (painted stack,
+	  k_thread_stack_space_get()). With debug-stack.conf, which also turns
+	  on the stack sentinel (docs/zephyr.md, "Main thread stack").
+
 # The GT911 is polled (the board leaves its interrupt line to the address
 # select and the deep-sleep touch wake): every 5 ms instead of 10 halves the
 # wait for a new report (touch latency). A poll without new data is one

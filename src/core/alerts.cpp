@@ -59,7 +59,7 @@ PrinterAlertState* findMutable(AlertState& state, int32_t printerId) {
 PrinterAlertState* allocate(AlertState& state, int32_t printerId) {
   for (auto& p : state.printers) {
     if (!p.inUse) {
-      p = PrinterAlertState{};
+      resetValue(p);
       p.inUse = true;
       p.printerId = printerId;
       return &p;
@@ -292,7 +292,7 @@ void evaluatePrinter(const PrinterStatus& p, int64_t epoch, const AlertConfig& c
 
 void evaluateAlerts(const PollSnapshot& poll, const AlertConfig& cfg, AlertState& state,
                     AlertEventList& out) {
-  out = AlertEventList{};
+  resetValue(out);
 
   const uint8_t n = poll.printerCount < kMaxPrinters ? poll.printerCount : kMaxPrinters;
   bool anyAvailable = false;
@@ -322,7 +322,7 @@ void evaluateAlerts(const PollSnapshot& poll, const AlertConfig& cfg, AlertState
   // Forget printers that are no longer reported, freeing their slots first so
   // new printers can take them.
   for (auto& slot : state.printers) {
-    if (slot.inUse && !presentInPoll(poll, slot.printerId)) slot = PrinterAlertState{};
+    if (slot.inUse && !presentInPoll(poll, slot.printerId)) resetValue(slot);
   }
 
   for (uint8_t i = 0; i < n; ++i) {
@@ -370,6 +370,6 @@ void AlertLog::acknowledgeAll() {
   for (auto& e : entries) e.acknowledged = true;
 }
 
-void AlertLog::clear() { *this = AlertLog{}; }
+void AlertLog::clear() { resetValue(*this); }
 
 }  // namespace pocket
