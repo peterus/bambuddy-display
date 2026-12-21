@@ -19,10 +19,11 @@ for m in sendto recvfrom connect sendmsg recvmsg setsockopt getsockopt close2 bi
   set -- "$@" --link "VTABLE_CALL=sock_${m}_vmeth"
 done
 # --max-unresolved: the function pointers still unresolved on the paths from
-# main() (141 on the 7", 153 on the 5" battery, mostly network and LVGL
+# main() (151 on the 7", 163 on the 5" battery, mostly network and LVGL
 # internals): a new one on the paths fails, to be resolved with --link.
 exec python3 "$here/stack_report.py" "$build" --budget "$budget" --max-frame 2048 \
-  --max-unresolved 160 \
+  --max-unresolved 170 \
+  --source-root "$here/../src" --source-root "$here/../zephyr/app/src" \
   --exclude 'DemoClient|pocket::\{anonymous\}::(a1|p1s)\(' \
   --link 'timer_cb=lv_display_refr_timer' --link 'timer_cb=anim_timer' \
   --link 'timer_cb=lv_indev_read_timer_cb' \

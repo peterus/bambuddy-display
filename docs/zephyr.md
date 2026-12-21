@@ -623,9 +623,9 @@ paths, and no new unresolved function pointer on them (resolve it with
 
 | build | worst case from `main()` |
 |---|---|
-| 7", before the config store (aa54275) | 15,888 B |
-| 7", with it (24dffbd): overflow | 16,832 B (`wake()` → `runCycle()` → `pollAll()` → status → JSON parser) |
-| now, 7" and 5" battery | 6,048 B (`fetchQueue()` → HTTP → JSON parser → socket send) |
+| 7", before the config store (aa54275) | ~15.9 KB |
+| 7", with it (24dffbd): overflow | 16,800 B (`wake()` → `runCycle()` → `pollAll()` → status → JSON parser) |
+| now, 7" and 5" battery | 6,016 B (`fetchQueue()` → HTTP → JSON parser → socket send) |
 
 `test/test_stack` runs a whole power-on wake (real HTTP client over the
 Bambuddy fixtures, alert engine) on a painted host stack: 10.8 KB on the

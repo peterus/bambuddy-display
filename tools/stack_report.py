@@ -79,6 +79,9 @@ def main():
     ap.add_argument('--link', action='append', default=[], metavar='[CALLER:]NAME=SYMBOL',
                     help='an indirect call through NAME (a function pointer member, e.g. '
                          'dispatch_cb), in CALLER only if given, may reach SYMBOL (repeatable)')
+    ap.add_argument('--source-root', action='append', default=[],
+                    help='C/C++ sources whose indirect calls resolve to the namespace\'s '
+                         'virtual methods by name (besides .cpp/.hpp files); repeatable')
     ap.add_argument('--max-unresolved', type=int, default=-1,
                     help='fail if more distinct indirect calls stay unresolved on the '
                          'root\'s paths (-1: no limit)')
@@ -94,7 +97,7 @@ def main():
             m = re.search(r'::(~?\w+)\(', name)
             if m:
                 by_method[m.group(1)].add(sym)
-    scoped = collections.defaultdict(set)
+    scoped, linked = collections.defaultdict(set), collections.defaultdict(set)
     for link in args.link:
         name, _, sym = link.partition('=')
         if sym not in frames:
@@ -103,14 +106,26 @@ def main():
         if caller:
             scoped[(caller, name)].add(sym)
         else:
-            by_method[name].add(sym)
+            linked[name].add(sym)
+    roots = [os.path.realpath(r) + os.sep for r in args.source_root]
+
+    def virtual_site(site):
+        # By name only where a call can be a virtual call of the app: C++
+        # (ArduinoJson's allocator calls included) or the app's own headers.
+        # A C function pointer (a Zephyr driver API, LVGL) named like an app
+        # method stays unresolved.
+        path = os.path.realpath(site.rsplit(':', 2)[0])
+        return path.endswith(('.cpp', '.cc', '.hpp', '.hh')) or path.startswith(tuple(roots))
+
     unresolved = collections.defaultdict(set)
     for src, sites in indirect.items():
         for site in sites:
             target = callee_at(site)
             if (src, target) in scoped:
                 edges[src] |= scoped[(src, target)]
-            elif target and target in by_method:
+            elif target in linked:
+                edges[src] |= linked[target]
+            elif target and target in by_method and virtual_site(site):
                 edges[src] |= by_method[target]
             elif site:  # no location: a ROM function (memcpy, ...)
                 unresolved[src].add(target or site)

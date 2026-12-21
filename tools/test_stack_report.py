@@ -76,6 +76,17 @@ class StackReportTest(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn('FAIL: 1 unresolved indirect calls > 0', r.stdout)
 
+    def test_c_function_pointer_not_taken_for_a_virtual(self):
+        # api->fetch() in C: named like the app's virtual, but a driver API.
+        src = os.path.join(self.dir.name, 'drv.c')
+        with open(src, 'w') as f:
+            f.write('void small(void) {\n  api->fetch(1);\n}\n')
+        with open(os.path.join(self.dir.name, 'drv.ci'), 'w') as f:
+            f.write(edge('small', '__indirect_call', f'{src}:2:12'))
+        r = self.run_report('--exclude', r'pocket::run\(', '--max-unresolved', '0')
+        self.assertIn('worst-case stack from main: 160 bytes', r.stdout)
+        self.assertIn('FAIL: 1 unresolved indirect calls > 0', r.stdout)
+
     def test_unbounded_dynamic_frame_fails(self):
         with open(os.path.join(self.dir.name, 'dyn.ci'), 'w') as f:
             f.write('node: { title: "f.c:small" label: "void pocket::small()\\nf.c:1:1\\n'
