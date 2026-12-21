@@ -87,6 +87,21 @@ class StackReportTest(unittest.TestCase):
         self.assertIn('worst-case stack from main: 160 bytes', r.stdout)
         self.assertIn('FAIL: 1 unresolved indirect calls > 0', r.stdout)
 
+    def test_virtual_call_inside_an_argument(self):
+        # GCC labels outer(client.fetch(1)) at the outer '('.
+        src = os.path.join(self.dir.name, 'arg.cpp')
+        with open(src, 'w') as f:
+            f.write('void small() {\n  outer(client.fetch(1));\n}\n')
+        with open(os.path.join(self.dir.name, 'arg.ci'), 'w') as f:
+            f.write(edge('small', '__indirect_call', f'{src}:2:8'))
+        r = self.run_report('--exclude', r'pocket::run\(')
+        self.assertIn('worst-case stack from main: 3150 bytes', r.stdout)
+
+    def test_source_root_without_any_call_fails(self):
+        r = self.run_report('--source-root', os.path.join(self.dir.name, 'elsewhere'))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('no indirect call under --source-root', r.stderr)
+
     def test_unbounded_dynamic_frame_fails(self):
         with open(os.path.join(self.dir.name, 'dyn.ci'), 'w') as f:
             f.write('node: { title: "f.c:small" label: "void pocket::small()\\nf.c:1:1\\n'

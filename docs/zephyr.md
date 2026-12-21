@@ -619,7 +619,8 @@ on all four CrowPanel builds: at most 8 KB (half the stack: recursion in
 the JSON parser is counted once, interrupt frames not at all), no app
 function over a 2 KB frame, no unbounded (alloca / VLA) frame on the
 paths, and no new unresolved function pointer on them (resolve it with
-`--link` in the script).
+`--link` in the script). The build must come from the same checkout
+as the script (the `.ci` files name the sources by absolute path).
 
 | build | worst case from `main()` |
 |---|---|

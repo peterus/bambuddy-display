@@ -47,7 +47,7 @@ _lines = {}
 
 
 def callee_at(site):
-    """The called function's name at file:line:col (an indirect call)."""
+    """The names an indirect call at file:line:col may go through."""
     try:
         path, line, col = site.rsplit(':', 2)
         if path not in _lines:
@@ -55,14 +55,22 @@ def callee_at(site):
                 _lines[path] = f.read().split('\n')
         text = _lines[path][int(line) - 1]
     except (OSError, ValueError, IndexError):
-        return None
+        return []
     col = int(col) - 1
-    # The column is the call's start (d_.client.fetch(...)) or its '('.
+    # The column is the call's start (d_.client.fetch(...)) or a '('. At a
+    # '(' the call may be the function before it or one in its argument
+    # (outer(d_.view.tick(m)) is labelled at the outer '('): both count.
     m = NAME.search(text, col)
-    if m and m.start() == col or (m and '(' not in text[col:m.start()] and ';' not in text[col:m.start()]):
-        return m.group(1)
+    if m and (m.start() == col or ('(' not in text[col:m.start()] and
+                                   ';' not in text[col:m.start()])):
+        return [m.group(1)]
+    names = []
     m = CALLEE.search(text[:col + 1])
-    return m.group(1) if m else None
+    if m:
+        names.append(m.group(1))
+    if col < len(text) and text[col] == '(':
+        names += NAME.findall(text, col + 1)
+    return names
 
 
 def main():
@@ -118,17 +126,31 @@ def main():
         return path.endswith(('.cpp', '.cc', '.hpp', '.hh')) or path.startswith(tuple(roots))
 
     unresolved = collections.defaultdict(set)
+    under_roots = 0
     for src, sites in indirect.items():
         for site in sites:
-            target = callee_at(site)
-            if (src, target) in scoped:
-                edges[src] |= scoped[(src, target)]
-            elif target in linked:
-                edges[src] |= linked[target]
-            elif target and target in by_method and virtual_site(site):
-                edges[src] |= by_method[target]
-            elif site:  # no location: a ROM function (memcpy, ...)
-                unresolved[src].add(target or site)
+            if not site:
+                continue  # no location: a ROM function (memcpy, ...)
+            if roots and os.path.realpath(site.rsplit(':', 2)[0]).startswith(tuple(roots)):
+                under_roots += 1
+            found = set()
+            candidates = callee_at(site)
+            for target in candidates:
+                if (src, target) in scoped:
+                    found |= scoped[(src, target)]
+                elif target in linked:
+                    found |= linked[target]
+                elif target in by_method and virtual_site(site):
+                    found |= by_method[target]
+            if found:
+                edges[src] |= found
+            else:
+                unresolved[src].add(candidates[0] if candidates else site)
+    if roots and not under_roots:
+        # The .ci files name the sources by the paths of the build: a build
+        # from another checkout would leave the app headers' calls unresolved.
+        sys.exit(f'no indirect call under --source-root {args.source_root}: '
+                 'was the build made from these sources?')
 
     # After the resolution: an excluded function gets no callees back from it.
     if args.exclude:
