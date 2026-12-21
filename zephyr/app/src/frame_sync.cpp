@@ -45,7 +45,9 @@ RowSplit splitRow(uintptr_t addr, size_t len, size_t align) {
 namespace {
 
 /// Blocks per DMA run (rows of a narrow rectangle, or pairs of whole rows).
-constexpr size_t kBlocks = 32;
+/// Few: the GDMA driver drops the cache over every block of the run at each
+/// block's end, so its interrupt work grows with the square of this.
+constexpr size_t kBlocks = 8;
 constexpr int kTimeoutMs = 100;
 
 K_SEM_DEFINE(g_done, 0, 1);
@@ -137,13 +139,11 @@ bool FrameSync::begin() {
 }
 
 bool FrameSync::start(size_t n) {
-  // The DMA writes PSRAM past the data cache: lines of the destination
-  // still dirty in it would land on the copy when evicted. (The driver
-  // writes the source back first and drops the destination lines after.)
-  auto* lo = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(blocks_[0].dest_address));
-  auto* hi = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(blocks_[n - 1].dest_address)) +
-             blocks_[n - 1].block_size;
-  (void)sys_cache_data_flush_and_invd_range(lo, static_cast<size_t>(hi - lo));
+  // The DMA reads and writes PSRAM past the data cache. dma_config() of the
+  // ESP32 GDMA driver writes each source block back and writes back and
+  // drops each destination block; its interrupt drops the destination
+  // blocks again at the end. Exactly the blocks: the heads and tails the
+  // CPU copies meanwhile lie in other cache lines.
   for (size_t i = 0; i < n; ++i) blocks_[i].next_block = i + 1 < n ? &blocks_[i + 1] : nullptr;
   struct dma_config cfg = {};
   cfg.channel_direction = MEMORY_TO_MEMORY;

@@ -642,10 +642,12 @@ with `CONFIG_POCKET_PANEL_SYNC_DMA` (default) a GDMA pair of its own
 middle of each row, whole rows merged into 4032-byte blocks, at the lowest
 DMA priority (the panel's refills come first). The CPU copies the unaligned
 head and tail of each row meanwhile; they lie in other cache lines than the
-middle. Cache rules: the destination is written back and invalidated before
-the DMA starts, the GDMA driver writes the source back and drops the
-destination lines after it; the thread waits for the end of the copy before
-LVGL draws, so nothing reads or writes the copied lines while the DMA runs.
+middle. Cache rules: the GDMA driver writes each source block back and
+writes back and drops each destination block before the DMA starts, and
+drops the destination blocks again at the end; the thread waits for the end
+of the copy before LVGL draws, so nothing reads or writes the copied lines
+while the DMA runs. A run has at most 8 blocks: the driver drops the cache
+over all blocks of a run at the end of each one.
 
 At start a test copy of a rectangle with unaligned edges in PSRAM must give
 the same bytes as the CPU; if it does not, or a copy fails or times out
