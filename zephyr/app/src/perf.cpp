@@ -44,7 +44,29 @@ struct Window {
   uint32_t loopMax = 0;
 };
 
+/// Touch latency sums over the current window, in hardware cycles.
+struct TouchWindow {
+  uint32_t n = 0;
+  uint64_t inApp = 0;
+  uint32_t inAppMax = 0;
+  uint64_t appFrame = 0;
+  uint32_t appFrameMax = 0;
+  uint64_t inFrame = 0;
+  uint32_t inFrameMax = 0;
+};
+
 Window g_win;
+TouchWindow g_touchWin;
+// Cycle time (| 1, never 0) of the oldest report the main loop has not
+// taken yet; 0: none. Set by the input thread, taken by the main loop.
+atomic_t g_touchIn = ATOMIC_INIT(0);
+// The report taken and waiting for its frame (main loop only); 0: none.
+uint32_t g_touchFrameIn = 0;
+uint32_t g_touchTakenAt = 0;
+uint32_t g_touchInApp = 0;
+// A report whose frame takes longer changed nothing on screen (a held
+// finger's jitter, a tap on nothing): the next frame is not its.
+constexpr uint32_t kTouchFrameMaxMs = 250;
 uint32_t g_screenPx = 1;
 // Within the frame being refreshed.
 uint32_t g_refrStart = 0;
@@ -107,6 +129,19 @@ void onEvent(lv_event_t* e) {
       g_win.copy += g_frameCopy;
       if (g_framePx > g_win.pxMax) g_win.pxMax = g_framePx;
       if (g_frameCopyPx > g_win.cpxMax) g_win.cpxMax = g_frameCopyPx;
+      if (g_touchFrameIn != 0 && k_cyc_to_ms_floor32(now - g_touchTakenAt) < kTouchFrameMaxMs) {
+        TouchWindow& t = g_touchWin;
+        const uint32_t appFrame = now - g_touchTakenAt;
+        const uint32_t inFrame = now - g_touchFrameIn;
+        ++t.n;
+        t.inApp += g_touchInApp;
+        if (g_touchInApp > t.inAppMax) t.inAppMax = g_touchInApp;
+        t.appFrame += appFrame;
+        if (appFrame > t.appFrameMax) t.appFrameMax = appFrame;
+        t.inFrame += inFrame;
+        if (inFrame > t.inFrameMax) t.inFrameMax = inFrame;
+      }
+      g_touchFrameIn = 0;
       break;
     }
     default:
@@ -149,6 +184,20 @@ void printWindow(uint32_t windowCyc) {
          static_cast<unsigned>(static_cast<uint64_t>(w.pxMax) * 100 / g_screenPx),
          static_cast<unsigned>(static_cast<uint64_t>(w.cpxMax) * 100 / g_screenPx), loop, idle,
          static_cast<unsigned>(freeB), static_cast<unsigned>(largest));
+
+  const TouchWindow t = g_touchWin;
+  g_touchWin = TouchWindow{};
+  if (t.n > 0) {
+    char inApp[12], inAppMax[12], appFrame[12], appFrameMax[12], inFrame[12], inFrameMax[12];
+    fmtMs(inApp, sizeof inApp, t.inApp / t.n);
+    fmtMs(inAppMax, sizeof inAppMax, t.inAppMax);
+    fmtMs(appFrame, sizeof appFrame, t.appFrame / t.n);
+    fmtMs(appFrameMax, sizeof appFrameMax, t.appFrameMax);
+    fmtMs(inFrame, sizeof inFrame, t.inFrame / t.n);
+    fmtMs(inFrameMax, sizeof inFrameMax, t.inFrameMax);
+    printk("[touch] n=%u in>app=%s/%s app>frame=%s/%s in>frame=%s/%s ms\n",
+           static_cast<unsigned>(t.n), inApp, inAppMax, appFrame, appFrameMax, inFrame, inFrameMax);
+  }
 }
 
 #ifdef CONFIG_ESP_SPIRAM
@@ -225,6 +274,19 @@ void addCopy(uint32_t cyc, uint32_t px) {
 }
 
 uint32_t cycles() { return k_cycle_get_32(); }
+
+void touchReport() { (void)atomic_cas(&g_touchIn, 0, static_cast<atomic_val_t>(k_cycle_get_32() | 1u)); }
+
+void touchTaken() {
+  const uint32_t in = static_cast<uint32_t>(atomic_set(&g_touchIn, 0));
+  if (in == 0) return;
+  const uint32_t now = k_cycle_get_32();
+  // A report still waiting for its frame keeps it (the oldest counts).
+  if (g_touchFrameIn != 0 && k_cyc_to_ms_floor32(now - g_touchTakenAt) < kTouchFrameMaxMs) return;
+  g_touchFrameIn = in;
+  g_touchTakenAt = now;
+  g_touchInApp = now - in;
+}
 
 void loopPass() {
   const uint32_t now = k_cycle_get_32();

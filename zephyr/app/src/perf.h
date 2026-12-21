@@ -22,6 +22,23 @@
 //   loop    longest main-loop pass (input latency)
 //   idle    CPU idle in the last second
 //
+// And, in a second with touch input, one line on the touch latency:
+//
+//   [touch] n=N in>app=avg/max app>frame=avg/max in>frame=avg/max ms
+//
+//   n          touch reports that changed the pointer (press, move,
+//              release) and were followed by a frame
+//   in>app     report from the driver (input thread) until the main loop
+//              takes it (ZephyrTouch::read())
+//   app>frame  until the end of the first frame drawn after that
+//              (REFR_READY, the frame presented)
+//   in>frame   the sum: driver report to frame presented
+//
+// Not included: the controller's own scan and the driver's poll period
+// before the report, and the panel showing the presented frame (in direct
+// mode at its next vsync, up to one panel frame). Several reports taken in
+// one pass count once, from the oldest.
+//
 // Without the option every call is an empty inline function.
 
 #pragma once
@@ -44,12 +61,18 @@ void addCopy(uint32_t cycles, uint32_t pixels);
 /// Once per main-loop pass; prints the line once per second.
 void loopPass();
 uint32_t cycles();
+/// A touch report changed the pointer (input thread).
+void touchReport();
+/// The main loop took the touch state (ZephyrTouch::read()).
+void touchTaken();
 #else
 inline void attach(lv_display_t*) {}
 inline void addVsyncWait(uint32_t) {}
 inline void addCopy(uint32_t, uint32_t) {}
 inline void loopPass() {}
 inline uint32_t cycles() { return 0; }
+inline void touchReport() {}
+inline void touchTaken() {}
 #endif
 
 }  // namespace pocket::zp::perf

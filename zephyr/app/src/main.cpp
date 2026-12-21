@@ -268,7 +268,9 @@ int main() {
   for (;;) {
     app.loop();
     zp::perf::loopPass();
-    k_msleep(10);
+    // 10 ms, or less: a touch report (press, move, release) ends the wait,
+    // so the next pass hands it to LVGL at once.
+    (void)zp::ZephyrTouch::waitEvent(10);
   }
   return 0;
 }

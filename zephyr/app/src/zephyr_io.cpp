@@ -85,6 +85,9 @@ atomic_t g_touchSeen = ATOMIC_INIT(0);
 uint16_t g_pendingX = 0;
 uint16_t g_pendingY = 0;
 bool g_pendingDown = false;
+// Given by a report that changed the pointer: ends the main loop's wait
+// (ZephyrTouch::waitEvent()).
+K_SEM_DEFINE(g_touchEvent, 0, 1);
 
 }  // namespace
 
@@ -105,9 +108,20 @@ void ZephyrTouch::onEvent(struct input_event* evt, void* /*user*/) {
       break;
   }
   if (!evt->sync) return;
-  atomic_set(&g_touchXY, static_cast<atomic_val_t>(g_pendingX | (uint32_t(g_pendingY) << 16)));
-  atomic_set(&g_touchDown, g_pendingDown ? 1 : 0);
+  const atomic_val_t xy = static_cast<atomic_val_t>(g_pendingX | (uint32_t(g_pendingY) << 16));
+  const atomic_val_t down = g_pendingDown ? 1 : 0;
+  // A finger held still repeats its report: only a change wakes the loop.
+  const bool moved = atomic_set(&g_touchXY, xy) != xy;
+  const bool changed = (atomic_set(&g_touchDown, down) != down) || moved;
   if (g_pendingDown) atomic_set(&g_touchSeen, 1);
+  if (changed) {
+    perf::touchReport();
+    k_sem_give(&g_touchEvent);
+  }
+}
+
+bool ZephyrTouch::waitEvent(int32_t timeoutMs) {
+  return k_sem_take(&g_touchEvent, K_MSEC(timeoutMs)) == 0;
 }
 
 // Every pointer device feeds the one touch state (a board has one panel).
@@ -120,6 +134,7 @@ void ZephyrTouch::setFlipped(bool flipped) {
 }
 
 TouchSample ZephyrTouch::read() {
+  perf::touchTaken();
   TouchSample s;
   const uint32_t xy = static_cast<uint32_t>(atomic_get(&g_touchXY));
   const bool seen = atomic_set(&g_touchSeen, 0) != 0;
