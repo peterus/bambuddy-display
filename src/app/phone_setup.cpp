@@ -122,8 +122,8 @@ void PhoneSetup::stop() {
     respondJson(200, true, false, "Gespeichert. Das Ergebnis des Verbindungstests zeigt das Display.");
     flush();
   }
-  applyPending_ = false;
-  wipePending();
+  // A Wi-Fi change the phone was already told about is kept.
+  if (applyPending_) applyWifi();
   closeConn();
   net_.close();
   wipe(pin_, sizeof pin_);

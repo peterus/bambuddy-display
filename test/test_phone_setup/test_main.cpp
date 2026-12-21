@@ -524,16 +524,20 @@ void test_wifi_change_with_a_bad_password_is_refused_at_once() {
   TEST_ASSERT_EQUAL_STRING("123456", r.status().pin);
 }
 
-void test_stop_with_a_pending_wifi_change_stores_nothing() {
+void test_stop_with_a_pending_wifi_change_keeps_it() {
   Rig r;
   setupConfig(r.config);
   TEST_ASSERT_TRUE(r.server.start());
   r.net.push(post("pin=123456&ssid=Neu&pass=geheim123"));
   r.pump();
+  TEST_ASSERT_TRUE(has(r.last(), "\"ok\":true"));
+  // Cancelled within the delay: the phone was told "stored", so it is.
   r.server.stop();
+  TEST_ASSERT_EQUAL_STRING("Neu", r.config.current().wifiSsid);
+  TEST_ASSERT_EQUAL(PhoneSetupState::Off, r.status().state);
   r.clock.advanceMs(kPhoneSetupApplyDelayMs);
   r.pump();
-  TEST_ASSERT_EQUAL_STRING("home", r.config.current().wifiSsid);
+  TEST_ASSERT_EQUAL_STRING("Neu", r.config.current().wifiSsid);
   TEST_ASSERT_NULL(memmem(&r.server, sizeof r.server, "geheim123", 9));
 }
 
@@ -840,7 +844,7 @@ int main() {
   RUN_TEST(test_expires_after_five_minutes);
   RUN_TEST(test_stop_closes_everything);
   RUN_TEST(test_wifi_change_with_a_bad_password_is_refused_at_once);
-  RUN_TEST(test_stop_with_a_pending_wifi_change_stores_nothing);
+  RUN_TEST(test_stop_with_a_pending_wifi_change_keeps_it);
   RUN_TEST(test_held_answer_survives_a_moving_clock);
   RUN_TEST(test_listening_stops_while_the_test_runs);
   RUN_TEST(test_idle_connection_gives_way_sooner);
