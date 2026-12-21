@@ -1952,8 +1952,22 @@ void test_lvgl_view_touch_drawn_in_same_tick() {
     view.tick(m);
   }
   TEST_ASSERT_GREATER_THAN_INT32(scrolled, lv_obj_get_scroll_y(page));
+  // A release right after a move held back: both reach LVGL in that tick.
+  clock.ms += 1000;
+  view.tick(m);
+  t.point.y = 400;
+  view.touch(t);
+  view.tick(m);
+  TEST_ASSERT_EQUAL(LV_INDEV_STATE_PRESSED, lv_indev_get_state(indev));
+  clock.ms += 5;
+  t.point.y = 380;
+  view.touch(t);
+  view.tick(m);  // the move is held back
+  clock.ms += 1;
+  view.touch(TouchSample{});
+  view.tick(m);
+  TEST_ASSERT_EQUAL(LV_INDEV_STATE_RELEASED, lv_indev_get_state(indev));
 }
-
 
 // --- In-place updates ------------------------------------------------------------------
 

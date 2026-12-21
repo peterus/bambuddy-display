@@ -267,9 +267,14 @@ ViewAction LvglView::tick(const ViewModel& m) {
       // A new sample now, not at the read timer's next turn; the timer
       // starts its period over (a second read of the same sample would
       // only dilute the scroll throw's speed history).
+      // A release after a pressed sample LVGL has not read yet (a move held
+      // back): the latch reports that one first, the release needs a second
+      // read (else it waits for the read timer).
+      const bool pressUnread = !down_ && pressSeen_;
       touchChanged_ = touchEdge_ = false;
       touchReadMs_ = now;
       lv_indev_read(indev_);
+      if (pressUnread) lv_indev_read(indev_);
       lv_timer_reset(lv_indev_get_read_timer(indev_));
       inputRead = true;
     }
