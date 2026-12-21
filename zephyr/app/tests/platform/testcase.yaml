@@ -12,3 +12,12 @@ tests:
   pocket.platform.rgb565x:
     extra_args:
       - EXTRA_DTC_OVERLAY_FILE=rgb565x.overlay
+  # LVGL's buffer sync by DMA, the DMA emulator standing in for the GDMA.
+  pocket.platform.syncdma:
+    extra_args:
+      - EXTRA_DTC_OVERLAY_FILE=syncdma.overlay
+    extra_configs:
+      - CONFIG_DMA=y
+      - CONFIG_DMA_EMUL=y
+      - CONFIG_DMA_64BIT=y
+      - CONFIG_POCKET_PANEL_SYNC_DMA=y

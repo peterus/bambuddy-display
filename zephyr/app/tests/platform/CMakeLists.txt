@@ -17,6 +17,7 @@ target_sources(app PRIVATE
   ${APP}/src/zephyr_platform.cpp
   ${APP}/src/zephyr_net.cpp
   ${APP}/src/zephyr_io.cpp
+  ${APP}/src/frame_sync.cpp
   ${SRC}/platform/flash_log.cpp
   ${SRC}/platform/persist.cpp
   ${SRC}/platform/platform.cpp

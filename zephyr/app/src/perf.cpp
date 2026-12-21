@@ -35,10 +35,12 @@ struct Window {
   uint64_t refr = 0;
   uint32_t refrMax = 0;
   uint64_t sync = 0;
+  uint64_t copy = 0;
   uint64_t render = 0;
   uint64_t flush = 0;
   uint64_t vsync = 0;
   uint32_t pxMax = 0;
+  uint32_t cpxMax = 0;
   uint32_t loopMax = 0;
 };
 
@@ -50,6 +52,8 @@ uint32_t g_renderStart = 0;
 uint32_t g_flushStart = 0;
 uint32_t g_frameFlush = 0;
 uint32_t g_framePx = 0;
+uint32_t g_frameCopy = 0;    ///< cycles
+uint32_t g_frameCopyPx = 0;
 // Window bookkeeping.
 uint32_t g_windowStart = 0;
 uint32_t g_lastPass = 0;
@@ -71,6 +75,8 @@ void onEvent(lv_event_t* e) {
       g_renderStart = 0;
       g_frameFlush = 0;
       g_framePx = 0;
+      g_frameCopy = 0;
+      g_frameCopyPx = 0;
       break;
     case LV_EVENT_RENDER_START:
       g_renderStart = now;
@@ -98,7 +104,9 @@ void onEvent(lv_event_t* e) {
       g_win.refr += r;
       if (r > g_win.refrMax) g_win.refrMax = r;
       g_win.flush += g_frameFlush;
+      g_win.copy += g_frameCopy;
       if (g_framePx > g_win.pxMax) g_win.pxMax = g_framePx;
+      if (g_frameCopyPx > g_win.cpxMax) g_win.cpxMax = g_frameCopyPx;
       break;
     }
     default:
@@ -110,10 +118,11 @@ void printWindow(uint32_t windowCyc) {
   const Window w = g_win;
   g_win = Window{};
   const uint32_t n = w.frames > 0 ? w.frames : 1;
-  char refr[12], refrMax[12], sync[12], render[12], flush[12], vsync[12], loop[12];
+  char refr[12], refrMax[12], sync[12], copy[12], render[12], flush[12], vsync[12], loop[12];
   fmtMs(refr, sizeof refr, w.refr / n);
   fmtMs(refrMax, sizeof refrMax, w.refrMax);
   fmtMs(sync, sizeof sync, w.sync / n);
+  fmtMs(copy, sizeof copy, w.copy / n);
   fmtMs(render, sizeof render, w.render / n);
   fmtMs(flush, sizeof flush, w.flush / n);
   fmtMs(vsync, sizeof vsync, w.vsync / n);
@@ -134,10 +143,11 @@ void printWindow(uint32_t windowCyc) {
   // Frames per second over the real window length (a long pass stretches it).
   const uint32_t winUs = us(windowCyc) > 0 ? us(windowCyc) : 1;
   const unsigned fps = static_cast<unsigned>((static_cast<uint64_t>(w.frames) * 1000000u + winUs / 2) / winUs);
-  printk("[perf] fps=%u refr=%s/%s sync=%s render=%s flush=%s vsync=%s ms px=%u%% loop=%s ms idle=%u%% "
-         "heap=%u/%u\n",
-         fps, refr, refrMax, sync, render, flush, vsync,
-         static_cast<unsigned>(static_cast<uint64_t>(w.pxMax) * 100 / g_screenPx), loop, idle,
+  printk("[perf] fps=%u refr=%s/%s sync=%s copy=%s render=%s flush=%s vsync=%s ms px=%u%% cpx=%u%% "
+         "loop=%s ms idle=%u%% heap=%u/%u\n",
+         fps, refr, refrMax, sync, copy, render, flush, vsync,
+         static_cast<unsigned>(static_cast<uint64_t>(w.pxMax) * 100 / g_screenPx),
+         static_cast<unsigned>(static_cast<uint64_t>(w.cpxMax) * 100 / g_screenPx), loop, idle,
          static_cast<unsigned>(freeB), static_cast<unsigned>(largest));
 }
 
@@ -208,6 +218,11 @@ void attach(lv_display_t* display) {
 }
 
 void addVsyncWait(uint32_t cyc) { g_win.vsync += cyc; }
+
+void addCopy(uint32_t cyc, uint32_t px) {
+  g_frameCopy += cyc;
+  g_frameCopyPx += px;
+}
 
 uint32_t cycles() { return k_cycle_get_32(); }
 

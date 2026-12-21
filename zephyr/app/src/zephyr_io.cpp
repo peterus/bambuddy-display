@@ -363,6 +363,7 @@ bool ZephyrPanel::directCapable() {
   fb_[0] = a;
   fb_[1] = b;
   direct_ = true;
+  (void)sync_.begin();  // by CPU without a DMA channel
   presented_ = true;
   flipped_ = false;
   LOG_INF("LVGL renders into the display's frame buffers");
@@ -414,6 +415,18 @@ void ZephyrPanel::prepareFrame() {
   } else {
     LOG_WRN("panel did not switch frame buffers in time");
   }
+}
+
+void ZephyrPanel::syncArea(void* frameBuffer, int x, int y, int w, int h) {
+  if (!direct_ || (frameBuffer != fb_[0] && frameBuffer != fb_[1])) return;
+  if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > width_ || y + h > height_) return;
+  const uint32_t t0 = perf::cycles();
+  const size_t pitch = static_cast<size_t>(width_) * sizeof(ui::Color);
+  const size_t off = static_cast<size_t>(y) * pitch + static_cast<size_t>(x) * sizeof(ui::Color);
+  const auto* src = static_cast<const uint8_t*>(frameBuffer == fb_[0] ? fb_[1] : fb_[0]);
+  sync_.copy(src + off, static_cast<uint8_t*>(frameBuffer) + off, pitch,
+             static_cast<size_t>(w) * sizeof(ui::Color), static_cast<size_t>(h));
+  perf::addCopy(perf::cycles() - t0, static_cast<uint32_t>(w) * static_cast<uint32_t>(h));
 }
 
 void ZephyrPanel::push(int x, int y, int w, int h, ui::Color* pixels) {

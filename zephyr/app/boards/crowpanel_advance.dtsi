@@ -7,6 +7,19 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+/ {
+	zephyr,user {
+		/*
+		 * GDMA pair 2 (free: I2S1 is off) copies the areas the last frame
+		 * changed into the frame LVGL draws next (CONFIG_POCKET_PANEL_SYNC_DMA).
+		 * Pairs 0 and 4 are the display driver's, 1 the speaker's (I2S0),
+		 * 3 the LCD's.
+		 */
+		frame-sync-dma = <&dma>;
+		frame-sync-channel = <4>;
+	};
+};
+
 &flash0 {
 	partitions {
 		/delete-node/ partition@db0000;
