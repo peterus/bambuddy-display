@@ -84,7 +84,10 @@ class PhoneSetup {
   /// False if the device has no LAN address (NoWifi) or no socket / no
   /// random source (Failed); status() says which.
   bool start();
-  /// Stops listening and drops any connection.
+  /// Stops listening and drops any connection (a phone waiting for the
+  /// test's outcome is told to look at the display). A Wi-Fi change the
+  /// phone was already told about (kPhoneSetupApplyDelayMs) is stored now
+  /// (state Done, the device leaves the network); otherwise state Off.
   void stop();
   /// Every loop pass: accepts, reads, answers, times out.
   void poll();

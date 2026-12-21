@@ -534,7 +534,9 @@ void test_stop_with_a_pending_wifi_change_keeps_it() {
   // Cancelled within the delay: the phone was told "stored", so it is.
   r.server.stop();
   TEST_ASSERT_EQUAL_STRING("Neu", r.config.current().wifiSsid);
-  TEST_ASSERT_EQUAL(PhoneSetupState::Off, r.status().state);
+  TEST_ASSERT_EQUAL(PhoneSetupState::Done, r.status().state);
+  TEST_ASSERT_TRUE(r.status().wifiChanged);
+  TEST_ASSERT_FALSE(r.net.opened);
   r.clock.advanceMs(kPhoneSetupApplyDelayMs);
   r.pump();
   TEST_ASSERT_EQUAL_STRING("Neu", r.config.current().wifiSsid);

@@ -123,7 +123,11 @@ void PhoneSetup::stop() {
     flush();
   }
   // A Wi-Fi change the phone was already told about is kept.
-  if (applyPending_) applyWifi();
+  if (applyPending_) {
+    applyWifi();  // Done (stored) or Expired
+    if (running) log("phone setup: stopped");
+    return;
+  }
   closeConn();
   net_.close();
   wipe(pin_, sizeof pin_);
