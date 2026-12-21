@@ -277,16 +277,17 @@ void Gui::openSubPage(SubPage p) {
   iconButton(head, m_, icon::kLeft, onBack, nullptr);
   label(head, m_.fonts.title, palette::kText, subTitle(p));
 
+  // A centred column: 640 px, wider for Groß. Only the column scrolls, so
+  // a scroll step redraws no empty margins (docs/zephyr.md, "Scrolling").
+  int16_t content = m_.dim(640) > 640 ? m_.dim(640) : 640;
+  if (content > m_.width - 2 * m_.pad) content = static_cast<int16_t>(m_.width - 2 * m_.pad);
+  lv_obj_set_flex_align(subScreen_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
   subContent_ = lv_obj_create(subScreen_);
   lv_obj_remove_style_all(subContent_);
-  lv_obj_set_width(subContent_, lv_pct(100));
+  lv_obj_set_width(subContent_, content + 2 * m_.pad);
   lv_obj_set_flex_grow(subContent_, 1);
   lv_obj_add_flag(subContent_, LV_OBJ_FLAG_SCROLLABLE);
   pageLayout(subContent_, m_);
-  // A centred column: 640 px, wider for Groß.
-  int16_t content = m_.dim(640) > 640 ? m_.dim(640) : 640;
-  if (content > m_.width - 2 * m_.pad) content = static_cast<int16_t>(m_.width - 2 * m_.pad);
-  lv_obj_set_style_pad_hor(subContent_, (m_.width - content) / 2, 0);
   buildSubPageContent();
   loadScreen(subScreen_);
   if (p == SubPage::Update) push(Action::OtaCheck);

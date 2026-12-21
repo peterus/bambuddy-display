@@ -44,30 +44,46 @@ lv_obj_t* tapCard(lv_obj_t* parent, const Metrics& m, lv_event_cb_t cb, void* ud
   return c;
 }
 
-/// Progress ring with the percentage inside, filled by fillRing().
-RingView makeRing(lv_obj_t* parent, const Metrics& m, int16_t size, bool big) {
+/// The printer page's progress ring with the percentage inside, filled by
+/// fillRing(). The only anti-aliased arc left on a scrolling page: one
+/// widget at the top, the page's focus (docs/zephyr.md, "Scrolling").
+RingView makeRing(lv_obj_t* parent, const Metrics& m) {
   RingView r;
-  r.arc = ring(parent, size, big ? m.ringWidth * 2 : m.ringWidth, -1.0f, palette::kGrey);
-  r.text = label(r.arc, m.fonts.bold, palette::kText, "");
+  r.arc = ring(parent, m.heroRing, m.ringWidth * 2, -1.0f, palette::kGrey);
+  r.text = label(r.arc, m.fonts.hero, palette::kText, "");
   lv_obj_center(r.text);
   return r;
 }
 
-/// `big`: the printer page's ring (thicker stroke, room for "42 %").
-void fillRing(const RingView& r, const Metrics& m, bool big, float percent, uint32_t toneHexValue,
-              const lv_font_t* font) {
+void fillRing(const RingView& r, const Metrics& m, float percent, uint32_t toneHexValue) {
   setRing(r.arc, percent, toneHexValue);
   char buf[12];
   formatPercent(percent, buf, sizeof buf);
-  // "100 %" is too wide for the big ring's hero font.
-  if (big && percent >= 99.5f) font = m.fonts.title;
-  // "42 %" -> "42%" inside a small ring.
-  if (!big) {
-    char* sp = strchr(buf, ' ');
-    if (sp != nullptr) memmove(sp, sp + 1, strlen(sp));
-  }
-  setFont(r.text, font);
+  // "100 %" is too wide for the hero font.
+  setFont(r.text, percent >= 99.5f ? m.fonts.title : m.fonts.hero);
   setText(r.text, buf);
+}
+
+/// An overview card's progress bar with the percentage beside it, filled
+/// by fillProgress(). A bar, not a ring: the cards scroll, and a bar's
+/// straight edges cost a fraction of an anti-aliased arc per frame.
+ProgressView makeProgress(lv_obj_t* parent, const Metrics& m) {
+  ProgressView p;
+  lv_obj_t* row = hbox(parent, m.gap);
+  lv_obj_set_width(row, lv_pct(100));
+  p.bar = bar(row, m.progressBar, -1.0f, palette::kGrey);
+  lv_obj_set_style_bg_opa(p.bar, LV_OPA_COVER, LV_PART_MAIN);  // the track, as the ring's
+  lv_obj_set_width(p.bar, 0);
+  lv_obj_set_flex_grow(p.bar, 1);
+  p.text = label(row, m.fonts.bold, palette::kText, "");
+  return p;
+}
+
+void fillProgress(const ProgressView& p, float percent, uint32_t toneHexValue) {
+  setBar(p.bar, percent, toneHexValue);
+  char buf[12];
+  formatPercent(percent, buf, sizeof buf);
+  setText(p.text, buf);
 }
 
 /// A tray cell (swatch, material, remaining / "leer"), filled by fillTray().
@@ -223,6 +239,7 @@ bool Gui::fillInPlace(Tab t) {
   if (t == Tab::Printer) {
     if (printer_.shape.empty() || !(printer_.shape == printerShape())) return false;
     fillPrinter();
+    placeChips();  // a new name may make them wrap, or fit again
     return true;
   }
   const uint64_t inputs = pageInputs(t);
@@ -241,12 +258,12 @@ PageShape Gui::overviewShape() const {
           static_cast<uint8_t>(d.poll == nullptr ? 0xFF : d.printerCount())};
 }
 
-void Gui::buildOverview(lv_obj_t* page) {
+void Gui::buildOverview(lv_obj_t* head, lv_obj_t* page) {
   const UiData& d = data_;
   OverviewView& v = overview_;
   v = OverviewView{};
   if (d.unacknowledgedAlerts() > 0) {
-    lv_obj_t* b = tapCard(page, m_, onAlertBanner, nullptr);
+    lv_obj_t* b = tapCard(head, m_, onAlertBanner, nullptr);
     lv_obj_set_style_bg_color(b, col(palette::kAmber), 0);
     lv_obj_set_flex_flow(b, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(b, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -281,16 +298,14 @@ void Gui::buildOverview(lv_obj_t* page) {
       lv_obj_set_flex_grow(c.name, 1);
       c.badge = badge(head, m_, "", palette::kGrey);
 
-      lv_obj_t* body = hbox(c.card, m_.gap * 2);
-      lv_obj_set_width(body, lv_pct(100));
-      c.ring = makeRing(body, m_, m_.ring, false);
-      lv_obj_t* info = vbox(body, m_.dim(4));
-      lv_obj_set_flex_grow(info, 1);
+      lv_obj_t* info = vbox(c.card, m_.dim(4));
+      lv_obj_set_width(info, lv_pct(100));
       c.note = label(info, m_.fonts.small, palette::kTextDim, "");
       c.job = labelDots(info, m_.fonts.body, palette::kText, "");
       lv_obj_set_width(c.job, lv_pct(100));
       c.remaining = label(info, m_.fonts.bold, palette::kText, "");
       c.eta = label(info, m_.fonts.small, palette::kTextDim, "");
+      c.progress = makeProgress(c.card, m_);
     }
   }
   fillOverview();
@@ -316,7 +331,7 @@ void Gui::fillOverview() {
     setText(c.badge, printerStateLabel(s));
     setBgColor(c.badge, tone);
     const bool progress = showsProgress(s);
-    fillRing(c.ring, m_, false, progress ? s.progress : -1.0f, tone, m_.fonts.bold);
+    fillProgress(c.progress, progress ? s.progress : -1.0f, tone);
 
     const bool job = s.available && s.connected && progress && s.jobName[0] != '\0';
     setHidden(c.note, job);
@@ -378,7 +393,7 @@ PageShape Gui::printerShape() const {
   return shape;
 }
 
-void Gui::buildPrinter(lv_obj_t* page) {
+void Gui::buildPrinter(lv_obj_t* head, lv_obj_t* page) {
   const UiData& d = data_;
   PrinterView& v = printer_;
   v = PrinterView{};
@@ -392,7 +407,8 @@ void Gui::buildPrinter(lv_obj_t* page) {
   const PrinterStatus& s = d.poll->printers[idx];
 
   if (d.printerCount() > 1) {
-    lv_obj_t* chips = hbox(page, m_.gap);
+    lv_obj_t* chips = hbox(head, m_.gap);
+    v.chipRow = chips;
     lv_obj_set_width(chips, lv_pct(100));
     lv_obj_set_flex_flow(chips, LV_FLEX_FLOW_ROW_WRAP);
     for (uint8_t i = 0; i < d.printerCount(); ++i) {
@@ -409,6 +425,7 @@ void Gui::buildPrinter(lv_obj_t* page) {
     emptyState(page, m_, icon::kWarning, "Status nicht abrufbar",
                "Bambuddy hat für diesen Drucker keine Daten geliefert.");
     fillPrinter();
+    placeChips();
     return;
   }
 
@@ -436,7 +453,7 @@ void Gui::buildPrinter(lv_obj_t* page) {
   lv_obj_t* hero = card(heroInColumn ? colA : page, m_);
   lv_obj_t* hrow = hbox(hero, m_.gap * 2);
   lv_obj_set_width(hrow, lv_pct(100));
-  v.ring = makeRing(hrow, m_, m_.heroRing, true);
+  v.ring = makeRing(hrow, m_);
   lv_obj_t* info = vbox(hrow, m_.dim(6));
   lv_obj_set_flex_grow(info, 1);
   lv_obj_t* badges = hbox(info, m_.gap);
@@ -524,6 +541,24 @@ void Gui::buildPrinter(lv_obj_t* page) {
   lv_obj_set_width(v.camera, lv_pct(100));
 
   fillPrinter();
+  placeChips();
+}
+
+void Gui::placeChips() {
+  lv_obj_t* chips = printer_.chipRow;
+  if (chips == nullptr) return;
+  // Pinned while they fit one row; two rows (Groß, four printers, long
+  // names) would take a third of the body for good: then they scroll with
+  // the page. Head and body are equally wide inside.
+  lv_obj_t* head = heads_[static_cast<size_t>(Tab::Printer)];
+  lv_obj_t* page = pages_[static_cast<size_t>(Tab::Printer)];
+  lv_obj_update_layout(chips);
+  const bool fits = lv_obj_get_height(chips) <= m_.touchMin;
+  lv_obj_t* parent = fits ? head : page;
+  if (lv_obj_get_parent(chips) == parent) return;
+  lv_obj_set_parent(chips, parent);
+  lv_obj_move_to_index(chips, 0);
+  showHead(Tab::Printer);
 }
 
 void Gui::fillPrinter() {
@@ -550,7 +585,7 @@ void Gui::fillPrinter() {
   const uint32_t tone = toneHex(printerTone(s));
   const bool stale = dataStale(d);
   const bool progress = showsProgress(s);
-  fillRing(v.ring, m_, true, progress ? s.progress : -1.0f, tone, m_.fonts.hero);
+  fillRing(v.ring, m_, progress ? s.progress : -1.0f, tone);
   setText(v.state, printerStateLabel(s));
   setBgColor(v.state, tone);
   setHidden(v.door, !(s.connected && s.doorOpen));
@@ -675,7 +710,7 @@ void Gui::fillPrinter() {
 
 // --- Warteschlange ------------------------------------------------------------------
 
-void Gui::buildQueue(lv_obj_t* page) {
+void Gui::buildQueue(lv_obj_t* head, lv_obj_t* page) {
   const UiData& d = data_;
   if (d.queue == nullptr) {
     emptyState(page, m_, icon::kQueue, "Warteschlange unbekannt",
@@ -694,7 +729,7 @@ void Gui::buildQueue(lv_obj_t* page) {
     const size_t n = strlen(buf);
     fmt(buf + n, sizeof buf - n, " · %u IM DRUCK", static_cast<unsigned>(q.printingTotal));
   }
-  caption(page, m_, buf);
+  caption(head, m_, buf);
   for (uint8_t i = 0; i < q.count && i < kMaxQueueItems; ++i) {
     const QueueItem& it = q.items[i];
     lv_obj_t* c = card(page, m_);
@@ -734,7 +769,7 @@ void Gui::buildQueue(lv_obj_t* page) {
 
 // --- Heute -------------------------------------------------------------------------------
 
-void Gui::buildToday(lv_obj_t* page) {
+void Gui::buildToday(lv_obj_t* head, lv_obj_t* page) {
   const UiData& d = data_;
   if (d.history == nullptr) {
     emptyState(page, m_, icon::kToday, "Heute unbekannt",
@@ -743,7 +778,7 @@ void Gui::buildToday(lv_obj_t* page) {
   }
   const HistorySnapshot& h = *d.history;
   char buf[96];
-  lv_obj_t* sum = hbox(page, m_.gap);
+  lv_obj_t* sum = hbox(head, m_.gap);
   struct Chip {
     const char* icon;
     uint16_t n;

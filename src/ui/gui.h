@@ -216,12 +216,17 @@ class Gui {
   uint64_t pageInputs(Tab t) const;
   PageShape overviewShape() const;
   PageShape printerShape() const;
-  void buildOverview(lv_obj_t* page);
+  void buildOverview(lv_obj_t* head, lv_obj_t* page);
   void fillOverview();
-  void buildPrinter(lv_obj_t* page);
+  void buildPrinter(lv_obj_t* head, lv_obj_t* page);
   void fillPrinter();
-  void buildQueue(lv_obj_t* page);
-  void buildToday(lv_obj_t* page);
+  /// The printer chips in the head while they fit one row, else on top of
+  /// the scrolling body.
+  void placeChips();
+  /// Shows the head of `t` if it has content, the body below it.
+  void showHead(Tab t);
+  void buildQueue(lv_obj_t* head, lv_obj_t* page);
+  void buildToday(lv_obj_t* head, lv_obj_t* page);
   void buildSettings(lv_obj_t* page);
   void buildSubPageContent();
   void syncSettingWidgets();
@@ -254,7 +259,10 @@ class Gui {
 
   lv_obj_t* main_ = nullptr;
   lv_obj_t* tabview_ = nullptr;
+  /// Per tab: the scrolling body, and the head above it that stays put
+  /// (alert banner, printer chips; hidden when empty).
   lv_obj_t* pages_[static_cast<size_t>(Tab::Count)] = {};
+  lv_obj_t* heads_[static_cast<size_t>(Tab::Count)] = {};
   lv_obj_t* railButtons_[static_cast<size_t>(Tab::Count)] = {};
   OverviewView overview_;
   PrinterView printer_;

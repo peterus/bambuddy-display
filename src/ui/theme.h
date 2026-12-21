@@ -76,9 +76,9 @@ struct Metrics {
   int16_t statusHeight = 64; ///< status bar of the main screen
   int16_t touchMin = 64;     ///< smallest touch target
   int16_t rowHeight = 68;    ///< settings rows
-  int16_t ring = 96;         ///< progress ring of an overview card
+  int16_t progressBar = 10;  ///< progress bar of an overview card (height)
   int16_t heroRing = 160;    ///< progress ring of the printer page
-  int16_t ringWidth = 10;    ///< arc stroke
+  int16_t ringWidth = 10;    ///< arc stroke (half the hero ring's)
   int16_t cardColumns = 2;   ///< overview cards per row
   int16_t swatch = 40;       ///< AMS colour swatch
   Fonts fonts;

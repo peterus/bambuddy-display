@@ -37,6 +37,7 @@ class FramebufferPanel : public Panel {
       memcpy(&fb[static_cast<size_t>((y + j) * w_ + x)], px + j * w, static_cast<size_t>(w) * 2);
     }
     ++pushes;
+    pushedPx += static_cast<uint64_t>(w) * static_cast<uint64_t>(h);
   }
   Color at(int x, int y) const { return fb[static_cast<size_t>(y * w_ + x)]; }
 
@@ -50,6 +51,7 @@ class FramebufferPanel : public Panel {
   int w_, h_;
   std::vector<Color> fb;
   unsigned pushes = 0, wakes = 0, sleeps = 0;
+  uint64_t pushedPx = 0;  ///< pixels drawn so far (the render cost probe)
   bool backlight = false;
   bool flipped = false;
   uint8_t brightness = 0;

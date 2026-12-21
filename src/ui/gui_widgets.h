@@ -75,6 +75,8 @@ void setWidth(lv_obj_t* o, int32_t width);
 void setHidden(lv_obj_t* o, bool hidden);
 /// A ring()'s value (percent < 0: track only) and colour.
 void setRing(lv_obj_t* arc, float percent, uint32_t colorHex);
+/// A bar()'s value (percent < 0: track only) and colour.
+void setBar(lv_obj_t* bar, float percent, uint32_t colorHex);
 
 }  // namespace ui
 }  // namespace pocket
