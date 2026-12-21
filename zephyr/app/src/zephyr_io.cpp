@@ -138,7 +138,11 @@ TouchSample ZephyrTouch::read() {
   TouchSample s;
   const uint32_t xy = static_cast<uint32_t>(atomic_get(&g_touchXY));
   const bool seen = atomic_set(&g_touchSeen, 0) != 0;
-  s.pressed = atomic_get(&g_touchDown) != 0 || seen;
+  const bool down = atomic_get(&g_touchDown) != 0;
+  s.pressed = down || seen;
+  // A tap within one pass gave the wake once: this pass hands on its press,
+  // the next one its release, without waiting for the loop's timeout.
+  if (seen && !down) k_sem_give(&g_touchEvent);
   s.rawX = static_cast<int16_t>(xy & 0xFFFF);
   s.rawY = static_cast<int16_t>(xy >> 16);
   int16_t x = CLAMP(s.rawX, 0, width_ - 1);

@@ -158,6 +158,15 @@ ZTEST(pocket_touch, test_report_wakes_the_loop) {
   report(310, 200, false);
   zassert_true(zp::ZephyrTouch::waitEvent(1000));
   (void)touch.read();
+  // A tap within one pass: one wake for both reports; the read that hands
+  // on the press wakes the loop again for the release.
+  report(50, 60, true);
+  report(50, 60, false);
+  zassert_true(zp::ZephyrTouch::waitEvent(0));
+  zassert_true(touch.read().pressed);
+  zassert_true(zp::ZephyrTouch::waitEvent(0));
+  zassert_false(touch.read().pressed);
+  zassert_false(zp::ZephyrTouch::waitEvent(0));
 }
 
 ZTEST_SUITE(pocket_touch, NULL, NULL, NULL, NULL, NULL);
