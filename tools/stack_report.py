@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""Worst-case stack depth of a firmware thread from GCC's call graph.
+
+Reads the -fcallgraph-info=su files (*.ci) of a build directory, resolves
+indirect calls (virtual calls of the app) by the method name at the call site,
+and prints the deepest call chain from a root function.
+"""
+import argparse
+import collections
+import glob
+import os
+import re
+import sys
+
+NODE = re.compile(r'node: \{ title: "([^"]+)" label: "([^"]*)"')
+EDGE = re.compile(r'edge: \{ sourcename: "([^"]+)" targetname: "([^"]+)"(?: label: "([^"]*)")?')
+BYTES = re.compile(r'\\n(\d+) bytes \(([^)]*)\)')
+CALLEE = re.compile(r'([A-Za-z_]\w*)\s*(?:<[^()]*>)?\s*\($')
+NAME = re.compile(r'([A-Za-z_]\w*)\(')
+
+
+def load(build):
+    frames, names, edges, indirect = {}, {}, collections.defaultdict(set), collections.defaultdict(list)
+    for path in glob.glob(os.path.join(build, '**', '*.ci'), recursive=True):
+        with open(path, errors='replace') as f:
+            text = f.read()
+        for title, label in NODE.findall(text):
+            m = BYTES.search(label)
+            name = label.split('\\n')[0]
+            sym = title.rsplit(':', 1)[-1]
+            names.setdefault(sym, name)
+            if m:
+                frames[sym] = max(frames.get(sym, 0), int(m.group(1)))
+        for src, dst, label in EDGE.findall(text):
+            src = src.rsplit(':', 1)[-1]
+            if dst == '__indirect_call':
+                indirect[src].append(label)
+            else:
+                edges[src].add(dst.rsplit(':', 1)[-1])
+    return frames, names, edges, indirect
+
+
+_lines = {}
+
+
+def callee_at(site):
+    """The called function's name at file:line:col (an indirect call)."""
+    try:
+        path, line, col = site.rsplit(':', 2)
+        if path not in _lines:
+            with open(path, errors='replace') as f:
+                _lines[path] = f.read().split('\n')
+        text = _lines[path][int(line) - 1]
+    except (OSError, ValueError, IndexError):
+        return None
+    col = int(col) - 1
+    # The column is the call's start (d_.client.fetch(...)) or its '('.
+    m = NAME.search(text, col)
+    if m and m.start() == col or (m and '(' not in text[col:m.start()] and ';' not in text[col:m.start()]):
+        return m.group(1)
+    m = CALLEE.search(text[:col + 1])
+    return m.group(1) if m else None
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('build', help='Zephyr build directory built with -fcallgraph-info=su')
+    ap.add_argument('--root', default='main', help='root symbol (default: main)')
+    ap.add_argument('--namespace', default='pocket::',
+                    help='indirect calls resolve to virtual functions of this namespace')
+    ap.add_argument('--budget', type=int, default=0, help='fail if the worst case exceeds it (bytes)')
+    ap.add_argument('--max-frame', type=int, default=0,
+                    help='fail if one function of the namespace has a larger frame (bytes)')
+    ap.add_argument('--exclude', action='append', default=[],
+                    help='regex of functions never called on this thread (e.g. the demo client)')
+    ap.add_argument('--link', action='append', default=[], metavar='[CALLER:]NAME=SYMBOL',
+                    help='an indirect call through NAME (a function pointer member, e.g. '
+                         'dispatch_cb), in CALLER only if given, may reach SYMBOL (repeatable)')
+    ap.add_argument('--unresolved', type=int, default=12, help='unresolved call names to list')
+    ap.add_argument('--top', type=int, default=15, help='largest frames to list')
+    args = ap.parse_args()
+
+    frames, names, edges, indirect = load(args.build)
+    if args.exclude:
+        skip = re.compile('|'.join(args.exclude))
+        for sym, name in names.items():
+            if skip.search(name):
+                edges[sym] = set()
+                frames[sym] = 0
+                names[sym] = name + ' [excluded]'
+    if not frames:
+        sys.exit(f'no .ci files with stack sizes under {args.build} (-fcallgraph-info=su?)')
+
+    # Virtual methods of the namespace by their unqualified name.
+    by_method = collections.defaultdict(set)
+    for sym, name in names.items():
+        if name.startswith('virtual ') and args.namespace in name:
+            m = re.search(r'::(~?\w+)\(', name)
+            if m:
+                by_method[m.group(1)].add(sym)
+    scoped = collections.defaultdict(set)
+    for link in args.link:
+        name, _, sym = link.partition('=')
+        if sym not in frames:
+            sys.exit(f'--link {link}: {sym} not found')
+        caller, _, name = name.rpartition(':')
+        if caller:
+            scoped[(caller, name)].add(sym)
+        else:
+            by_method[name].add(sym)
+    unresolved = collections.defaultdict(set)
+    for src, sites in indirect.items():
+        for site in sites:
+            target = callee_at(site)
+            if (src, target) in scoped:
+                edges[src] |= scoped[(src, target)]
+            elif target and target in by_method:
+                edges[src] |= by_method[target]
+            elif site:  # no location: a ROM function (memcpy, ...)
+                unresolved[src].add(target or site)
+
+    memo, state, cycles = {}, {}, set()
+
+    def depth(sym):
+        # Iterative DFS (deep graphs): returns (bytes, chain).
+        stack = [(sym, iter(sorted(edges.get(sym, ()))))]
+        state[sym] = 1
+        best = {sym: (0, None)}
+        while stack:
+            node, it = stack[-1]
+            nxt = next(it, None)
+            if nxt is None:
+                stack.pop()
+                d, child = best[node]
+                memo[node] = (frames.get(node, 0) + d, child)
+                state[node] = 2
+                if stack:
+                    parent = stack[-1][0]
+                    if memo[node][0] > best[parent][0]:
+                        best[parent] = (memo[node][0], node)
+                continue
+            if state.get(nxt) == 1:
+                cycles.add((node, nxt))  # recursion: counted once
+                continue
+            if state.get(nxt) == 2:
+                if memo[nxt][0] > best[node][0]:
+                    best[node] = (memo[nxt][0], nxt)
+                continue
+            state[nxt] = 1
+            best[nxt] = (0, None)
+            stack.append((nxt, iter(sorted(edges.get(nxt, ())))))
+        return memo[sym]
+
+    if args.root not in frames:
+        sys.exit(f'root {args.root} not found')
+    total, _ = depth(args.root)
+    print(f'worst-case stack from {args.root}: {total} bytes')
+    node, acc = args.root, 0
+    while node is not None:
+        acc += frames.get(node, 0)
+        print(f'  {frames.get(node, 0):6d} {acc:7d}  {names.get(node, node)[:150]}')
+        node = memo[node][1]
+    reach, todo = set(), [args.root]
+    while todo:
+        n = todo.pop()
+        if n not in reach:
+            reach.add(n)
+            todo.extend(edges.get(n, ()))
+    names_left = collections.Counter(t for n in reach for t in unresolved.get(n, ()))
+    if names_left:
+        print('unresolved indirect calls (not counted): ' +
+              ', '.join(f'{t} x{c}' for t, c in names_left.most_common(args.unresolved)))
+    if cycles:
+        print(f'recursion (counted once): {len(cycles)} back edges, e.g.')
+        for a, b in sorted(cycles)[:5]:
+            print(f'  {names.get(a, a)[:70]} -> {names.get(b, b)[:70]}')
+
+    own = sorted(((f, s) for s, f in frames.items() if args.namespace in names.get(s, '')), reverse=True)
+    print(f'largest frames in {args.namespace}:')
+    for f, s in own[:args.top]:
+        print(f'  {f:6d}  {names[s][:150]}')
+
+    failed = False
+    if args.budget and total > args.budget:
+        print(f'FAIL: worst case {total} > budget {args.budget}')
+        failed = True
+    if args.max_frame:
+        big = [(f, s) for f, s in own if f > args.max_frame]
+        for f, s in big:
+            print(f'FAIL: frame {f} > {args.max_frame}: {names[s][:150]}')
+        failed = failed or bool(big)
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == '__main__':
+    main()

@@ -13,6 +13,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <new>
+#include <type_traits>
+
 namespace pocket {
 
 // --- Capacities ------------------------------------------------------------
@@ -39,6 +42,17 @@ void copyString(char* dst, size_t dstSize, const char* src);
 template <size_t N>
 inline void copyString(char (&dst)[N], const char* src) {
   copyString(dst, N, src);
+}
+
+/// Resets `v` to a default-constructed T in place. `v = T{}` builds the
+/// temporary on the stack first and copies it: for the multi-KB snapshots
+/// (PollSnapshot, AlertEventList, ...) that cost the main thread several KB
+/// of stack per frame and overflowed its 16 KB (docs/zephyr.md, "Main
+/// thread stack").
+template <typename T>
+inline void resetValue(T& v) {
+  static_assert(std::is_trivially_destructible<T>::value, "reset in place skips the destructor");
+  ::new (static_cast<void*>(&v)) T();
 }
 
 // --- Printers --------------------------------------------------------------

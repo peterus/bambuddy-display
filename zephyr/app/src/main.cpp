@@ -172,8 +172,17 @@ bool secretsSeed(DeviceConfig& c) {
 #endif
 }
 
-/// One boot line about the config; secrets masked.
-void logConfig() {
+/// Loads the device config (seeded from secrets.h if there is one). Not
+/// inlined, as logConfig(): main()'s frame stays under the whole app.
+__attribute__((noinline)) void beginConfig() {
+  DeviceConfig seed;
+  const bool haveSeed = secretsSeed(seed);
+  g_config.begin(haveSeed ? &seed : nullptr);
+}
+
+/// One boot line about the config; secrets masked. Not inlined: its config
+/// copy must not stay in main()'s frame, below the app's whole stack.
+__attribute__((noinline)) void logConfig() {
   const DeviceConfig c = g_config.current();
   char key[24];
   maskApiKey(c.apiKey, key, sizeof key);
@@ -184,6 +193,26 @@ void logConfig() {
          ssid[0] != '\0' ? ssid : "-", c.serverUrl[0] != '\0' ? c.serverUrl : "-",
          key[0] != '\0' ? key : "-", c.ntpServer[0] != '\0' ? c.ntpServer : "-", c.timeZone);
 }
+#endif
+
+#ifdef CONFIG_POCKET_STACK_LOG
+/// The main stack's high-water mark: at the first call, then once a minute
+/// (docs/zephyr.md, "Main thread stack").
+void logMainStack() {
+  static int64_t last;
+  static bool logged;
+  const int64_t now = k_uptime_get();
+  if (logged && now - last < 60 * 1000) return;
+  logged = true;
+  last = now;
+  size_t unused = 0;
+  if (k_thread_stack_space_get(k_current_get(), &unused) != 0) return;
+  const size_t size = k_current_get()->stack_info.size;
+  printk("[stack] main used=%u of %u B\n", static_cast<unsigned>(size - unused),
+         static_cast<unsigned>(size));
+}
+#else
+void logMainStack() {}
 #endif
 
 UiContext uiContext() {
@@ -236,13 +265,9 @@ int main() {
   g_power.begin();  // reset cause, watchdog — first
   g_clock.begin();
 #ifndef CONFIG_POCKET_DEMO
-  {
-    DeviceConfig seed;
-    const bool haveSeed = secretsSeed(seed);
-    g_config.begin(haveSeed ? &seed : nullptr);
-    // From now on the shell may edit it (App applies the changes).
-    zp::shellAttach(g_config);
-  }
+  beginConfig();
+  // From now on the shell may edit it (App applies the changes).
+  zp::shellAttach(g_config);
 #endif
   g_buzzer.begin();
   g_speaker.begin();
@@ -287,6 +312,7 @@ int main() {
   for (;;) {
     app.loop();
     zp::perf::loopPass();
+    logMainStack();
     // 10 ms, or less: a touch report (press, move, release) ends the wait,
     // so the next pass hands it to LVGL at once. A report that came during
     // the pass (a drag) would end it at once, pass after pass: the threads

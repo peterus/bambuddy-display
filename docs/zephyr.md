@@ -585,10 +585,70 @@ On the device, `[perf]` shows the effect (`CONFIG_POCKET_PERF_LOG`): while a
 finger drags a page, `px` is the share of the screen per frame and
 `render` the drawing time per frame.
 
+### Main thread stack
+
+The app, the poll, the JSON parser and LVGL's drawing all run on the main
+thread (`CONFIG_MAIN_STACK_SIZE=16384`, `zephyr/app/prj.conf`; 8 KB more
+would cost 2 % of the internal RAM).
+
+**Large values are never built on the stack.** `x = PollSnapshot{}` first
+builds the temporary in the function's frame and then copies it: 3 KB
+(`PollSnapshot`), 4 KB (`AlertEventList`), 2.7 KB (`AlertLog`). With them,
+`wake()`, `runCycle()`, `pollAll()` and `evaluateAlerts()` each had a 3-4 KB
+frame, nested in one poll. From the device config store on (its config
+copies added ~1 KB in `main()` and `begin()`, under the poll) that was more
+than the 16 KB: the 7" overflowed ~1 s into the first poll, seen as a
+"LoadProhibited" in another thread. The rules since:
+
+- reset with `resetValue(x)` (`src/core/model.h`, placement new, no
+  temporary), not `x = T{}`;
+- a snapshot fetched into a local (to keep the old one on failure) is
+  fetched in its own `noinline` function (`App::fetchQueue()`,
+  `App::fetchHistory()`), not in a frame that is live under the poll;
+- a `DeviceConfig` copy (472 B) likewise (`App::applyStoredConfig()`,
+  `logConfig()` in `main.cpp`): `main()`'s and `begin()`'s frames stay
+  under everything.
+
+**Worst case from the call graph.** The firmware build with
+`-DEXTRA_CFLAGS=-fcallgraph-info=su -DEXTRA_CXXFLAGS=-fcallgraph-info=su`
+writes GCC's call graph with every function's frame (`.ci` files);
+`tools/check_main_stack.sh <build dir>` (`tools/stack_report.py`) adds the
+virtual calls of the app (by method name) and LVGL's and the sockets'
+function pointers, and prints the deepest chain from `main()`. CI runs it
+on all four CrowPanel builds: at most 8 KB (half the stack: recursion in
+the JSON parser is counted once, interrupt frames not at all) and no app
+function over a 2 KB frame.
+
+| build | worst case from `main()` |
+|---|---|
+| 7", before the config store (aa54275) | 15,888 B |
+| 7", with it (24dffbd): overflow | 16,832 B (`wake()` → `runCycle()` → `pollAll()` → status → JSON parser) |
+| now, 7" and 5" battery | 6,048 B (`fetchQueue()` → HTTP → JSON parser → socket send) |
+
+`test/test_stack` runs a whole power-on wake (real HTTP client over the
+Bambuddy fixtures, alert engine) on a painted host stack: 10.8 KB on the
+host (x86-64, -O0, sanitizers), 48 KB with the temporaries; budget 16 KB.
+
+**On the device** (`zephyr/app/debug-stack.conf`):
+
+```sh
+west build -p -b crowpanel_advance_7/esp32s3/procpu $APP -d build-7 \
+  -- -DEXTRA_CONF_FILE=debug-stack.conf
+```
+
+- `CONFIG_STACK_SENTINEL`: an overflow ends in "ZEPHYR FATAL ERROR 2:
+  Stack overflow ... Current thread: main" instead of corrupting the
+  memory below the stack (the ESP32-S3 has no MPU for
+  `CONFIG_HW_STACK_PROTECTION`);
+- `CONFIG_POCKET_STACK_LOG`: `[stack] main used=N of 16384 B` after the
+  first wake and then once a minute (the high-water mark of the painted
+  stack).
+
 ### Tests: host tests and twister
 
-19 Unity suites (one per `test/test_*/`) test the shared code on the host: parsers, the app
-state machine, device config, scheduler, alerts, HTTP, OTA logic and GUI screenshot tests.
+21 Unity suites (one per `test/test_*/`) test the shared code on the host: parsers, the app
+state machine, device config, scheduler, alerts, HTTP, OTA logic, the main stack of a wake
+and GUI screenshot tests.
 They are portable C++, touch no Zephyr API, and build with plain CMake
 (`test/CMakeLists.txt`, ASan + UBSan); porting them to ztest would only
 add a west workspace to every test run:

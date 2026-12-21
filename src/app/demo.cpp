@@ -150,7 +150,7 @@ HistoryItem historyItem(int32_t id, const char* printer, int32_t printerId, cons
 }  // namespace
 
 FetchResult DemoClient::fetchPrinters(PrinterList& out) {
-  out = PrinterList{};
+  resetValue(out);
   const char* names[] = {"Demo P1S", "Demo A1", "Demo X1C"};
   const char* models[] = {"P1S", "A1", "X1C"};
   for (int32_t i = 0; i < 3; ++i) {
@@ -177,7 +177,7 @@ FetchResult DemoClient::fetchStatus(int32_t printerId, PrinterStatus& out, AmsIn
 
 FetchResult DemoClient::fetchHistory(const char* /*day*/, int64_t dayStartEpoch,
                                      int64_t dayEndEpoch, HistorySnapshot& out) {
-  out = HistorySnapshot{};
+  resetValue(out);
   // Anchored on local noon, so the list is the same whenever it is fetched
   // (in the morning these end times lie in the future; demo data only).
   const int64_t t = dayStartEpoch + (dayEndEpoch - dayStartEpoch) / 2;
@@ -204,7 +204,7 @@ FetchResult DemoClient::fetchCameraSnapshot(int32_t /*printerId*/, const char* /
 }
 
 FetchResult DemoClient::fetchPendingQueue(int32_t /*printerId*/, QueueSnapshot& out) {
-  out = QueueSnapshot{};
+  resetValue(out);
   out.items[0] = queueItem(11, kP1S, "Demo P1S", "Halterung_v3", 1, 2 * 3600 + 15 * 60);
   out.items[1] = queueItem(12, -1, "", "Schraubendreher-Ablage", 2, 5 * 3600);
   copyString(out.items[1].waitingReason, "Waiting for a free printer");

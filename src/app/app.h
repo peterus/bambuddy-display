@@ -311,8 +311,12 @@ class App {
   void handleTouch(const TouchSample& t);
   /// Runs what the view asked for.
   void handleAction(ViewAction action);
+  /// The pending queue. Its own frame (not inlined): the snapshot local
+  /// must not sit under pollAll() on the main thread's stack.
+  __attribute__((noinline)) void fetchQueue();
   /// Today's prints, if due (display on, clock set; see kHistoryRefreshSec).
-  void fetchHistory(bool force);
+  /// Not inlined, as fetchQueue().
+  __attribute__((noinline)) void fetchHistory(bool force);
   /// Fetches the camera snapshot the view asked for and reports it.
   void runCamera();
   /// Settings from the GUI: apply, mark for saving.
@@ -323,6 +327,9 @@ class App {
   /// the source id. `atBoot`: before the persisted state is loaded (nothing
   /// to drop or rejoin yet).
   void applyDeviceConfig(const DeviceConfig& c, bool atBoot);
+  /// applyDeviceConfig() of the stored config at boot. Not inlined: the
+  /// config copy must not stay in begin()'s frame under the first wake.
+  __attribute__((noinline)) void applyStoredConfig();
   /// Runs a requested Wi-Fi scan (`scans`) and saves and applies a config
   /// change made by another thread (AppExtras::config).
   void pollConfig(bool scans);

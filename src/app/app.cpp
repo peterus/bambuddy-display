@@ -133,10 +133,10 @@ uint32_t App::awakeMs() { return d_.clock.millis() - wakeStartMs_; }
 
 void App::begin() {
   // The data source id comes from the config: before the state is loaded.
-  if (x_.config != nullptr) applyDeviceConfig(x_.config->current(), true);
+  if (x_.config != nullptr) applyStoredConfig();
   loadResult_ = loadRecord(d_.store, kPersistentStateVersion, state_);
   if (loadResult_ == LoadResult::Ok && state_.sourceId != cfg_.sourceId) {
-    state_ = PersistentState{};
+    resetValue(state_);
     loadResult_ = LoadResult::Empty;
   }
   state_.sourceId = cfg_.sourceId;
@@ -229,6 +229,8 @@ uint32_t hashStrings(std::initializer_list<const char*> parts) {
 
 }  // namespace
 
+void App::applyStoredConfig() { applyDeviceConfig(x_.config->current(), true); }
+
 void App::applyDeviceConfig(const DeviceConfig& c, bool atBoot) {
   const uint32_t wifiHash = hashStrings({c.wifiSsid, c.wifiPassword});
   const uint32_t serverHash = hashStrings({c.serverUrl, c.apiKey});
@@ -272,20 +274,20 @@ void App::applyDeviceConfig(const DeviceConfig& c, bool atBoot) {
   if (wifiChanged) {
     // Another network: drop the link to the old one and its channel.
     d_.wifi.disconnect();
-    state_.wifi = WifiCache{};
+    resetValue(state_.wifi);
     model_.device.ip[0] = '\0';
   }
   if (sourceId != cfg_.sourceId) {
     // Another server: its data, alerts and history are not this one's (as
     // a reboot with another source would drop them, see begin()).
     cfg_.sourceId = base_.sourceId = state_.sourceId = sourceId;
-    state_.lastGoodPoll = PollSnapshot{};
+    resetValue(state_.lastGoodPoll);
     state_.lastSuccessEpoch = 0;
-    state_.alerts = AlertState{};
-    state_.log = AlertLog{};
-    current_ = PollSnapshot{};
+    resetValue(state_.alerts);
+    resetValue(state_.log);
+    resetValue(current_);
     queueValid_ = amsValid_ = historyValid_ = false;
-    events_ = AlertEventList{};
+    resetValue(events_);
     if (mode_ == AppMode::Alerting) {
       tone_.stop();
       alertBeeping_ = false;
@@ -386,13 +388,13 @@ int32_t App::minutesLeft() const {
 void App::wake(WakeCause cause) {
   wakeStartMs_ = d_.clock.millis();
   lastInputMs_ = wakeStartMs_;
-  current_ = PollSnapshot{};
+  resetValue(current_);
   queueValid_ = false;
   amsValid_ = false;
   historyValid_ = false;
   historyTried_ = false;
   ntpTried_ = false;
-  events_ = AlertEventList{};
+  resetValue(events_);
   model_.connection = ConnectionView{};
   model_.connection.ssid = d_.wifi.ssid();
   model_.device.wakeCause = cause;
@@ -416,7 +418,7 @@ void App::wake(WakeCause cause) {
       bump(state_.watchdogStreak);
       // The hang may have been the fast reconnect itself: search the network
       // instead of retrying the cached AP.
-      state_.wifi = WifiCache{};
+      resetValue(state_.wifi);
       break;
     case WakeCause::PowerOn:
       state_.motionStreak = 0;
@@ -654,7 +656,7 @@ uint8_t App::runCycle(bool showSteps, bool firstOfWake) {
     d_.power.feedWatchdog();
   } else {
     model_.device.ip[0] = '\0';
-    current_ = PollSnapshot{};
+    resetValue(current_);
     current_.epoch = now();
     current_.outcome = PollOutcome::Unreachable;
     cv.server = cv.apiKey = cv.data = StepState::Skipped;
@@ -686,10 +688,7 @@ uint8_t App::runCycle(bool showSteps, bool firstOfWake) {
   if (current_.outcome == PollOutcome::Ok) {
     state_.lastGoodPoll = current_;
     state_.lastSuccessEpoch = current_.epoch;
-    QueueSnapshot q;
-    queueValid_ = d_.client.fetchPendingQueue(-1, q).ok();
-    if (queueValid_) queue_ = q;
-    d_.power.feedWatchdog();
+    fetchQueue();
     amsValid_ = true;
     fetchHistory(historyForce_);
   } else {
@@ -701,7 +700,7 @@ uint8_t App::runCycle(bool showSteps, bool firstOfWake) {
 
   if (!configured_) {
     // Not a failing server: none is set up. No alert, nothing logged.
-    events_ = AlertEventList{};
+    resetValue(events_);
   } else if (current_.outcome == PollOutcome::Ok || firstOfWake) {
     evaluateAlerts(current_, cfg_.alerts, state_.alerts, events_);
     // Switched-off kinds still update the engine state (no re-alert when
@@ -712,7 +711,7 @@ uint8_t App::runCycle(bool showSteps, bool firstOfWake) {
     // Failed refreshes while awake (every kInteractiveRefreshSec) must not
     // count towards the "N failed polls in a row" server alert, which is
     // meant per scheduled poll; the user sees the failure on screen anyway.
-    events_ = AlertEventList{};
+    resetValue(events_);
   }
   samplePower();
   lastPollMs_ = d_.clock.millis();
@@ -725,6 +724,13 @@ uint8_t App::runCycle(bool showSteps, bool firstOfWake) {
     d_.view.showConnection(model_);
   }
   return events_.count;
+}
+
+void App::fetchQueue() {
+  QueueSnapshot q;
+  queueValid_ = d_.client.fetchPendingQueue(-1, q).ok();
+  if (queueValid_) queue_ = q;
+  d_.power.feedWatchdog();
 }
 
 void App::fetchHistory(bool force) {

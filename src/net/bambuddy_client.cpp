@@ -103,8 +103,8 @@ bool buildHistoryPath(const char* day, const char* tz, int limit, char* buf, siz
 
 PollSnapshot& pollAll(IBambuddyClient& client, int64_t nowEpoch, PollSnapshot& snap,
                       AmsSnapshot* ams) {
-  snap = PollSnapshot{};
-  if (ams != nullptr) *ams = AmsSnapshot{};
+  resetValue(snap);
+  if (ams != nullptr) resetValue(*ams);
   snap.epoch = nowEpoch;
 
   PrinterList printers;
@@ -121,8 +121,8 @@ PollSnapshot& pollAll(IBambuddyClient& client, int64_t nowEpoch, PollSnapshot& s
     AmsInfo* a = ams != nullptr ? &ams->printers[snap.printerCount] : nullptr;
     r = client.fetchStatus(p.id, st, a);
     if (!r.ok()) {
-      st = PrinterStatus{};
-      if (a != nullptr) *a = AmsInfo{};
+      resetValue(st);
+      if (a != nullptr) resetValue(*a);
       if (r.error != FetchError::HttpStatus && r.error != FetchError::Parse) {
         // Transport or auth failure: the whole poll is unusable.
         snap.outcome = toPollOutcome(r.error);
