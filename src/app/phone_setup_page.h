@@ -7,6 +7,14 @@
 
 namespace pocket {
 
+/// The page's policy: only its own script (by hash: update it with the
+/// script, test_phone_setup checks it), its own styles and requests to the
+/// device itself.
+constexpr const char* kPhoneSetupCsp =
+    "default-src 'none'; script-src 'sha256-+0BNvdN1sDGxpDJfVEj18bcyf0VwV3LbAT8claUuCTU='; "
+    "style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; "
+    "frame-ancestors 'none'; base-uri 'none'";
+
 constexpr char kPhoneSetupPage[] = R"HTML(<!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">

@@ -63,14 +63,18 @@ FormResult formValue(const char* body, size_t len, const char* name, char* out, 
 /// characters escaped) to `buf`. Returns the length, 0 if it does not fit.
 size_t jsonEscape(const char* s, char* buf, size_t size);
 
+/// The Content-Security-Policy of a response that runs no script.
+constexpr const char* kStrictCsp = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'";
+
 /// Status line and headers of a response with a body of `bodyLen` bytes:
 /// Content-Type, Content-Length, Connection: close, no caching, and the
-/// security headers (no sniffing, no framing, no referrer, a strict
-/// Content-Security-Policy). No CORS headers: other origins cannot read a
-/// response or send the custom header. `extra` (may be null) is one more
-/// header line without CRLF. Returns the length, 0 if it does not fit.
+/// security headers (no sniffing, no framing, no referrer, the
+/// Content-Security-Policy `csp`). No CORS headers: other origins cannot
+/// read a response or send the custom header. `extra` (may be null) is one
+/// more header line without CRLF. Returns the length, 0 if it does not fit.
 size_t formatResponseHead(char* buf, size_t size, int status, const char* contentType,
-                          size_t bodyLen, const char* extra = nullptr);
+                          size_t bodyLen, const char* extra = nullptr,
+                          const char* csp = kStrictCsp);
 
 /// "OK", "Bad Request", ... for the status codes the server uses.
 const char* statusText(int status);

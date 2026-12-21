@@ -284,8 +284,10 @@ Bambuddy URL, the API key and, folded away, a new Wi-Fi network; empty
 fields stay unchanged. The values are validated and stored through the
 `ConfigService` (all or nothing, like the shell); the dialog closes and the
 screen's connection test runs. Its outcome is shown on the display and
-returned to the phone. A new Wi-Fi network is answered at once (the device
-is about to leave the network the phone is on); the display shows the test.
+returned to the phone (in the wizard, if a value is still missing, the
+wizard goes on to that step instead). A new Wi-Fi network is checked and
+answered first and stored 1.5 s later (once stored, the device leaves the
+network the phone is on); the display shows the test.
 Without Wi-Fi (no network set, or the join failed) the dialog explains
 that the WLAN step comes first; there is no access-point mode.
 
@@ -295,10 +297,13 @@ on the 7"), needs iterable resource sections, HTTP/2 framing code and more
 socket descriptors, and is meant to run all the time. The feature needs one
 page and one POST for a few minutes. The server here is polled from the
 app's loop (no thread, no stack), keeps one connection at a time, and its
-3.5 KB request buffer lives in PSRAM; the request parser and form decoder
+3.5 KB request buffer and the server object live in PSRAM; while the
+connection test runs, only the held answer's socket stays open
+(`CONFIG_NET_MAX_CONN=6` leaves room next to DHCP, DNS, SNTP and the
+Bambuddy client); the request parser and form decoder
 (`src/net/http_server.h`) are plain functions on buffers, unit tested on
 the host (`test/test_phone_setup`). Cost on the 7" (Zephyr v4.5.1): internal
-RAM +128 B, PSRAM +3.5 KB, image +7.1 KB (QR code generator included).
+RAM +112 B, PSRAM +4 KB, image +7.3 KB (QR code generator included).
 
 Security — the server is reachable from the whole LAN while it runs, so:
 
@@ -307,8 +312,12 @@ Security — the server is reachable from the whole LAN while it runs, so:
 - the PIN comes from the hardware RNG (`sys_csrand_get()`, uniform over
   000000–999999), is compared in constant time and is single-use (a stored
   submission consumes it). 5 wrong PINs: a new PIN on the display and no
-  attempt for 30 s; after 3 such lockouts the server stops. A correct PIN
-  with invalid values keeps the PIN (the reason goes back to the phone);
+  attempt for 30 s; after 3 such lockouts the server stops — at most 15
+  guesses of 10^6 per session. The limit is global, not per client: anyone
+  on the LAN can end a session with 15 bad requests (a nuisance only; the
+  user restarts it, and such a host could disturb the Wi-Fi anyway). A
+  correct PIN with invalid values keeps the PIN (the reason goes back to
+  the phone);
 - changes only by POST, with `Content-Type:
   application/x-www-form-urlencoded` and the header `X-Pocket-Setup: 1`:
   a page of another origin cannot send that header without a CORS
@@ -317,9 +326,12 @@ Security — the server is reachable from the whole LAN while it runs, so:
   DNS-rebinding page under another name gets 421;
 - nothing stored is ever sent: the page is static, no field is prefilled,
   no request returns a value; responses carry `Cache-Control: no-store`, a
-  strict Content-Security-Policy, `X-Frame-Options: DENY`;
-- head ≤ 2 KB, 40 header lines, body ≤ 1 KB, one connection at a time, 5 s
-  to send a request; the buffer is wiped after each request, and the log
+  Content-Security-Policy that allows only the page's own script (by its
+  SHA-256, checked by a host test) and requests to the device,
+  `X-Frame-Options: DENY`;
+- head ≤ 2 KB, 40 header lines, body ≤ 1 KB, one connection at a time
+  (backlog 2), 5 s to send a request, 1.5 s for a connection that sends
+  nothing (a browser's pre-connect must not block the real request); the buffer is wiped after each request, and the log
   names keys, never values or the PIN.
 
 **Trade-off: plain HTTP.** The key and the Wi-Fi password cross the LAN

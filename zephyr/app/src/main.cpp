@@ -109,14 +109,18 @@ __attribute__((section(".ext_ram.bss")))
 #endif
 ConfigService g_config(kSettingsArea >= 0 ? &g_flash : nullptr, &g_configLock);
 // "Am Handy eingeben" (app/phone_setup.h): runs only while its dialog is
-// up. Its request / answer buffer (3.5 KB) in PSRAM where there is one;
-// only the app thread uses it.
+// up. It and its request / answer buffer (3.5 KB) in PSRAM where there is
+// one; only the app thread uses them.
 zp::ZephyrTcpListener g_setupSocket;
 zp::ZephyrRandom g_random;
 #ifdef CONFIG_ESP_SPIRAM
 __attribute__((section(".ext_ram.bss")))
 #endif
 char g_setupBuf[kPhoneSetupBufferBytes];
+// ~450 bytes (a Wi-Fi submission waits in it for its answer to go out).
+#ifdef CONFIG_ESP_SPIRAM
+__attribute__((section(".ext_ram.bss")))
+#endif
 PhoneSetup g_phone(g_setupSocket, g_wifi, g_clock, g_random, g_config, g_setupBuf,
                    sizeof g_setupBuf, logLine);
 // What the GUI's setup wizard and Netzwerk / Bambuddy pages edit.

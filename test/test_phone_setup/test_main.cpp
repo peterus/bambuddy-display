@@ -12,6 +12,8 @@
 
 #include "app/config_service.h"
 #include "app/phone_setup.h"
+#include "app/phone_setup_page.h"
+#include "core/sha256.h"
 #include "fake_phone.h"
 #include "net/http_server.h"
 
@@ -475,19 +477,64 @@ void test_wifi_change_answers_at_once() {
   Rig r;
   setupConfig(r.config);
   TEST_ASSERT_TRUE(r.server.start());
-  r.net.push(post("pin=123456&ssid=Neues+Netz&pass=geheim123"));
+  const uint32_t change = r.config.changeSeq();
+  r.net.push(post("pin=123456&ssid=Neues+Netz&pass=geheim123&key=bb_newkey12345678"));
   r.pump();
-  TEST_ASSERT_EQUAL_STRING("Neues Netz", r.config.current().wifiSsid);
-  TEST_ASSERT_EQUAL_STRING("geheim123", r.config.current().wifiPassword);
-  TEST_ASSERT_EQUAL_STRING("bb_storedkeyvalue9876", r.config.current().apiKey);
+  // Answered first; stored only once the answer is out (storing it makes
+  // the device leave the phone's network).
   TEST_ASSERT_TRUE(startsWith(r.last(), "HTTP/1.1 200 "));
   TEST_ASSERT_TRUE(has(r.last(), "\"ok\":true"));
   TEST_ASSERT_FALSE(has(r.last(), "geheim123"));
+  TEST_ASSERT_EQUAL_UINT32(change, r.config.changeSeq());
+  TEST_ASSERT_EQUAL_STRING("home", r.config.current().wifiSsid);
+  TEST_ASSERT_EQUAL(PhoneSetupState::Waiting, r.status().state);
+  TEST_ASSERT_EQUAL_STRING("", r.status().pin);  // used up
+  // No other request meanwhile.
+  r.net.push(get("/"));
+  r.clock.advanceMs(kPhoneSetupApplyDelayMs - 1);
+  r.pump();
+  TEST_ASSERT_EQUAL(1u, r.net.waiting.size());
+  TEST_ASSERT_EQUAL_STRING("home", r.config.current().wifiSsid);
+  r.clock.advanceMs(1);
+  r.pump();
+  TEST_ASSERT_EQUAL_STRING("Neues Netz", r.config.current().wifiSsid);
+  TEST_ASSERT_EQUAL_STRING("geheim123", r.config.current().wifiPassword);
+  TEST_ASSERT_EQUAL_STRING("bb_newkey12345678", r.config.current().apiKey);
+  // Nothing of it left in the object.
+  TEST_ASSERT_NULL(memmem(&r.server, sizeof r.server, "geheim123", 9));
+  TEST_ASSERT_NULL(memmem(&r.server, sizeof r.server, "bb_newkey", 9));
   const PhoneSetupStatus s = r.status();
   TEST_ASSERT_EQUAL(PhoneSetupState::Done, s.state);
   TEST_ASSERT_TRUE(s.wifiChanged);
-  TEST_ASSERT_FALSE(s.serverChanged);
+  TEST_ASSERT_TRUE(s.serverChanged);
   TEST_ASSERT_FALSE(r.net.opened);
+}
+
+void test_wifi_change_with_a_bad_password_is_refused_at_once() {
+  Rig r;
+  setupConfig(r.config);
+  TEST_ASSERT_TRUE(r.server.start());
+  r.net.push(post("pin=123456&ssid=Neu&pass=kurz"));
+  r.pump();
+  TEST_ASSERT_TRUE(startsWith(r.last(), "HTTP/1.1 422 "));
+  TEST_ASSERT_TRUE(has(r.last(), "WLAN-Passwort: Mindestens 8 Zeichen"));
+  r.clock.advanceMs(kPhoneSetupApplyDelayMs);
+  r.pump();
+  TEST_ASSERT_EQUAL_STRING("home", r.config.current().wifiSsid);
+  TEST_ASSERT_EQUAL_STRING("123456", r.status().pin);
+}
+
+void test_stop_with_a_pending_wifi_change_stores_nothing() {
+  Rig r;
+  setupConfig(r.config);
+  TEST_ASSERT_TRUE(r.server.start());
+  r.net.push(post("pin=123456&ssid=Neu&pass=geheim123"));
+  r.pump();
+  r.server.stop();
+  r.clock.advanceMs(kPhoneSetupApplyDelayMs);
+  r.pump();
+  TEST_ASSERT_EQUAL_STRING("home", r.config.current().wifiSsid);
+  TEST_ASSERT_NULL(memmem(&r.server, sizeof r.server, "geheim123", 9));
 }
 
 void test_open_network_and_password_without_name() {
@@ -498,6 +545,8 @@ void test_open_network_and_password_without_name() {
   TEST_ASSERT_TRUE(startsWith(r.last(), "HTTP/1.1 422 "));
   TEST_ASSERT_TRUE(has(r.last(), "\"retry\":true"));
   r.net.push(post("pin=123456&ssid=Cafe&pass="));
+  r.pump();
+  r.clock.advanceMs(kPhoneSetupApplyDelayMs);
   r.pump();
   TEST_ASSERT_EQUAL_STRING("Cafe", r.config.current().wifiSsid);
   TEST_ASSERT_EQUAL_STRING("", r.config.current().wifiPassword);
@@ -623,6 +672,143 @@ void test_stop_closes_everything() {
   TEST_ASSERT_EQUAL_STRING("777777", r.status().pin);
 }
 
+// --- Round-1 review regressions -----------------------------------------------------------
+
+namespace {
+
+/// A clock that moves on with every reading (as a real one between two
+/// calls in the same pass).
+class TickingClock : public FakeClock {
+ public:
+  uint32_t millis() override { return ms++; }
+};
+
+std::string base64(const uint8_t* p, size_t n) {
+  static const char* a = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  std::string out;
+  for (size_t i = 0; i < n; i += 3) {
+    uint32_t v = static_cast<uint32_t>(p[i]) << 16;
+    if (i + 1 < n) v |= static_cast<uint32_t>(p[i + 1]) << 8;
+    if (i + 2 < n) v |= p[i + 2];
+    out += a[(v >> 18) & 63];
+    out += a[(v >> 12) & 63];
+    out += i + 1 < n ? a[(v >> 6) & 63] : '=';
+    out += i + 2 < n ? a[v & 63] : '=';
+  }
+  return out;
+}
+
+}  // namespace
+
+void test_held_answer_survives_a_moving_clock() {
+  FakeListener net;
+  LanWifi wifi;
+  wifi.connected = true;
+  TickingClock clock;
+  FakeRandom random;
+  random.values = {123456};
+  ConfigService config{nullptr};
+  static char buf[kPhoneSetupBufferBytes];
+  PhoneSetup server{net, wifi, clock, random, config, buf, sizeof buf};
+  TEST_ASSERT_TRUE(server.start());
+  net.push(post("pin=123456&key=bb_newkey12345678"));
+  for (int i = 0; i < 8; ++i) server.poll();
+  PhoneSetupStatus s;
+  server.status(s);
+  TEST_ASSERT_EQUAL(PhoneSetupState::Testing, s.state);
+  TEST_ASSERT_TRUE(net.connected);
+  TEST_ASSERT_TRUE(net.out.empty());  // not the timeout answer
+  server.finish(true, "Verbindung erfolgreich");
+  for (int i = 0; i < 4; ++i) server.poll();
+  TEST_ASSERT_TRUE(has(net.closed.back(), "Verbindung erfolgreich"));
+}
+
+void test_listening_stops_while_the_test_runs() {
+  Rig r;
+  TEST_ASSERT_TRUE(r.server.start());
+  r.net.push(post("pin=123456&key=bb_newkey12345678"));
+  r.pump();
+  TEST_ASSERT_EQUAL(PhoneSetupState::Testing, r.status().state);
+  TEST_ASSERT_FALSE(r.net.opened);
+  TEST_ASSERT_TRUE(r.net.connected);
+}
+
+void test_idle_connection_gives_way_sooner() {
+  Rig r;
+  TEST_ASSERT_TRUE(r.server.start());
+  r.net.push("");  // a pre-connect
+  r.net.push(get("/"));
+  r.pump();
+  TEST_ASSERT_TRUE(r.net.connected);
+  r.clock.advanceMs(kPhoneSetupIdleMs - 1);
+  r.pump();
+  TEST_ASSERT_TRUE(r.net.closed.empty());
+  r.clock.advanceMs(1);
+  r.pump();  // dropped without an answer, the next one served
+  TEST_ASSERT_EQUAL(2u, r.net.closed.size());
+  TEST_ASSERT_EQUAL_STRING("", r.net.closed[0].c_str());
+  TEST_ASSERT_TRUE(startsWith(r.last(), "HTTP/1.1 200 "));
+}
+
+void test_request_read_after_a_long_pass() {
+  Rig r;
+  TEST_ASSERT_TRUE(r.server.start());
+  r.net.holdReads = true;
+  r.net.push(get("/"));
+  r.pump();
+  TEST_ASSERT_TRUE(r.net.connected);
+  // The app blocked for seconds (a connection test); the request is there.
+  r.clock.advanceMs(kPhoneSetupReadMs + 1000);
+  r.net.holdReads = false;
+  r.pump();
+  TEST_ASSERT_TRUE(startsWith(r.last(), "HTTP/1.1 200 "));
+}
+
+void test_half_closed_client_is_answered() {
+  Rig r;
+  TEST_ASSERT_TRUE(r.server.start());
+  FakeListener::Peer p;
+  p.in = get("/");
+  p.closeAfter = true;
+  r.net.waiting.push_back(p);
+  r.pump();
+  TEST_ASSERT_TRUE(startsWith(r.last(), "HTTP/1.1 200 "));
+}
+
+void test_stop_answers_a_waiting_phone() {
+  Rig r;
+  TEST_ASSERT_TRUE(r.server.start());
+  r.net.push(post("pin=123456&key=bb_newkey12345678"));
+  r.pump();
+  TEST_ASSERT_EQUAL(PhoneSetupState::Testing, r.status().state);
+  r.server.stop();
+  TEST_ASSERT_TRUE(has(r.last(), "\"ok\":true"));
+  TEST_ASSERT_TRUE(has(r.last(), "Display"));
+  TEST_ASSERT_FALSE(r.server.active());
+}
+
+void test_page_script_matches_the_csp_hash() {
+  const std::string page = kPhoneSetupPage;
+  const size_t a = page.find("<script>") + 8;
+  const size_t b = page.find("</script>");
+  TEST_ASSERT_TRUE(a > 8 && b != std::string::npos);
+  uint8_t d[kSha256Len];
+  sha256(page.data() + a, b - a, d);
+  const std::string want = "'sha256-" + base64(d, sizeof d) + "'";
+  TEST_ASSERT_TRUE_MESSAGE(has(kPhoneSetupCsp, want.c_str()), want.c_str());
+  TEST_ASSERT_FALSE(has(kPhoneSetupCsp, "unsafe-inline'; connect") && has(kPhoneSetupCsp, "script-src 'unsafe-inline'"));
+  // No inline event handlers (the hash does not cover them).
+  TEST_ASSERT_FALSE(has(page, " onclick=") || has(page, " onchange=") || has(page, " onsubmit="));
+  Rig r;
+  TEST_ASSERT_TRUE(r.server.start());
+  r.net.push(get("/"));
+  r.pump();
+  TEST_ASSERT_TRUE(has(r.last(), want.c_str()));
+  r.net.push(get("/x"));
+  r.pump();
+  TEST_ASSERT_TRUE(has(r.last(), "Content-Security-Policy: default-src 'none'; frame-ancestors"));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_parse_get_with_query_and_headers);
@@ -653,5 +839,14 @@ int main() {
   RUN_TEST(test_too_many_lockouts_stop_the_server);
   RUN_TEST(test_expires_after_five_minutes);
   RUN_TEST(test_stop_closes_everything);
+  RUN_TEST(test_wifi_change_with_a_bad_password_is_refused_at_once);
+  RUN_TEST(test_stop_with_a_pending_wifi_change_stores_nothing);
+  RUN_TEST(test_held_answer_survives_a_moving_clock);
+  RUN_TEST(test_listening_stops_while_the_test_runs);
+  RUN_TEST(test_idle_connection_gives_way_sooner);
+  RUN_TEST(test_request_read_after_a_long_pass);
+  RUN_TEST(test_half_closed_client_is_answered);
+  RUN_TEST(test_stop_answers_a_waiting_phone);
+  RUN_TEST(test_page_script_matches_the_csp_hash);
   return UNITY_END();
 }

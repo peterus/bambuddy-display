@@ -58,6 +58,7 @@ void Gui::openPhone() {
   lv_obj_set_style_pad_all(phoneBody_, m_.pad, 0);
   phoneShown_ = true;
   phoneStarting_ = true;
+  phoneAwait_ = false;  // a new session: an old held answer goes with it
   phoneOpenSeq_ = s.seq;
   phoneSeq_ = s.seq;
   fillPhone(s);
@@ -120,7 +121,7 @@ void Gui::fillPhone(const PhoneSetupStatus& s) {
   } else {
     // Not running: why.
     const char* title = "Beendet";
-    const char* detail = "Zeit abgelaufen oder zu viele falsche PINs.";
+    const char* detail = "Zeit abgelaufen, zu viele falsche PINs oder das Gerät hat geschlafen.";
     closeText = "Schließen";
     if (s.state == PhoneSetupState::NoWifi) {
       char ssid[kWifiSsidMax + 1];
@@ -144,7 +145,8 @@ void Gui::fillPhone(const PhoneSetupStatus& s) {
 
   lv_obj_t* btns = dialogButtons(phoneBody_, m_);
   button(btns, m_, nullptr, closeText, onPhoneClose, nullptr);
-  if (!phoneStarting_ && (s.state == PhoneSetupState::Expired || s.state == PhoneSetupState::Failed)) {
+  if (!phoneStarting_ && (s.state == PhoneSetupState::Expired || s.state == PhoneSetupState::Failed ||
+                          s.state == PhoneSetupState::Off)) {
     button(btns, m_, icon::kRefresh, "Neu starten", onPhone, nullptr, palette::kAccent,
            palette::kOnColor);
   }
@@ -203,7 +205,22 @@ void Gui::phoneSubmitted(const PhoneSetupStatus& s) {
   phoneAwait_ = s.state == PhoneSetupState::Testing;
   closeModal();
   if (setupScreen_ != nullptr) {
-    openSetup(SetupStep::Test);  // tests on its own
+    if (config_->complete()) {
+      openSetup(SetupStep::Test);  // tests on its own
+      return;
+    }
+    // Something is still missing: on to that step, nothing to test yet.
+    char url[kServerUrlMax + 1];
+    config_->value(ConfigKey::ServerUrl, true, url, sizeof url);
+    char ssid[kWifiSsidMax + 1];
+    config_->value(ConfigKey::WifiSsid, true, ssid, sizeof ssid);
+    openSetup(ssid[0] == '\0'   ? SetupStep::Wifi
+              : url[0] == '\0' ? SetupStep::Server
+                               : SetupStep::ApiKey);
+    if (phoneAwait_) {
+      phoneAwait_ = false;
+      config_->phoneFinish(true, "Gespeichert. Am Gerät geht es mit dem nächsten Schritt weiter.");
+    }
     return;
   }
   requestSubRebuild();  // the page shows the new values

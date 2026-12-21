@@ -35,6 +35,7 @@ class FakeListener : public ITcpListener {
   std::vector<std::string> closed; ///< output of every dropped connection
   size_t writeCap = 1 << 20;       ///< bytes taken per write()
   bool writeFull = false;          ///< write() takes nothing
+  bool holdReads = false;          ///< read() has nothing yet
 
   bool open(uint16_t p) override {
     ++opens;
@@ -46,6 +47,7 @@ class FakeListener : public ITcpListener {
     if (connected) drop();
     opened = false;
   }
+  void stopListening() override { opened = false; }
   bool accept() override {
     if (!opened || connected || waiting.empty()) return false;
     peer = waiting.front();
@@ -57,6 +59,7 @@ class FakeListener : public ITcpListener {
   }
   int read(void* buf, size_t size) override {
     if (!connected) return -1;
+    if (holdReads) return 0;
     if (pos >= peer.in.size()) return peer.closeAfter ? -1 : 0;
     size_t n = peer.in.size() - pos;
     if (n > size) n = size;

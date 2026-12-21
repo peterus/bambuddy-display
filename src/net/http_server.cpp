@@ -266,7 +266,7 @@ const char* statusText(int status) {
 }
 
 size_t formatResponseHead(char* buf, size_t size, int status, const char* contentType,
-                          size_t bodyLen, const char* extra) {
+                          size_t bodyLen, const char* extra, const char* csp) {
   const int n = snprintf(
       buf, size,
       "HTTP/1.1 %d %s\r\n"
@@ -277,12 +277,10 @@ size_t formatResponseHead(char* buf, size_t size, int status, const char* conten
       "X-Content-Type-Options: nosniff\r\n"
       "X-Frame-Options: DENY\r\n"
       "Referrer-Policy: no-referrer\r\n"
-      "Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; "
-      "style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; "
-      "frame-ancestors 'none'; base-uri 'none'\r\n"
+      "Content-Security-Policy: %s\r\n"
       "%s%s"
       "\r\n",
-      status, statusText(status), contentType, static_cast<unsigned>(bodyLen),
+      status, statusText(status), contentType, static_cast<unsigned>(bodyLen), csp,
       extra != nullptr ? extra : "", extra != nullptr ? "\r\n" : "");
   if (n < 0 || static_cast<size_t>(n) >= size) return 0;
   return static_cast<size_t>(n);

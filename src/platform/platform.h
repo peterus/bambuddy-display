@@ -141,10 +141,13 @@ class ITimeSync {
 class ITcpListener {
  public:
   virtual ~ITcpListener() = default;
-  /// Listens on `port` (IPv4, the station interface). False on error.
+  /// Listens on `port` (IPv4, any interface: the station is the only one).
+  /// False on error.
   virtual bool open(uint16_t port) = 0;
   /// Stops listening; closes the connection too.
   virtual void close() = 0;
+  /// Stops listening but keeps the open connection.
+  virtual void stopListening() = 0;
   /// Takes the next waiting connection; false if none waits or one is
   /// still open.
   virtual bool accept() = 0;

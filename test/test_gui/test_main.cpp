@@ -2832,6 +2832,28 @@ void test_phone_setup_in_the_wizard_reports_a_failed_test() {
   TEST_ASSERT_NOT_NULL(r.find("Schlüssel abgelehnt (HTTP 401)"));
 }
 
+void test_phone_setup_in_the_wizard_goes_on_to_the_missing_step() {
+  ConfigFixture fx;
+  fx.service.set("wifi.ssid", "Werkstatt");
+  GuiRig r(800, 480);
+  Data s = base();
+  r.gui->update(s.bind());
+  r.gui->setConfig(&fx.port);
+  r.gui->openSetup(Gui::SetupStep::Server);
+  r.gui->openPhone();
+  r.gui->takeAction();
+  fx.phone.start();
+  r.gui->tick(r.gui->data());
+  fx.post("pin=482913&url=http%3A%2F%2F10.0.0.9%3A8000");  // no key yet
+  r.gui->tick(r.gui->data());
+  r.advance(100);
+  TEST_ASSERT_EQUAL(Gui::SetupStep::ApiKey, r.gui->setupStep());
+  TEST_ASSERT_EQUAL(Action::None, r.gui->takeAction());  // nothing to test yet
+  for (int i = 0; i < 4; ++i) fx.phone.poll();
+  TEST_ASSERT_TRUE(fx.answer().find("nächsten Schritt") != std::string::npos);
+  TEST_ASSERT_FALSE(fx.phone.active());
+}
+
 void test_phone_setup_stops_with_its_dialog() {
   ConfigFixture fx;
   fx.fill();
@@ -3253,6 +3275,7 @@ int main(int, char**) {
   RUN_TEST(test_setup_skipped_when_config_complete);
   RUN_TEST(test_phone_setup_from_the_bambuddy_page);
   RUN_TEST(test_phone_setup_in_the_wizard_reports_a_failed_test);
+  RUN_TEST(test_phone_setup_in_the_wizard_goes_on_to_the_missing_step);
   RUN_TEST(test_phone_setup_stops_with_its_dialog);
   RUN_TEST(test_phone_setup_shows_lockout_and_expiry);
   RUN_TEST(test_phone_setup_without_wifi_explains);

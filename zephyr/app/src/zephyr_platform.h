@@ -139,6 +139,7 @@ class ZephyrTcpListener : public ITcpListener {
   ~ZephyrTcpListener() override { close(); }
   bool open(uint16_t port) override;
   void close() override;
+  void stopListening() override;
   bool accept() override;
   int read(void* buf, size_t size) override;
   int write(const void* data, size_t size) override;

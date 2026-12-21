@@ -529,9 +529,16 @@ bool ZephyrTcpListener::open(uint16_t port) {
   addr.sin_family = AF_INET;
   addr.sin_port = htons(port);
   addr.sin_addr.s_addr = htonl(INADDR_ANY);
-  zsock_fcntl(listenFd_, ZVFS_F_SETFL, zsock_fcntl(listenFd_, ZVFS_F_GETFL, 0) | ZVFS_O_NONBLOCK);
+  // Non-blocking, or accept() would stall the app's loop.
+  const int flags = zsock_fcntl(listenFd_, ZVFS_F_GETFL, 0);
+  if (flags < 0 || zsock_fcntl(listenFd_, ZVFS_F_SETFL, flags | ZVFS_O_NONBLOCK) < 0) {
+    LOG_WRN("setup server: cannot make the socket non-blocking (%d)", errno);
+    close();
+    return false;
+  }
+  // Backlog 2: the phone's real request may queue behind a pre-connect.
   if (zsock_bind(listenFd_, reinterpret_cast<struct sockaddr*>(&addr), sizeof addr) != 0 ||
-      zsock_listen(listenFd_, 1) != 0) {
+      zsock_listen(listenFd_, 2) != 0) {
     LOG_WRN("setup server: cannot listen on port %u (%d)", port, errno);
     close();
     return false;
@@ -545,6 +552,10 @@ bool ZephyrTcpListener::open(uint16_t port) {
 
 void ZephyrTcpListener::close() {
   drop();
+  stopListening();
+}
+
+void ZephyrTcpListener::stopListening() {
 #ifdef CONFIG_NET_SOCKETS
   if (listenFd_ >= 0) zsock_close(listenFd_);
 #endif
@@ -556,7 +567,7 @@ bool ZephyrTcpListener::accept() {
   if (listenFd_ < 0 || connFd_ >= 0) return false;
   const int fd = zsock_accept(listenFd_, nullptr, nullptr);
   if (fd < 0) return false;  // EAGAIN: nobody waits
-  zsock_fcntl(fd, ZVFS_F_SETFL, zsock_fcntl(fd, ZVFS_F_GETFL, 0) | ZVFS_O_NONBLOCK);
+  // recv() / send() pass ZSOCK_MSG_DONTWAIT anyway.
   connFd_ = fd;
   return true;
 #else

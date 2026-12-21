@@ -115,6 +115,15 @@ bool PhoneSetup::start() {
 void PhoneSetup::stop() {
   const bool running = state_ == PhoneSetupState::Waiting || state_ == PhoneSetupState::Testing ||
                        conn_ != Conn::None;
+  if (conn_ == Conn::Held) {
+    // The phone still waits: one last try to tell it (whatever fits the
+    // socket buffer now).
+    now_ = clock_.millis();
+    respondJson(200, true, false, "Gespeichert. Das Ergebnis des Verbindungstests zeigt das Display.");
+    flush();
+  }
+  applyPending_ = false;
+  wipePending();
   closeConn();
   net_.close();
   wipe(pin_, sizeof pin_);
@@ -175,41 +184,58 @@ void PhoneSetup::poll() {
       conn_ == Conn::None) {
     return;
   }
-  const uint32_t now = clock_.millis();
+  // One clock reading per pass: every deadline below and every time
+  // stamp taken in handle() / respond() use it (no wrap-around between two
+  // readings).
+  now_ = clock_.millis();
+  const uint32_t now = now_;
   if (locked_ && now - lockMs_ >= kPhoneSetupLockMs) {
     locked_ = false;
     bump();
   }
-  if (state_ == PhoneSetupState::Waiting && now - startMs_ >= kPhoneSetupMaxMs) {
+  if (applyPending_ && conn_ == Conn::None && now - applyMs_ >= kPhoneSetupApplyDelayMs) {
+    applyWifi();
+    return;
+  }
+  if (state_ == PhoneSetupState::Waiting && !applyPending_ && now - startMs_ >= kPhoneSetupMaxMs) {
     log("phone setup: time is up");
     end(PhoneSetupState::Expired);
     return;
   }
   if (conn_ == Conn::None) {
-    if (state_ != PhoneSetupState::Waiting || !net_.accept()) return;
+    if (state_ != PhoneSetupState::Waiting || applyPending_ || !net_.accept()) return;
     conn_ = Conn::Reading;
     connMs_ = now;
     rx_ = 0;
   }
 
   if (conn_ == Conn::Reading) {
-    if (now - connMs_ >= kPhoneSetupReadMs) {
-      closeConn();  // too slow (or an idle connection): no answer
-      return;
-    }
+    // Read first: after a long pass of the app (a connection test) the
+    // request may be complete although its deadline has passed.
+    bool eof = false;
     while (rx_ + 1 < size_) {
       const int n = net_.read(buf_ + rx_, size_ - 1 - rx_);
       if (n < 0) {
-        closeConn();
-        return;
+        eof = true;  // closed (maybe only its sending half) or an error
+        break;
       }
       if (n == 0) break;
       rx_ += static_cast<size_t>(n);
     }
-    handle();
+    if (rx_ > 0) handle();
+    if (conn_ == Conn::Reading) {
+      // An idle connection (a browser's speculative pre-connect) must not
+      // block the one that carries the request for long.
+      const uint32_t limit = rx_ == 0 ? kPhoneSetupIdleMs : kPhoneSetupReadMs;
+      if (eof || now - connMs_ >= limit) {
+        closeConn();  // no answer
+        return;
+      }
+    }
   }
 
   if (conn_ == Conn::Held && now - connMs_ >= kPhoneSetupResultMs) {
+    // The GUI never reported (its screen went): the display has the result.
     state_ = PhoneSetupState::Done;
     bump();
     respondJson(200, true, false,
@@ -217,16 +243,22 @@ void PhoneSetup::poll() {
   }
 
   if (conn_ == Conn::Writing) {
+    if (!flush() && now - connMs_ < kPhoneSetupReadMs) return;  // try again next pass
+    closeConn();
+    // A final answer: the server goes with it.
+    if (state_ != PhoneSetupState::Waiting) net_.close();
+  }
+}
+
+bool PhoneSetup::flush() {
+  {
     while (outLen_ > 0 || out2Len_ > 0) {
       const bool first = outLen_ > 0;
       const char* p = first ? out_ : out2_;
       size_t& left = first ? outLen_ : out2Len_;
       const int w = net_.write(p, left);
-      if (w < 0) break;
-      if (w == 0) {
-        if (now - connMs_ < kPhoneSetupReadMs) return;  // try again next pass
-        break;  // the peer does not read: give up
-      }
+      if (w < 0) return true;  // gone: nothing more to send
+      if (w == 0) return false;  // send buffer full
       const size_t sent = static_cast<size_t>(w) < left ? static_cast<size_t>(w) : left;
       if (first) {
         out_ += sent;
@@ -235,10 +267,8 @@ void PhoneSetup::poll() {
       }
       left -= sent;
     }
-    closeConn();
-    // A final answer: the server goes with it.
-    if (state_ != PhoneSetupState::Waiting) net_.close();
   }
+  return true;
 }
 
 void PhoneSetup::handle() {
@@ -299,7 +329,7 @@ void PhoneSetup::handle() {
 }
 
 void PhoneSetup::handleSubmit(const char* body, size_t len) {
-  const uint32_t now = clock_.millis();
+  const uint32_t now = now_;
   char msg[160];
   if (locked_) {
     snprintf(msg, sizeof msg,
@@ -389,8 +419,23 @@ void PhoneSetup::handleSubmit(const char* body, size_t len) {
   }
   ConfigError e = ConfigError::Ok;
   size_t failed = 0;
-  if (bad == nullptr) {
+  const bool wifi = ssid[0] != '\0';
+  if (bad == nullptr && wifi) {
+    // A new network is stored only after the answer is out (applyWifi()):
+    // once stored, the app leaves the network the phone is on. Checked now
+    // on a copy, so the phone hears about a bad value.
+    DeviceConfig c = config_.current();
+    for (size_t i = 0; i < n && e == ConfigError::Ok; ++i) {
+      ConfigKey k = ConfigKey::Count;
+      findConfigKey(list[i].key, k);
+      e = setConfigValue(c, k, list[i].value);
+      failed = i;
+    }
+    wipe(&c, sizeof c);
+  } else if (bad == nullptr) {
     e = config_.set(list, n, &failed);
+  }
+  if (bad == nullptr) {
     if (e != ConfigError::Ok) {
       ConfigKey k = ConfigKey::Count;
       findConfigKey(list[failed].key, k);
@@ -398,7 +443,12 @@ void PhoneSetup::handleSubmit(const char* body, size_t len) {
       bad = msg;
     }
   }
-  const bool wifi = ssid[0] != '\0';
+  if (bad == nullptr && wifi) {
+    snprintf(pendUrl_, sizeof pendUrl_, "%s", url);
+    snprintf(pendKey_, sizeof pendKey_, "%s", key);
+    snprintf(pendSsid_, sizeof pendSsid_, "%s", ssid);
+    snprintf(pendPass_, sizeof pendPass_, "%s", pass);
+  }
   const bool haveUrl = url[0] != '\0';
   const bool haveKey = key[0] != '\0';
   wipe(key, sizeof key);
@@ -418,8 +468,8 @@ void PhoneSetup::handleSubmit(const char* body, size_t len) {
   log("phone setup: stored%s%s%s", haveUrl ? " url" : "", haveKey ? " api_key" : "",
       wifi ? " wifi" : "");
   if (wifi) {
-    state_ = PhoneSetupState::Done;
-    bump();
+    applyPending_ = true;
+    applyMs_ = now;
     respondJson(200, true, false,
                 "Gespeichert. Das Gerät wechselt jetzt ins neue WLAN; das Ergebnis des "
                 "Verbindungstests zeigt das Display.");
@@ -431,10 +481,40 @@ void PhoneSetup::handleSubmit(const char* body, size_t len) {
   rx_ = 0;
   conn_ = Conn::Held;
   connMs_ = now;
+  // Nothing more is accepted: the listening socket goes (one network
+  // context less while the connection test runs).
+  net_.stopListening();
+}
+
+void PhoneSetup::applyWifi() {
+  applyPending_ = false;
+  ConfigAssignment list[4];
+  size_t n = 0;
+  if (pendUrl_[0] != '\0') list[n++] = {configKeyName(ConfigKey::ServerUrl), pendUrl_};
+  if (pendKey_[0] != '\0') list[n++] = {configKeyName(ConfigKey::ApiKey), pendKey_};
+  list[n++] = {configKeyName(ConfigKey::WifiSsid), pendSsid_};
+  list[n++] = {configKeyName(ConfigKey::WifiPassword), pendPass_};
+  const ConfigError e = config_.set(list, n);
+  wipePending();
+  if (e != ConfigError::Ok) {
+    // Changed in the meantime (the serial shell): nothing stored.
+    log("phone setup: values rejected");
+    end(PhoneSetupState::Expired);
+    return;
+  }
+  end(PhoneSetupState::Done);
+}
+
+void PhoneSetup::wipePending() {
+  wipe(pendUrl_, sizeof pendUrl_);
+  wipe(pendKey_, sizeof pendKey_);
+  wipe(pendSsid_, sizeof pendSsid_);
+  wipe(pendPass_, sizeof pendPass_);
 }
 
 void PhoneSetup::finish(bool ok, const char* message) {
   if (state_ != PhoneSetupState::Testing) return;
+  now_ = clock_.millis();
   state_ = PhoneSetupState::Done;
   bump();
   if (conn_ == Conn::Held) {
@@ -460,7 +540,8 @@ void PhoneSetup::respond(int status, const char* type, const char* body, size_t 
   // The request (it may hold a key) is gone before the answer is built.
   if (rx_ > 0) wipe(buf_, rx_ < size_ ? rx_ : size_);
   rx_ = 0;
-  const size_t head = formatResponseHead(buf_, size_, status, type, bodyLen, extra);
+  const size_t head = formatResponseHead(buf_, size_, status, type, bodyLen, extra,
+                                        body == kPhoneSetupPage ? kPhoneSetupCsp : kStrictCsp);
   out_ = buf_;
   outLen_ = head;
   out2_ = nullptr;
@@ -477,7 +558,7 @@ void PhoneSetup::respond(int status, const char* type, const char* body, size_t 
     }
   }
   conn_ = Conn::Writing;
-  connMs_ = clock_.millis();
+  connMs_ = now_;
 }
 
 }  // namespace pocket

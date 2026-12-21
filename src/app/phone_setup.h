@@ -34,10 +34,12 @@
 //     the log names keys, never values.
 //
 // After a stored submission without a Wi-Fi change the request is held
-// open (state Testing) until the GUI has run the connection test and
-// reports its outcome (finish()); the phone shows the same result as the
-// display. With a Wi-Fi change the answer goes out at once (the device is
-// about to leave the network) and the display shows the test.
+// open (state Testing, the listening socket closed) until the GUI has run
+// the connection test and reports its outcome (finish()); the phone shows
+// the same result as the display. With a Wi-Fi change the values are
+// checked, answered at once, and stored kPhoneSetupApplyDelayMs later (once
+// stored, the device leaves the network the phone is on); then Done, and
+// the display shows the test.
 
 #include <stddef.h>
 #include <stdint.h>
@@ -51,6 +53,12 @@ namespace pocket {
 constexpr uint16_t kPhoneSetupPort = 80;
 constexpr uint32_t kPhoneSetupMaxMs = 5 * 60 * 1000;
 constexpr uint32_t kPhoneSetupReadMs = 5000;
+/// A connection that has sent nothing (a browser's pre-connect) is dropped
+/// sooner: only one is served at a time.
+constexpr uint32_t kPhoneSetupIdleMs = 1500;
+/// A new Wi-Fi network is stored this long after its answer was queued
+/// (the device leaves the phone's network once it is stored).
+constexpr uint32_t kPhoneSetupApplyDelayMs = 1500;
 /// Longest wait for the connection test's outcome (then "see the display").
 constexpr uint32_t kPhoneSetupResultMs = 90 * 1000;
 constexpr uint8_t kPhoneSetupMaxTries = 5;
@@ -91,6 +99,12 @@ class PhoneSetup {
   enum class Conn : uint8_t { None = 0, Reading, Held, Writing };
 
   bool newPin();
+  /// Sends what the socket takes now; true once all is out (or the peer
+  /// is gone).
+  bool flush();
+  /// Stores the checked Wi-Fi submission (see kPhoneSetupApplyDelayMs).
+  void applyWifi();
+  void wipePending();
   void handle();
   void handleSubmit(const char* body, size_t len);
   /// Answer with a JSON body {"ok":..,"retry":..,"msg":".."}; `retry`:
@@ -124,6 +138,15 @@ class PhoneSetup {
   bool wifiChanged_ = false;
   bool serverChanged_ = false;
   uint32_t seq_ = 0;
+  uint32_t now_ = 0;         ///< clock reading of the current pass
+
+  // A checked Wi-Fi submission waiting for its answer to go out.
+  bool applyPending_ = false;
+  uint32_t applyMs_ = 0;
+  char pendUrl_[kServerUrlMax + 2] = {};
+  char pendKey_[kApiKeyMax + 2] = {};
+  char pendSsid_[kWifiSsidMax + 2] = {};
+  char pendPass_[kWifiPasswordMax + 2] = {};
 
   Conn conn_ = Conn::None;
   uint32_t connMs_ = 0;      ///< accept / hold time
