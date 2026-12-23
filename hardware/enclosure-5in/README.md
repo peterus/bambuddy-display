@@ -127,8 +127,10 @@ speaker solder tabs ──► SPK (PH 2.0); never connect a speaker terminal to 
 - Check the pin order of every JST plug against the silkscreen before the
   battery goes in.
 - The DIP switch must stay at 0 0 (microphone and speaker) for the alarm sound.
-- The firmware's battery variant currently drives a MAX17048. Support for the
-  MAX17043 on this board is a separate firmware topic.
+- Firmware: build the battery variant
+  (`crowpanel_advance_5/esp32s3/procpu/battery`). Its devicetree uses the
+  project's `maxim,max17043` driver for this SparkFun board; see "Battery
+  variant" in [docs/zephyr.md](../../docs/zephyr.md).
 
 ## Assembly
 
