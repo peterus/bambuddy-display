@@ -62,8 +62,11 @@ jobs:
       # Plain boards (mains, no fuel gauge) and the project's battery
       # variants (zephyr/app/boards/pocket, MAX17043 on I2C-OUT). With
       # GCC's call graph (.ci files; the code is the same) for the stack
-      # check below.
+      # check below. Without ccache: a cache hit restores the object file
+      # but not its .ci file, and the check then misses whole libraries.
       - name: ESP32-S3 — application (CrowPanel Advance 7"/5", plain and battery)
+        env:
+          CCACHE_DISABLE: "1"
         run: |
           for target in crowpanel_advance_7/esp32s3/procpu crowpanel_advance_5/esp32s3/procpu \
                         crowpanel_advance_7/esp32s3/procpu/battery crowpanel_advance_5/esp32s3/procpu/battery; do
