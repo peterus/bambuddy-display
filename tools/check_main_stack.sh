@@ -2,6 +2,8 @@
 # Worst-case main-thread stack of a firmware build (docs/zephyr.md, "Main
 # thread stack"). The build must have been made with
 #   -DEXTRA_CFLAGS=-fcallgraph-info=su -DEXTRA_CXXFLAGS=-fcallgraph-info=su
+# and without ccache (CCACHE_DISABLE=1): a cache hit restores the object but
+# not its .ci file.
 # Usage: tools/check_main_stack.sh <build dir> [budget bytes]
 # SPDX-License-Identifier: AGPL-3.0-or-later
 set -eu
