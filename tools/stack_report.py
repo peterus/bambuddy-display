@@ -109,7 +109,11 @@ def main():
     for link in args.link:
         name, _, sym = link.partition('=')
         if sym not in frames:
-            sys.exit(f'--link {link}: {sym} not found')
+            sys.exit(f'--link {link}: {sym} not found in the call graph of {args.build} '
+                     f'({len(frames)} functions). If most of a library is missing, the build '
+                     'has no .ci files for it (an object restored from ccache has none: '
+                     'build with CCACHE_DISABLE=1); otherwise the symbol was renamed or '
+                     'inlined: fix the --link.')
         caller, _, name = name.rpartition(':')
         if caller:
             scoped[(caller, name)].add(sym)
