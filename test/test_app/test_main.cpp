@@ -779,6 +779,73 @@ void test_gauge_without_current_sense_charging_is_mains() {
   TEST_ASSERT_TRUE(r.power.sleeps.empty());
 }
 
+/// Runs `r` for `totalMs` while the fine charge changes by `q8PerHour`
+/// (1/256 % per hour), in 10 s steps; `touch`: a key every step (the user
+/// keeps it awake on battery).
+void runSocGauge(Rig& r, uint32_t totalMs, int32_t q8PerHour, bool touch = false) {
+  for (uint32_t t = 0; t < totalMs; t += 10000) {
+    if (touch) r.touch.tap();
+    r.run(10000, config::kPowerSampleMs);
+    const int32_t soc = r.battery.info.socQ8 + q8PerHour / 360;
+    r.battery.info = FakeBattery::socGauge(static_cast<uint16_t>(soc));
+  }
+}
+
+void test_soc_gauge_charging_is_mains() {
+  // MAX17043: neither current nor rate. The charge rising at +30 %/h is
+  // charging once a window is measured (2 min), then mains.
+  Rig r;
+  r.battery.info = FakeBattery::socGauge(50 * 256);
+  App& app = r.boot(WakeCause::Button);
+  TEST_ASSERT_FALSE(app.model().device.battery.rateKnown);  // nothing measured yet
+  runSocGauge(r, 60000, 30 * 256, true);
+  TEST_ASSERT_FALSE(app.onMains());
+  TEST_ASSERT_TRUE(r.power.sleeps.empty());
+  runSocGauge(r, 70000 + kDebounceMs, 30 * 256, true);
+  TEST_ASSERT_TRUE(app.model().device.battery.rateKnown);
+  // About +30 %/h (the charge moves in 10 s steps).
+  TEST_ASSERT_INT_WITHIN(40, 300, app.model().device.battery.rateDeciPctPerHour);
+  TEST_ASSERT_TRUE(app.model().device.battery.charging);
+  TEST_ASSERT_TRUE(app.onMains());
+  runSocGauge(r, config::kIdleTimeoutSec * 2000, 30 * 256);
+  TEST_ASSERT_TRUE(r.power.sleeps.empty());
+  // Unplugged: the charge falls. The window running at the time may still
+  // average a rise; the one after it ends charging.
+  runSocGauge(r, 250000 + kDebounceMs, -20 * 256);
+  TEST_ASSERT_FALSE(app.model().device.battery.charging);
+  TEST_ASSERT_FALSE(app.onMains());
+}
+
+void test_soc_gauge_discharging_keeps_battery_rules() {
+  Rig r;
+  r.battery.info = FakeBattery::socGauge(60 * 256);
+  App& app = r.boot(WakeCause::Button);
+  runSocGauge(r, 130000, -15 * 256, true);
+  TEST_ASSERT_TRUE(app.model().device.battery.rateKnown);
+  TEST_ASSERT_TRUE(app.model().device.battery.rateDeciPctPerHour < 0);
+  TEST_ASSERT_FALSE(app.model().device.battery.charging);
+  TEST_ASSERT_FALSE(app.onMains());
+  // Left alone, it sleeps after the idle timeout as on battery.
+  runSocGauge(r, config::kIdleTimeoutSec * 1000 + 10000, -15 * 256);
+  TEST_ASSERT_FALSE(app.onMains());
+  TEST_ASSERT_FALSE(r.power.sleeps.empty());
+}
+
+void test_soc_gauge_trend_spans_sleeps() {
+  // The window runs across deep sleep: charged by 3 % during a 10 min
+  // sleep (+18 %/h), the next wake is charging, and stays awake on mains.
+  Rig r;
+  r.battery.info = FakeBattery::socGauge(40 * 256);
+  r.boot(WakeCause::Timer);
+  TEST_ASSERT_FALSE(r.power.sleeps.empty());
+  r.clock.advanceMs(600000);
+  r.battery.info = FakeBattery::socGauge(43 * 256);
+  App& app = r.boot(WakeCause::Timer);
+  TEST_ASSERT_TRUE(app.model().device.battery.charging);
+  r.run(kDebounceMs + 1000, config::kPowerSampleMs);
+  TEST_ASSERT_TRUE(app.onMains());
+}
+
 void test_battery_timer_wake_slow_poll_does_not_confirm_mains() {
   Rig r;
   // The poll blocks longer than the debounce; the lagging average reads
@@ -3084,6 +3151,9 @@ int main() {
   RUN_TEST(test_wall_charger_full_battery_detected_while_in_use);
   RUN_TEST(test_gauge_without_current_sense_keeps_battery_rules);
   RUN_TEST(test_gauge_without_current_sense_charging_is_mains);
+  RUN_TEST(test_soc_gauge_charging_is_mains);
+  RUN_TEST(test_soc_gauge_discharging_keeps_battery_rules);
+  RUN_TEST(test_soc_gauge_trend_spans_sleeps);
   RUN_TEST(test_battery_timer_wake_slow_poll_does_not_confirm_mains);
   RUN_TEST(test_plug_in_while_awake_switches_to_mains);
   RUN_TEST(test_unplug_falls_back_to_battery);

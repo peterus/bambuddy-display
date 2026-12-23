@@ -247,6 +247,17 @@ class FakeBattery : public IBattery {
     return b;
   }
   static BatteryInfo noChassis() { return BatteryInfo{}; }
+  /// MAX17043: no current sense, no rate, only the fine charge (1/256 %).
+  static BatteryInfo socGauge(uint16_t socQ8) {
+    BatteryInfo b = discharging();
+    b.percent = static_cast<uint8_t>(socQ8 >> 8);
+    b.currentMa = 0;
+    b.currentKnown = false;
+    b.mahKnown = false;
+    b.socQ8 = socQ8;
+    b.socQ8Known = true;
+    return b;
+  }
   /// MAX17048: no current sense, charge rate only (`rate` in 0.1 %/h).
   static BatteryInfo voltageGauge(int16_t rate, bool charging) {
     BatteryInfo b = discharging();

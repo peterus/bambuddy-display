@@ -15,6 +15,7 @@
 #include <zephyr/drivers/buzzer.h>
 #include <zephyr/drivers/display.h>
 #include <zephyr/drivers/fuel_gauge.h>
+#include <zephyr/drivers/fuel_gauge/max17043.h>
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/drivers/led.h>
 #include <zephyr/input/input.h>
@@ -73,6 +74,14 @@ const struct device* const kFuelGauge = nullptr;
 #define POCKET_MAX17048_CRATE 1
 const struct i2c_dt_spec kGaugeI2c = I2C_DT_SPEC_GET(DT_ALIAS(fuel_gauge0));
 constexpr uint8_t kMax17048Crate = 0x16;  ///< CRATE register, big-endian
+#endif
+
+// The MAX17043 has no CRATE either: its driver hands out the fine state of
+// charge, and the app measures the rate from it over time (App::readBattery()).
+#if DT_NODE_HAS_STATUS_OKAY(DT_ALIAS(fuel_gauge0)) && defined(CONFIG_FUEL_GAUGE) && \
+    (DT_NODE_HAS_COMPAT(DT_ALIAS(fuel_gauge0), maxim_max17043) ||                    \
+     DT_NODE_HAS_COMPAT(DT_ALIAS(fuel_gauge0), maxim_max17044))
+#define POCKET_MAX17043_SOC 1
 #endif
 
 // Latest pointer state from the input thread: x | y << 16 and the button,
@@ -218,9 +227,20 @@ BatteryInfo ZephyrBattery::read() {
 #ifdef CONFIG_FUEL_GAUGE
   if (!isReady(kFuelGauge)) return b;
   union fuel_gauge_prop_val v;
+#ifdef POCKET_MAX17043_SOC
+  // One read for both: the fine charge is what the app's charging decision
+  // needs, so a reading without it is no reading. Its driver reports
+  // neither current nor mAh (-ENOTSUP without a bus access, so both "known"
+  // flags below end up false).
+  if (fuel_gauge_get_prop(kFuelGauge, FUEL_GAUGE_MAX17043_SOC_FINE, &v) != 0) return b;
+  b.socQ8Known = true;
+  b.socQ8 = static_cast<uint16_t>(v.custom_uint);
+  b.percent = MIN(b.socQ8 >> 8, 100);
+#else
   if (fuel_gauge_get_prop(kFuelGauge, FUEL_GAUGE_RELATIVE_STATE_OF_CHARGE_PCT, &v) != 0) return b;
-  b.present = true;
   b.percent = MIN(v.relative_state_of_charge_pct, 100);
+#endif
+  b.present = true;
   if (fuel_gauge_get_prop(kFuelGauge, FUEL_GAUGE_VOLTAGE_UV, &v) == 0) {
     b.millivolts = static_cast<uint16_t>(v.voltage_uv / 1000);
   }

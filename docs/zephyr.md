@@ -26,10 +26,11 @@ zephyr/                        out-of-tree Zephyr module (Apache-2.0),
   drivers/display/             ESP32-S3 LCD_CAM RGB driver (backport, see below)
   drivers/mfd|led|gpio/        STC8 helper MCU (backlight, buzzer, touch reset)
   drivers/buzzer/              speaker on an I2S amplifier (buzzer API)
+  drivers/fuel_gauge/          MAX17043/MAX17044 fuel gauge (+ emulator)
   dts/bindings/...             bindings + vendor prefix "elecrow"
-  samples/, tests/drivers/build_all/...
+  samples/, tests/drivers/...
   app/                         the application (AGPL-3.0), NOT part of the module
-    boards/pocket/             battery variants of the boards (MAX17048), not for upstream
+    boards/pocket/             battery variants of the boards (MAX17043), not for upstream
     src/main.cpp               Zephyr entry point
     src/zephyr_*.cpp           platform layer on standard Zephyr APIs
     tests/platform/            ztest suites (native_sim)
@@ -121,7 +122,8 @@ APP=bambuddy-display/zephyr/app
 # Device (configured on the device: "Device configuration" below)
 west build -p -b crowpanel_advance_7/esp32s3/procpu $APP -d build-7
 west build -p -b crowpanel_advance_5/esp32s3/procpu $APP -d build-5
-west build -p -b crowpanel_advance_5/esp32s3/procpu/battery $APP -d build-5b   # + MAX17048
+west build -p -b crowpanel_advance_5/esp32s3/procpu/battery $APP -d build-5b   # + MAX17043
+#   with a MAX17048 module instead: append -- -DEXTRA_DTC_OVERLAY_FILE=max17048.overlay
 west flash -d build-7          # board on USB (UART0 via the CH340K)
 
 # native_sim: demo story in an 800x480 SDL window
@@ -693,7 +695,8 @@ not-configured state.
 | Platform ztests (10 cases) | pass | — |
 | RGB panel driver | — | builds (backport) |
 | GT911, PCF8563 (BM8563) | — | upstream drivers in board DT |
-| MAX17048 (battery variant) | — | upstream driver, project board extension |
+| MAX17043/MAX17044 fuel gauge (`maxim,max17043`) | ztests against an I2C emulator | new driver, project board extension (battery variant) |
+| MAX17048 (`max17048.overlay`) | — | upstream driver, builds |
 | STC8 helper (backlight LED, buzzer, touch reset) | — | new drivers, build |
 | Speaker (`i2s-buzzer` on I2S0) | ztests against a fake I2S controller | new driver, build |
 | Wi-Fi, DHCP, DNS, SNTP, HTTP GET with X-API-Key | sockets tested on loopback | builds |
@@ -784,8 +787,24 @@ boards) removes the band buffer from the heap and the tearing:
   of the STC8 GPIO controller (`reset-gpios`).
 - **RTC**: upstream `nxp,pcf8563` driver for the register-compatible
   BM8563 (same precedent as the M5Stack boards).
-- **Fuel gauge**: not part of the board. The MAX17048 is not on Elecrow's
+- **Fuel gauge**: not part of the board. The MAX17043 is not on Elecrow's
   hardware; the project adds it in its own board variant (see below).
+  Zephyr has no MAX17043 driver (its `maxim,max17048` driver refuses the
+  older chip: VERSION must be 0x001x), so the module has a new one,
+  `maxim,max17043` (also `maxim,max17044`, the 2-cell part), in
+  `zephyr/drivers/fuel_gauge/max17043/`. The chips have only VCELL (12 bit,
+  1.25 mV per step; 2.5 mV on the MAX17044), SOC (1/256 %), MODE, VERSION,
+  CONFIG and COMMAND: no CRATE, HIBRT, VALRT, VRESET/ID or STATUS. The
+  driver reports `FUEL_GAUGE_VOLTAGE_UV`,
+  `FUEL_GAUGE_RELATIVE_STATE_OF_CHARGE_PCT`, the alert threshold
+  `FUEL_GAUGE_STATE_OF_CHARGE_ALARM_PCT` (read and write, 1–32 %) and one
+  custom property, `FUEL_GAUGE_MAX17043_SOC_FINE` (the raw SOC register,
+  `<zephyr/drivers/fuel_gauge/max17043.h>`); everything else is `-ENOTSUP`
+  without a bus access. It refuses a MAX17048/9 (VERSION 0x001x) with a
+  hint to use `maxim,max17048`. Each property is one register read. Tests:
+  `zephyr/tests/drivers/fuel_gauge/max17043` on native_sim against the
+  driver's I2C emulator (`CONFIG_EMUL_MAX17043`), as upstream tests the
+  MAX17048.
 - **STC8 helper MCU** (I2C 0x30, write-only single-byte commands). There
   are three new drivers in the upstream MFD parent/child pattern (as with
   axp192 or m5pm1):
@@ -936,8 +955,9 @@ once on the chosen output, also in quiet hours.
 
 ### Battery variant (project-specific, not for upstream)
 
-The MAX17048 fuel gauge is an add-on soldered to the I2C-OUT connector of
-our units, not Elecrow hardware, so the upstream-bound board in
+The fuel gauge, a SparkFun "LiPo Fuel Gauge" board (MAX17043, I2C 0x36), is
+an add-on between the cell and the board, read over the I2C-OUT connector
+of our units. It is not Elecrow hardware, so the upstream-bound board in
 `zephyr/boards/elecrow/` does not mention it at all. The project adds it as
 a **board extension** (HWMv2 `extend:`, supported since Zephyr 3.7) in
 `zephyr/app/boards/pocket/`, outside the module:
@@ -954,8 +974,18 @@ board:
   `crowpanel_advance_{5,7}/esp32s3/procpu` builds have no fuel gauge, and
   the app treats them as mains powered.
 - The variant's devicetree includes the base board's `_procpu.dts` and adds
-  `fuel_gauge: fuel-gauge@36` (`maxim,max17048`) on `&i2c0` plus the alias
-  `fuel-gauge0` that the app uses. The defconfig adds `CONFIG_FUEL_GAUGE`.
+  `fuel_gauge: fuel-gauge@36` (`maxim,max17043`, the module's driver) on
+  `&i2c0` plus the alias `fuel-gauge0` that the app uses. The defconfig
+  adds `CONFIG_FUEL_GAUGE`.
+- **A MAX17048 module instead** (same address, other registers): build the
+  same target with `-DEXTRA_DTC_OVERLAY_FILE=max17048.overlay`
+  (`zephyr/app/max17048.overlay` switches the node to the upstream
+  `maxim,max17048` driver; CI builds it for the 5"). Each driver refuses
+  the other chip at init, so a wrong build shows no battery and logs why
+  (`Found a MAX17048/9 …` or the MAX17048 driver's version error). We kept
+  one target with an overlay rather than a second variant: only MAX17043
+  boards exist so far, and a variant per gauge would double the battery
+  targets in CI and in every build command for a part nobody has.
 - The app's `CMakeLists.txt` appends `zephyr/app` to `BOARD_ROOT`.
 - Two wrinkles of extensions in v4.5.1:
   - the base board directory is not on the devicetree include path of an
@@ -975,7 +1005,7 @@ board:
 
 **Why a board variant and not a shield.** A shield is Zephyr's usual model
 for add-on hardware on a standard connector, and it would also work
-(`--shield max17048_i2c_out` with one overlay). We chose a variant for
+(`--shield max17043_i2c_out` with one overlay). We chose a variant for
 three reasons:
 
 - I2C-OUT is not a shield connector with a nexus node, so a shield could
@@ -990,11 +1020,43 @@ three reasons:
 If the gauge ever became a sold module, a shield definition would be the
 right shape for it.
 
-**Charge level and charging.** `ZephyrBattery` reads the state of charge
-and the cell voltage through the fuel_gauge API. The MAX17048 has no
-current sense, and Zephyr's driver reports no current, so:
+**Wiring** (SparkFun LiPo Fuel Gauge, MAX17043):
 
-- **Charging** comes from the gauge's charge rate CRATE (register 0x16,
+| SparkFun board | Goes to |
+|---|---|
+| JST battery connector | the LiPo cell |
+| `+` / `−` (battery out) | the CrowPanel's battery connector (`BAT`), polarity as marked |
+| `VCC` | I2C-OUT 3.3 V (only the I2C pull-ups; the chip runs from the cell) |
+| `GND` | I2C-OUT GND |
+| `SDA` / `SCL` | I2C-OUT SDA / SCL (I2C0) |
+| `ALT` (alert, open drain) | not connected; the app polls |
+
+The cell feeds the CrowPanel through the board, and the CrowPanel's TP4059
+charges it the same way, so the gauge sees both directions. `VCC` must be
+3.3 V: the I2C lines of the ESP32-S3 are not 5 V tolerant.
+
+**Charge level and charging.** `ZephyrBattery` reads the state of charge
+and the cell voltage through the fuel_gauge API. Neither MAX1704x has
+current sense, and neither driver reports a current, so:
+
+- **Charging, MAX17043** (the default): the chip has no charge rate, so the
+  app measures one from the fine state of charge (`FUEL_GAUGE_MAX17043_SOC_FINE`,
+  1/256 %; `BatteryInfo::socQ8`). `App::readBattery()` feeds it to a
+  `SocTrend` (`core/charge_rate.h`, host-tested) in the persistent state
+  with the wall-clock time, so a window may span deep sleeps (the state
+  sits in the retained RAM). A window counts once it is at least 2 min
+  long, at most 12 h (longer: device off or stale state, restart without a
+  rate). Charging starts at +5.0 %/h and ends below +1.0 %/h: higher than
+  with CRATE, because the model's charge dips and recovers with the load
+  (Wi-Fi). A charging LiPo gains roughly charge current / capacity, about
+  10–100 %/h (the TP4059 allows up to 600 mA). Until the first window
+  (and without a clock: before the first RTC read or SNTP sync) there is no
+  rate, `rateKnown` stays false, and the device counts as on battery. The
+  plug-in shows up after one window: within 2 min while awake, otherwise
+  at the next wake (the window then spans the sleep); the unplug within
+  two windows. The voltage alone would react faster but jumps with every
+  load change; the gauge's model already filters it.
+- **Charging, MAX17048**: from the gauge's charge rate CRATE (register 0x16,
   0.208 %/h per LSB, positive while charging). The driver uses CRATE only
   internally (for its run-time estimates), so `ZephyrBattery` reads the
   register itself over I2C, only when the `fuel-gauge0` node is a
@@ -1005,13 +1067,13 @@ current sense, and Zephyr's driver reports no current, so:
   charger's CHRG/DONE lines go only to the STC8, so there is no direct
   signal. CRATE lags by minutes after plugging in or out.
 - **Mains detection** (`core/power_source.h`) uses only "charging" with
-  this gauge (`BatteryInfo::currentKnown` is false). Without that flag, the
+  these gauges (`BatteryInfo::currentKnown` is false). Without that flag, the
   missing current (0 mA) would read as "full battery resting on the
   cable", and the device would never sleep. Known limit: a full cell on
   the charger shows a rate of about 0, so it counts as battery, and the
   device sleeps as on battery.
 - **Countdown**: the learner (`core/battery_estimate.h`) normally works on
-  the remaining mAh. The MAX17048 reports none, so it works on the charge
+  the remaining mAh. The MAX1704x report none, so it works on the charge
   in 0.01 % steps instead (`chargeUnits()`). The countdown is a ratio, so
   the unit does not matter. The gauge reports whole percent, so a window
   needs a drop of at least 2 %, or 48 h before a single step counts
@@ -1021,7 +1083,9 @@ current sense, and Zephyr's driver reports no current, so:
   at 20 % and below, red at 10 % and below. Einstellungen → Info has an
   "Akku" card with the charge, voltage, state, charge rate and countdown.
   The `[dev]` log line shows `chg` while charging and the rate as
-  `cur=-3.1%/h` instead of a current.
+  `cur=-3.1%/h` instead of a current (`cur=-` while the MAX17043's first
+  window is still open). The Info card shows "Laderate" only once a rate
+  is known.
 
 ### Deep sleep (battery variant)
 
@@ -1117,7 +1181,7 @@ links all three font sets.
 | Power log CSV dump (`powerlog`) | **not wired yet** (would become a shell command) |
 | Firmware update | **not wired yet** (MCUboot, see below) |
 | Deep sleep / touch wake | battery variant: ESP32-S3 deep sleep, timer + GT911 INT (ext1) wake; plain boards wait awake |
-| Battery | fuel_gauge API + MAX17048 CRATE; status bar and Info page; battery variant only (plain boards = mains) |
+| Battery | fuel_gauge API; charging from the MAX17043's charge trend (MAX17048: CRATE); status bar and Info page; battery variant only (plain boards = mains) |
 | Alarm sound on the speaker | buzzer API on the `i2s-buzzer` (alias `speaker0`) |
 
 ## Feasibility
@@ -1134,7 +1198,7 @@ links all three font sets.
 | Touch / STC8 / RTC on hardware | upstream GT911/PCF8563; new STC8 drivers | validate the recovery and reset timing and the backlight scale | 1–2 days |
 | OTA | MCUboot is the board's sysbuild default; `flash_img` + `boot_request_upgrade()` + `boot_write_img_confirmed()` exist | `IOtaInstaller` streams into `slot1_partition`; the existing manifest/ECDSA check stays or moves to MCUboot's imgtool signature (P-256 is supported); `--sysbuild` build in CI | 3–5 days |
 | Deep sleep + touch wake (battery 5") | `sys_poweroff()` = ESP32 deep sleep; timer wake via the HAL | done: see "Deep sleep (battery variant)" above; hardware validation pending | — |
-| Fuel gauge MAX17048 | upstream driver, in the battery variant | done: charging from CRATE, see "Battery variant" above | — |
+| Fuel gauge MAX17043 (MAX17048 by overlay) | new module driver; MAX17048 upstream | done: charging from the charge trend (CRATE on the MAX17048), see "Battery variant" above; hardware validation pending | — |
 | Camera JPEG | tjpgd (shared) | none | 0 |
 | Power-log shell command | APIs exist | small | 1 day |
 | Internal-RAM headroom | — | done: LVGL direct mode on the PSRAM framebuffers | — |

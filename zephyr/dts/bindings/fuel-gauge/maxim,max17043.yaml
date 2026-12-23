@@ -1,0 +1,17 @@
+# Copyright (c) 2026 Peter Buchegger
+# SPDX-License-Identifier: Apache-2.0
+
+title: Maxim MAX17043 fuel gauge
+
+description: |
+  Maxim MAX17043 ModelGauge fuel gauge for one Li-ion cell, at I2C address
+  0x36. It reports the cell voltage and the state of charge, but no current,
+  capacity or charge rate.
+
+  The MAX17048/MAX17049 answer at the same address but use a different
+  register set; they have their own binding, maxim,max17048. The driver
+  refuses to start on one of them.
+
+compatible: "maxim,max17043"
+
+include: [i2c-device.yaml, fuel-gauge.yaml]

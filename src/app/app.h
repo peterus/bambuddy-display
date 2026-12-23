@@ -116,6 +116,7 @@
 #include "core/alerts.h"
 #include "core/battery_estimate.h"
 #include "core/brightness.h"
+#include "core/charge_rate.h"
 #include "core/model.h"
 #include "core/power_source.h"
 #include "core/rtc_rate.h"
@@ -154,6 +155,7 @@ struct PersistentState {
   bool settingsValid = false;
   BatteryEstimate battery;        ///< learned consumption (battery countdown)
   RtcRate rtc;                    ///< learned RTC rate
+  SocTrend socTrend;              ///< charge rate of a gauge that reports none (MAX17043)
   int64_t lastSyncEpoch = 0;      ///< SNTP time set at the last sync (0 = none)
   /// RTC calibration window summed over consecutive syncs (RTC ticks and
   /// real seconds), learned once both reach RtcRateConfig::minWindowSec.
@@ -167,7 +169,7 @@ struct PersistentState {
   char otaAnnounced[kOtaVersionLen] = {};  ///< newer firmware found by it ("" = none)
 };
 
-constexpr uint16_t kPersistentStateVersion = 10;
+constexpr uint16_t kPersistentStateVersion = 11;
 
 /// Learned values as copied to flash (survive a power loss).
 struct LearnedValues {
@@ -294,6 +296,9 @@ class App {
   void connectWifi(bool showSteps);
   void syncTime();
   /// Reads the fuel gauge and USB and feeds the power-source filter.
+  /// The gauge's reading, with the rate and charging measured by the app
+  /// for gauges that report only the charge (core/charge_rate.h).
+  BatteryInfo readBattery();
   void samplePower();
   /// Applies a changed power-source decision.
   void onPowerChange();

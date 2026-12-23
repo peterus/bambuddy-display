@@ -1,7 +1,9 @@
 /*
- * NOT FOR UPSTREAM: CrowPanel Advance 5" plus a MAX17048 fuel gauge
- * module on the I2C-OUT connector (I2C0, 3.3 V), as fitted to Bambuddy
- * Pocket units running on a LiPo cell.
+ * NOT FOR UPSTREAM: CrowPanel Advance 5" plus a MAX17043 fuel gauge
+ * module (SparkFun LiPo Fuel Gauge) on the I2C-OUT connector (I2C0, 3.3 V),
+ * as fitted to Bambuddy Pocket units running on a LiPo cell. A MAX17048
+ * module instead: build with -DEXTRA_DTC_OVERLAY_FILE=max17048.overlay
+ * (zephyr/app/max17048.overlay).
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -13,7 +15,7 @@
 #include "../../../../boards/elecrow/crowpanel_advance/crowpanel_advance_5_procpu.dts"
 
 / {
-	model = "Elecrow CrowPanel Advance 5\" with MAX17048 fuel gauge (Bambuddy Pocket)";
+	model = "Elecrow CrowPanel Advance 5\" with MAX17043 fuel gauge (Bambuddy Pocket)";
 
 	aliases {
 		fuel-gauge0 = &fuel_gauge;
@@ -22,7 +24,7 @@
 
 &i2c0 {
 	fuel_gauge: fuel-gauge@36 {
-		compatible = "maxim,max17048";
+		compatible = "maxim,max17043";
 		reg = <0x36>;
 	};
 };

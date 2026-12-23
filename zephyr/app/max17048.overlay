@@ -1,0 +1,16 @@
+/*
+ * Battery variant with a MAX17048 fuel gauge module instead of the default
+ * MAX17043 (same I2C address, different registers and driver):
+ *
+ *   west build -b crowpanel_advance_5/esp32s3/procpu/battery zephyr/app -- \
+ *     -DEXTRA_DTC_OVERLAY_FILE=max17048.overlay
+ *
+ * Charging then comes from the gauge's CRATE register instead of the trend
+ * of its state of charge (docs/zephyr.md, "Battery variant").
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+&fuel_gauge {
+	compatible = "maxim,max17048";
+};
