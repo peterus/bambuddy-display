@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Out-of-tree stand-in for zephyr/drivers/fuel_gauge/Kconfig: upstream, the
+# Kconfig files below are sourced inside its "if FUEL_GAUGE" block.
+
+if FUEL_GAUGE
+
+rsource "max17043/Kconfig"
+
+endif # FUEL_GAUGE

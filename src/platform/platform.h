@@ -252,10 +252,16 @@ struct BatteryInfo {
   bool currentKnown = true;
   int16_t standbyMa = 0;    ///< fuel gauge StandbyCurrent (diagnostics, power log)
   /// Change of the state of charge in 0.1 %/h (> 0 charging), from gauges
-  /// that report it (MAX17048 CRATE); valid when rateKnown.
+  /// that report it (MAX17048 CRATE), or measured by the app from socQ8
+  /// (MAX17043, core/charge_rate.h); valid when rateKnown.
   int16_t rateDeciPctPerHour = 0;
   bool rateKnown = false;
   bool charging = false;
+  /// State of charge in 1/256 %, valid when socQ8Known: from gauges with
+  /// neither current sense nor a charge rate (MAX17043). The app derives the
+  /// rate and the charging decision from it over time.
+  uint16_t socQ8 = 0;
+  bool socQ8Known = false;
   uint16_t remainingMah = 0;  ///< fuel gauge RemainingCapacity (0 = unknown)
   /// false: the gauge reports no capacity at all (MAX17048), only percent.
   bool mahKnown = true;

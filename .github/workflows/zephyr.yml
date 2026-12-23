@@ -60,7 +60,7 @@ jobs:
           -O twister-build --inline-logs
 
       # Plain boards (mains, no fuel gauge) and the project's battery
-      # variants (zephyr/app/boards/pocket, MAX17048 on I2C-OUT). With
+      # variants (zephyr/app/boards/pocket, MAX17043 on I2C-OUT). With
       # GCC's call graph (.ci files; the code is the same) for the stack
       # check below.
       - name: ESP32-S3 — application (CrowPanel Advance 7"/5", plain and battery)
@@ -70,6 +70,13 @@ jobs:
             west build -p -b $target bambuddy-display/zephyr/app -d build-${target//\//_} -- \
               -DEXTRA_CFLAGS=-fcallgraph-info=su -DEXTRA_CXXFLAGS=-fcallgraph-info=su
           done
+
+      # The battery variant with a MAX17048 module instead (upstream driver,
+      # CRATE read by the app): keeps that path building.
+      - name: ESP32-S3 — application, 5" battery variant with a MAX17048
+        run: >
+          west build -p -b crowpanel_advance_5/esp32s3/procpu/battery bambuddy-display/zephyr/app
+          -d build-max17048 -- -DEXTRA_DTC_OVERLAY_FILE=max17048.overlay
 
       # The main thread's worst-case stack from the call graph, against half
       # of its 16 KB, and no app function with a frame over 2 KB

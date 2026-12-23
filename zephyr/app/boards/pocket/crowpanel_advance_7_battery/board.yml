@@ -1,5 +1,5 @@
 # NOT FOR UPSTREAM: project-specific variant of the Elecrow CrowPanel
-# Advance 7" (zephyr/boards/elecrow/crowpanel_advance) with a MAX17048
+# Advance 7" (zephyr/boards/elecrow/crowpanel_advance) with a MAX17043
 # fuel gauge on the I2C-OUT connector. Target:
 #   crowpanel_advance_7/esp32s3/procpu/battery
 # SPDX-License-Identifier: Apache-2.0

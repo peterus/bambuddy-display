@@ -1,0 +1,19 @@
+# Copyright (c) 2026 Peter Buchegger
+# SPDX-License-Identifier: Apache-2.0
+
+config MAX17043
+	bool "MAX17043/MAX17044 Li-ion fuel gauge"
+	default y
+	depends on DT_HAS_MAXIM_MAX17043_ENABLED || DT_HAS_MAXIM_MAX17044_ENABLED
+	select I2C
+	help
+	  Enable the driver for the Maxim MAX17043 (1 cell) and MAX17044
+	  (2 cells) ModelGauge fuel gauges.
+
+config EMUL_MAX17043
+	bool "Emulate a MAX17043/MAX17044 fuel gauge"
+	default y
+	depends on EMUL
+	depends on MAX17043
+	help
+	  Enable the I2C emulator of the MAX17043/MAX17044, for tests.

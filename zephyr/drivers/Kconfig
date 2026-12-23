@@ -7,5 +7,6 @@ orsource "gpio/Kconfig"
 orsource "mfd/Kconfig"
 orsource "led/Kconfig"
 orsource "buzzer/Kconfig"
+orsource "fuel_gauge/Kconfig"
 
 endmenu

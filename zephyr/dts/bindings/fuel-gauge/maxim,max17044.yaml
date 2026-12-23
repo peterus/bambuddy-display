@@ -1,0 +1,14 @@
+# Copyright (c) 2026 Peter Buchegger
+# SPDX-License-Identifier: Apache-2.0
+
+title: Maxim MAX17044 fuel gauge
+
+description: |
+  Maxim MAX17044 ModelGauge fuel gauge for two Li-ion cells in series, at
+  I2C address 0x36. Same registers as the MAX17043 (maxim,max17043), with
+  twice the voltage per step: it reports the voltage of the cell stack and
+  the state of charge.
+
+compatible: "maxim,max17044"
+
+include: [i2c-device.yaml, fuel-gauge.yaml]

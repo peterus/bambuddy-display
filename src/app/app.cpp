@@ -481,8 +481,21 @@ void App::wake(WakeCause cause) {
   }
 }
 
+BatteryInfo App::readBattery() {
+  BatteryInfo b = d_.battery.read();
+  // A gauge with neither current sense nor a rate (MAX17043): the rate and
+  // the charging decision come from its charge over time, kept across sleeps.
+  if (b.present && b.socQ8Known && !b.rateKnown && !b.currentKnown) {
+    observeSoc(state_.socTrend, now(), b.socQ8);
+    b.rateKnown = state_.socTrend.rateKnown;
+    b.rateDeciPctPerHour = state_.socTrend.rateDeciPctPerHour;
+    b.charging = state_.socTrend.charging;
+  }
+  return b;
+}
+
 void App::samplePower() {
-  const BatteryInfo b = d_.battery.read();
+  const BatteryInfo b = readBattery();
   model_.device.battery = b;
   lastBattery_ = b;
   if (b.present) batterySeen_ = true;
@@ -1141,7 +1154,7 @@ void App::logWake() {
 void App::logSleep(WakeReason reason, uint32_t seconds, const MotionWake& motion) {
   if (x_.powerLog == nullptr) return;
   // A fresh reading: the last sample may be minutes old (idle timeout).
-  PowerEvent e = powerEvent(PowerEventType::Sleep, d_.battery.read());
+  PowerEvent e = powerEvent(PowerEventType::Sleep, readBattery());
   e.cause = static_cast<uint8_t>(reason);
   if (motion.enabled) e.flags |= kPowerFlagMotionArmed;
   e.awakeMs = awakeMs();

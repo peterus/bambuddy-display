@@ -59,10 +59,15 @@ All screens: [docs/screens/](docs/screens/README.md).
 |---|---|
 | Elecrow CrowPanel Advance 7.0" (DIS02170A), HW V1.3–V1.5 | runs (tested on V1.5) |
 | Elecrow CrowPanel Advance 5.0" (DIS02050A), HW V1.2/V1.3 | builds in CI, not yet tested on a device |
+| Battery add-on: MAX17043 fuel gauge (SparkFun LiPo Fuel Gauge) on I2C-OUT, target `…/procpu/battery` | builds in CI, not yet tested on a device; a MAX17048 with `-DEXTRA_DTC_OVERLAY_FILE=max17048.overlay` |
 
 Both use an ESP32-S3-WROOM-1-N16R8 (16 MB flash, 8 MB PSRAM), an 800x480
 RGB panel and a GT911 touch controller. Older hardware versions control
-backlight and buzzer differently and are not supported. Hardware details:
+backlight and buzzer differently and are not supported. Battery
+wiring: the gauge board's `+`/`−` to the CrowPanel's battery connector,
+the LiPo into the gauge board's JST, `SDA`/`SCL`/`VCC`/`GND` to I2C-OUT
+(`VCC` = 3.3 V, it only feeds the I2C pull-ups); details in
+[docs/zephyr.md](docs/zephyr.md#battery-variant-project-specific-not-for-upstream). Hardware details:
 [docs/crowpanel.md](docs/crowpanel.md).
 
 ## Build and flash

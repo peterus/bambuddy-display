@@ -288,6 +288,82 @@ void test_charging_from_rate_hysteresis() {
   TEST_ASSERT_FALSE(chargingFromRate(0, false));
 }
 
+void test_soc_trend_measures_windows() {
+  SocTrend t;
+  const uint16_t soc = 50 * 256;
+  // No clock: nothing happens.
+  TEST_ASSERT_FALSE(observeSoc(t, 0, soc));
+  TEST_ASSERT_EQUAL_INT64(0, t.anchorEpoch);
+  // The first sample anchors, a short window waits.
+  TEST_ASSERT_FALSE(observeSoc(t, kT0, soc));
+  TEST_ASSERT_FALSE(observeSoc(t, kT0 + 119, soc + 50));
+  TEST_ASSERT_FALSE(t.rateKnown);
+  // +10 %/h over 600 s: 10 * 256 / 6 = 426.7 steps.
+  TEST_ASSERT_TRUE(observeSoc(t, kT0 + 600, soc + 427));
+  TEST_ASSERT_TRUE(t.rateKnown);
+  TEST_ASSERT_EQUAL_INT16(100, t.rateDeciPctPerHour);
+  TEST_ASSERT_TRUE(t.charging);
+  // The anchor moved: the next window starts there.
+  TEST_ASSERT_EQUAL_INT64(kT0 + 600, t.anchorEpoch);
+  TEST_ASSERT_EQUAL_UINT16(soc + 427, t.anchorSoc);
+  // Discharging at -2 %/h over an hour.
+  TEST_ASSERT_TRUE(observeSoc(t, kT0 + 4200, soc + 427 - 512));
+  TEST_ASSERT_EQUAL_INT16(-20, t.rateDeciPctPerHour);
+  TEST_ASSERT_FALSE(t.charging);
+}
+
+void test_soc_trend_charging_hysteresis() {
+  // Enter at +5.0 %/h, leave below +1.0 %/h (256 steps = 1 %).
+  SocTrend t;
+  int64_t e = kT0;
+  uint16_t soc = 40 * 256;
+  observeSoc(t, e, soc);
+  auto step = [&](int16_t q8PerHour) {
+    e += 3600;
+    soc = static_cast<uint16_t>(soc + q8PerHour);
+    TEST_ASSERT_TRUE(observeSoc(t, e, soc));
+  };
+  step(4 * 256);  // +4 %/h
+  TEST_ASSERT_FALSE(t.charging);
+  step(5 * 256);
+  TEST_ASSERT_TRUE(t.charging);
+  step(256);      // +1 %/h: still charging (topping off)
+  TEST_ASSERT_TRUE(t.charging);
+  step(128);      // +0.5 %/h
+  TEST_ASSERT_FALSE(t.charging);
+}
+
+void test_soc_trend_restarts_on_gaps() {
+  SocTrend t;
+  observeSoc(t, kT0, 30 * 256);
+  TEST_ASSERT_TRUE(observeSoc(t, kT0 + 1800, 40 * 256));  // +20 %/h
+  TEST_ASSERT_TRUE(t.charging);
+  // The clock went backwards: a new window, no rate, charging kept until
+  // the next window.
+  TEST_ASSERT_FALSE(observeSoc(t, kT0 + 1000, 41 * 256));
+  TEST_ASSERT_FALSE(t.rateKnown);
+  TEST_ASSERT_TRUE(t.charging);
+  TEST_ASSERT_EQUAL_INT64(kT0 + 1000, t.anchorEpoch);
+  TEST_ASSERT_TRUE(observeSoc(t, kT0 + 1300, 41 * 256 - 10));
+  TEST_ASSERT_FALSE(t.charging);
+  // Longer than the longest window (device off, stale state): restart.
+  TEST_ASSERT_FALSE(observeSoc(t, kT0 + 1300 + 12 * 3600 + 1, 90 * 256));
+  TEST_ASSERT_FALSE(t.rateKnown);
+  // Exactly the longest window still counts (sleeps between wakes).
+  const int64_t a = t.anchorEpoch;
+  TEST_ASSERT_TRUE(observeSoc(t, a + 12 * 3600, 90 * 256 - 12 * 256));
+  TEST_ASSERT_EQUAL_INT16(-10, t.rateDeciPctPerHour);
+}
+
+void test_soc_trend_rate_is_clamped() {
+  SocTrend t;
+  observeSoc(t, kT0, 0);
+  TEST_ASSERT_TRUE(observeSoc(t, kT0 + 120, UINT16_MAX));
+  TEST_ASSERT_EQUAL_INT16(INT16_MAX, t.rateDeciPctPerHour);
+  TEST_ASSERT_TRUE(observeSoc(t, kT0 + 240, 0));
+  TEST_ASSERT_EQUAL_INT16(-INT16_MAX, t.rateDeciPctPerHour);
+}
+
 void test_light_map_monotonic_and_bounded() {
   uint8_t prev = 0;
   for (int16_t raw = -10; raw <= 1100; ++raw) {
@@ -508,6 +584,10 @@ int main() {
   RUN_TEST(test_bat_percent_units_need_two_steps);
   RUN_TEST(test_charge_rate_from_crate);
   RUN_TEST(test_charging_from_rate_hysteresis);
+  RUN_TEST(test_soc_trend_measures_windows);
+  RUN_TEST(test_soc_trend_charging_hysteresis);
+  RUN_TEST(test_soc_trend_restarts_on_gaps);
+  RUN_TEST(test_soc_trend_rate_is_clamped);
   RUN_TEST(test_bat_first_observation_only_anchors);
   RUN_TEST(test_bat_short_windows_accumulate);
   RUN_TEST(test_bat_external_drops_anchor);

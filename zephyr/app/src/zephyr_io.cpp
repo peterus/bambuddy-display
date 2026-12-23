@@ -15,6 +15,7 @@
 #include <zephyr/drivers/buzzer.h>
 #include <zephyr/drivers/display.h>
 #include <zephyr/drivers/fuel_gauge.h>
+#include <zephyr/drivers/fuel_gauge/max17043.h>
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/drivers/led.h>
 #include <zephyr/input/input.h>
@@ -73,6 +74,14 @@ const struct device* const kFuelGauge = nullptr;
 #define POCKET_MAX17048_CRATE 1
 const struct i2c_dt_spec kGaugeI2c = I2C_DT_SPEC_GET(DT_ALIAS(fuel_gauge0));
 constexpr uint8_t kMax17048Crate = 0x16;  ///< CRATE register, big-endian
+#endif
+
+// The MAX17043 has no CRATE either: its driver hands out the fine state of
+// charge, and the app measures the rate from it over time (App::readBattery()).
+#if DT_NODE_HAS_STATUS_OKAY(DT_ALIAS(fuel_gauge0)) && defined(CONFIG_FUEL_GAUGE) && \
+    (DT_NODE_HAS_COMPAT(DT_ALIAS(fuel_gauge0), maxim_max17043) ||                    \
+     DT_NODE_HAS_COMPAT(DT_ALIAS(fuel_gauge0), maxim_max17044))
+#define POCKET_MAX17043_SOC 1
 #endif
 
 // Latest pointer state from the input thread: x | y << 16 and the button,
@@ -250,6 +259,15 @@ BatteryInfo ZephyrBattery::read() {
   if (fuel_gauge_get_prop(kFuelGauge, FUEL_GAUGE_FULL_CHARGE_CAPACITY_UAH, &v) == 0) {
     b.fullMah = static_cast<uint16_t>(v.full_charge_capacity_uah / 1000);
   }
+#ifdef POCKET_MAX17043_SOC
+  // Its driver reports neither current nor mAh (-ENOTSUP without a bus
+  // access, so both "known" flags are already false). The charging decision
+  // is the app's, from the fine charge over time.
+  if (fuel_gauge_get_prop(kFuelGauge, FUEL_GAUGE_MAX17043_SOC_FINE, &v) == 0) {
+    b.socQ8Known = true;
+    b.socQ8 = static_cast<uint16_t>(v.custom_uint);
+  }
+#endif
 #ifdef POCKET_MAX17048_CRATE
   // The MAX17048 has neither current sense nor mAh. Its driver reads the
   // registers before it returns -ENOTSUP, so a failed I2C read above would
