@@ -227,9 +227,20 @@ BatteryInfo ZephyrBattery::read() {
 #ifdef CONFIG_FUEL_GAUGE
   if (!isReady(kFuelGauge)) return b;
   union fuel_gauge_prop_val v;
+#ifdef POCKET_MAX17043_SOC
+  // One read for both: the fine charge is what the app's charging decision
+  // needs, so a reading without it is no reading. Its driver reports
+  // neither current nor mAh (-ENOTSUP without a bus access, so both "known"
+  // flags below end up false).
+  if (fuel_gauge_get_prop(kFuelGauge, FUEL_GAUGE_MAX17043_SOC_FINE, &v) != 0) return b;
+  b.socQ8Known = true;
+  b.socQ8 = static_cast<uint16_t>(v.custom_uint);
+  b.percent = MIN(b.socQ8 >> 8, 100);
+#else
   if (fuel_gauge_get_prop(kFuelGauge, FUEL_GAUGE_RELATIVE_STATE_OF_CHARGE_PCT, &v) != 0) return b;
-  b.present = true;
   b.percent = MIN(v.relative_state_of_charge_pct, 100);
+#endif
+  b.present = true;
   if (fuel_gauge_get_prop(kFuelGauge, FUEL_GAUGE_VOLTAGE_UV, &v) == 0) {
     b.millivolts = static_cast<uint16_t>(v.voltage_uv / 1000);
   }
@@ -259,15 +270,6 @@ BatteryInfo ZephyrBattery::read() {
   if (fuel_gauge_get_prop(kFuelGauge, FUEL_GAUGE_FULL_CHARGE_CAPACITY_UAH, &v) == 0) {
     b.fullMah = static_cast<uint16_t>(v.full_charge_capacity_uah / 1000);
   }
-#ifdef POCKET_MAX17043_SOC
-  // Its driver reports neither current nor mAh (-ENOTSUP without a bus
-  // access, so both "known" flags are already false). The charging decision
-  // is the app's, from the fine charge over time.
-  if (fuel_gauge_get_prop(kFuelGauge, FUEL_GAUGE_MAX17043_SOC_FINE, &v) == 0) {
-    b.socQ8Known = true;
-    b.socQ8 = static_cast<uint16_t>(v.custom_uint);
-  }
-#endif
 #ifdef POCKET_MAX17048_CRATE
   // The MAX17048 has neither current sense nor mAh. Its driver reads the
   // registers before it returns -ENOTSUP, so a failed I2C read above would

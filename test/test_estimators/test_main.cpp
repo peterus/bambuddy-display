@@ -346,9 +346,13 @@ void test_soc_trend_restarts_on_gaps() {
   TEST_ASSERT_EQUAL_INT64(kT0 + 1000, t.anchorEpoch);
   TEST_ASSERT_TRUE(observeSoc(t, kT0 + 1300, 41 * 256 - 10));
   TEST_ASSERT_FALSE(t.charging);
-  // Longer than the longest window (device off, stale state): restart.
-  TEST_ASSERT_FALSE(observeSoc(t, kT0 + 1300 + 12 * 3600 + 1, 90 * 256));
+  // Longer than the longest window (device off, stale state): restart,
+  // and a charging decision that old says nothing about now.
+  TEST_ASSERT_TRUE(observeSoc(t, kT0 + 1600, 45 * 256));
+  TEST_ASSERT_TRUE(t.charging);
+  TEST_ASSERT_FALSE(observeSoc(t, kT0 + 1600 + 12 * 3600 + 1, 90 * 256));
   TEST_ASSERT_FALSE(t.rateKnown);
+  TEST_ASSERT_FALSE(t.charging);
   // Exactly the longest window still counts (sleeps between wakes).
   const int64_t a = t.anchorEpoch;
   TEST_ASSERT_TRUE(observeSoc(t, a + 12 * 3600, 90 * 256 - 12 * 256));

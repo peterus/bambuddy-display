@@ -1,7 +1,7 @@
 #pragma once
 // Charging state of a fuel gauge without current sense.
 //
-// The MAX17048 (battery variant of the CrowPanel Advance 5") measures only
+// The MAX17048 (battery variant built with max17048.overlay) measures only
 // the cell voltage. Its ModelGauge algorithm turns the voltage into a state
 // of charge and reports how fast that changes: CRATE, in 0.208 %/h per LSB,
 // positive while charging. The TP4059 charger's CHRG/DONE lines reach only
@@ -59,9 +59,9 @@ struct SocTrendConfig {
 };
 
 /// Feeds one sample (`socQ8`: state of charge in 1/256 %). `epoch` <= 0
-/// (no clock yet) is ignored. A restarted window clears the rate but keeps
-/// the charging decision until the next window. Returns true if a window
-/// was measured.
+/// (no clock yet) is ignored. A restarted window clears the rate; it keeps
+/// the charging decision until the next window only after the clock went
+/// backwards. Returns true if a window was measured.
 bool observeSoc(SocTrend& t, int64_t epoch, uint16_t socQ8,
                 const SocTrendConfig& cfg = SocTrendConfig{});
 

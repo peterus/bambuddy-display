@@ -156,6 +156,9 @@ ZTEST(max17043, test_bus_error)
 	zassert_equal(fuel_gauge_get_prop(gauge, FUEL_GAUGE_VOLTAGE_UV, &val), -EIO);
 	zassert_equal(fuel_gauge_get_prop(gauge, FUEL_GAUGE_RELATIVE_STATE_OF_CHARGE_PCT, &val),
 		      -EIO);
+	zassert_equal(fuel_gauge_get_prop(gauge, FUEL_GAUGE_MAX17043_SOC_FINE, &val), -EIO);
+	zassert_equal(fuel_gauge_get_prop(gauge, FUEL_GAUGE_STATE_OF_CHARGE_ALARM_PCT, &val),
+		      -EIO);
 	val.state_of_charge_alarm_pct = 10;
 	zassert_equal(fuel_gauge_set_prop(gauge, FUEL_GAUGE_STATE_OF_CHARGE_ALARM_PCT, val), -EIO);
 }

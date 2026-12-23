@@ -18,9 +18,10 @@ bool observeSoc(SocTrend& t, int64_t epoch, uint16_t socQ8, const SocTrendConfig
   if (epoch <= 0) return false;
   const int64_t dt = epoch - t.anchorEpoch;
   if (t.anchorEpoch <= 0 || dt < 0 || dt > static_cast<int64_t>(cfg.maxWindowSec)) {
-    // The charging decision stays until the next window: a clock jump
-    // while on the charger must not read as unplugged.
-    const bool charging = t.charging;
+    // After a clock jump back the charging decision stays until the next
+    // window (on the charger it must not read as unplugged). A gap too long
+    // to measure (device off, stale state) says nothing about now.
+    const bool charging = t.anchorEpoch > 0 && dt < 0 && t.charging;
     t = SocTrend{};
     t.charging = charging;
     t.anchorEpoch = epoch;
