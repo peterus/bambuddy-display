@@ -178,7 +178,7 @@ Version quirks:
 - **Power:** USB-C (CH340K for UART0, auto reset / boot via DTR/RTS) or
   5 V input. The Li-ion connector has a TP4059 charger whose CHRG / DONE
   lines go only to the STC8, so the ESP32 cannot read them. A fuel gauge
-  (MAX17043, e.g. SparkFun's LiPo Fuel Gauge, or a MAX17048, both at 0x36)
+  (MAX17048, e.g. Adafruit's breakout #5580, or a MAX17043, both at 0x36)
   can sit between the cell and the battery connector, read over the I2C-OUT
   port (wiring: "Battery variant" in [zephyr.md](zephyr.md)).
 - **Flash / PSRAM:** ESP32-S3-WROOM-1-N16R8: 16 MB QIO flash, 8 MB octal

@@ -18,7 +18,7 @@ endif()
 
 # Project-specific board variants (NOT for upstream): boards/pocket/ extends
 # the CrowPanel Advance boards of the module with a "battery" variant
-# (MAX17048 fuel gauge on I2C-OUT), e.g. crowpanel_advance_5/esp32s3/procpu/battery.
+# (MAX17048 fuel gauge on I2C-OUT, MAX17043 by overlay), e.g. crowpanel_advance_5/esp32s3/procpu/battery.
 list(APPEND BOARD_ROOT ${CMAKE_CURRENT_LIST_DIR})
 
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})

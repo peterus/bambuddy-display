@@ -1,7 +1,7 @@
 #pragma once
 // Charging state of a fuel gauge without current sense.
 //
-// The MAX17048 (battery variant built with max17048.overlay) measures only
+// The MAX17048 (the battery variant's default gauge) measures only
 // the cell voltage. Its ModelGauge algorithm turns the voltage into a state
 // of charge and reports how fast that changes: CRATE, in 0.208 %/h per LSB,
 // positive while charging. The TP4059 charger's CHRG/DONE lines reach only
@@ -13,7 +13,7 @@
 // A full cell resting on the charger shows a rate of about 0: it counts as
 // not charging (docs/zephyr.md, "Battery variant").
 //
-// The older MAX17043 has no CRATE either. For it the rate is measured from
+// The older MAX17043 (max17043.overlay) has no CRATE either. For it the rate is measured from
 // its state of charge (SOC register, 1/256 %) over time: SocTrend keeps an
 // anchor (epoch + charge) in the persistent state, so a window may span
 // deep sleeps. A window counts once it is at least `minWindowSec` long; the
