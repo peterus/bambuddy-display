@@ -1046,6 +1046,22 @@ The cell feeds the CrowPanel through the board, and the CrowPanel's TP4059
 charges it the same way, so the gauge sees both directions. The I2C supply must be
 3.3 V: the I2C lines of the ESP32-S3 are not 5 V tolerant.
 
+**SparkFun board revision (MAX17043 overlay).** Check it with a meter before you
+connect anything. On the **V1.1**: `VCC` is tied to the battery input `+`, and the two
+4.7 kΩ (`472`) pull-ups on SDA and SCL go to `VCC`, i.e. to the cell (up
+to 4.2 V).
+
+- V1.1 needs a small modification first:
+  1. Remove or snip off the two 4.7 kΩ resistors on SDA and SCL. Find them
+     by continuity to the SDA and SCL holes; the other two `472`s stay.
+  2. Leave `VCC` unconnected. The MAX17043 runs from the cell.
+  3. Connect only SDA, SCL and GND to I2C-OUT. The CrowPanel's own 4.7 kΩ
+     pull-ups to 3.3 V on that bus serve the gauge too.
+- **Never connect an unmodified V1.1**: it would put the cell voltage on the
+  3.3 V rail and on SDA/SCL.
+- V1.2 and newer separate `VCC` from the battery. Wire them as in the SparkFun note above.
+- The default MAX17048 breakout (Adafruit #5580, 3.3 V pull-ups) avoids all of this.
+
 **Charge level and charging.** `ZephyrBattery` reads the state of charge
 and the cell voltage through the fuel_gauge API. Neither MAX1704x has
 current sense, and neither driver reports a current, so:
