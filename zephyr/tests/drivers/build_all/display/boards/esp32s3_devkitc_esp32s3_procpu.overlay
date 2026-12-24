@@ -2,8 +2,8 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * 800x480 RGB565 panel on the ESP32-S3 LCD-CAM in RGB mode, with the pins and
- * timings of the Elecrow CrowPanel Advance 7" (V1.3 to V1.5). The 5" V1.3 is
- * the same except for a 21 MHz pixel clock.
+ * timings of the Elecrow CrowPanel Advance 7" (V1.3 to V1.5). The 5" V1.3 uses
+ * the same pixel clock.
  */
 
 #include <zephyr/dt-bindings/display/panel.h>
