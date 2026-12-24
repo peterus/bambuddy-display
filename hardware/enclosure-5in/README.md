@@ -8,8 +8,9 @@ A 3D-printable handheld case for the Elecrow CrowPanel Advance 5.0" (ESP32-S3,
 - the display module, kept in its stock Elecrow housing;
 - a 606090 LiPo pack (measured 93 x 60 x 6 mm including the protection PCB,
   4000 mAh, JST-PH 2.0 lead);
-- an Adafruit MAX17048 fuel gauge (#5580, 25.4 x 20.3 mm) on four M2.5
-  heat-set-insert standoffs;
+- an Adafruit MAX17048 fuel gauge (#5580, 25.4 x 20.3 mm). Two M2.5
+  heat-set-insert standoffs hold it, and two locating pins sit next to its JST
+  sockets;
 - an optional mini slide switch in the battery lead, or a printed blank plug;
 - a 28 mm speaker (no flange) in a press-fit ring behind a rear grille;
 - a separate charging cradle for the table that holds a magnetic USB-C cable
@@ -26,7 +27,7 @@ heat-set inserts.
 |---|---|
 | ![front](images/render_front.png) | ![back](images/render_back.png) |
 
-| Back cover from inside | Fuel-gauge standoffs and speaker ring |
+| Back cover from inside | Fuel-gauge standoffs, pins, socket recess and speaker ring |
 |---|---|
 | ![back cover inside](images/render_back_cover_inside.png) | ![gauge and speaker](images/render_gauge_speaker_detail.png) |
 
@@ -121,8 +122,8 @@ Notes:
 | EVA or neoprene foam, 1 mm, about 90 x 60 mm, adhesive on both sides | 1 | holds the cell on the back cover |
 | Foam ring, 1 mm, OD 28 / ID 25.5 mm (rim only; cut from single-sided foam) | 1 | between speaker rim and back cover |
 | Adafruit MAX17048 fuel gauge #5580 (with its JST-PH jumper cable) | 1 | standoffs next to BAT |
-| Heat-set insert M2.5 x 4 x 3.5 (hole Ø 3.1 mm) | 4 | fuel-gauge standoffs |
-| Low-head screw M2.5 x 5 (ISO 7380, head ≤ 1.6 mm) | 4 | fuel gauge; only 0.2-0.3 mm stays below the heads |
+| Heat-set insert M2.5 x 4 x 3.5 (hole Ø 3.1 mm) | 2 | fuel-gauge standoffs |
+| Low-head screw M2.5 x 5 (ISO 7380, head ≤ 1.6 mm) | 2 | fuel gauge, plated holes at the header edge; only 0.2-0.3 mm stays below the heads |
 | Hot glue | - | cable at the cradle exit |
 | Mini slide switch SS12D00G (8.6 x 3.6 x 3.6 mm body, 4 mm lever), optional | 1 | bottom edge, in the battery lead |
 | Speaker 28 mm, 8 Ω, about 5 mm thick | 1 | ring behind the rear grille |
@@ -142,7 +143,7 @@ the whole battery current, including Wi-Fi bursts at full brightness and the
 TP4059 charge current. Measure these currents first. If they come near 0.5 A,
 use a switch rated 1-2 A with the same body size, or adjust `sw_l` / `sw_w` /
 `sw_h` / `sw_slot` to a larger one. The battery charges only while the switch
-is on. While it is off, the fuel gauge still draws a few µA from the cell.
+is on. While it is off, the fuel gauge (VDD from VIN) is unpowered as well.
 
 ## Wiring
 
@@ -156,18 +157,28 @@ speaker solder tabs ──► SPK (PH 2.0); never connect a speaker terminal to 
 - The gauge sits next to the BAT connector, with its two JST-PH sockets facing
   the battery. The pack's lead (from the PCM at the lower-x end) reaches it,
   and so does the short jumper to BAT.
-- Plug both JST-PH cables in before you screw the board on. Above the board
-  there is 0.4 mm over the sockets; the mated plugs and the cable bend are kept
-  free in the CAD.
+- Plug both JST-PH cables in before you screw the board on.
+  - The sockets are 5.6 mm tall. The back cover has a 1 mm recess over them and
+    over the mated plugs, which leaves 0.4 mm of clearance.
+  - The board is screwed at the two plated holes at the header edge. The two
+    holes at the JST edge sit on locating pins (Ø 2.3 mm, shoulder Ø 3.2 mm),
+    because a screw boss there would hit the sockets.
 - I2C: cut the CrowPanel's supplied HY2.0-4P cable (2.0 mm pitch) and solder its
   free end to the VIN, GND, SCL and SDA holes on the opposite long edge. VIN
-  goes to the 3.3 V pin of I2C-OUT. The STEMMA QT sockets stay unused. Leave the
-  wires room on that side (it faces the speaker side and the bezel wall).
+  goes to the 3.3 V pin of I2C-OUT. The STEMMA QT sockets stay unused.
+  - Insert the wires from the component side and lead them straight out past
+    the board edge at x = 12, toward the left bezel wall. Keep them away from
+    the screw standoffs next to the VIN and QST pads.
+  - Trim the pins flush on the underside. Only 1.8 mm is left below the board.
 - On the back of the board:
-  - cut the LED jumper, so the power LED does not draw about 1-2 mA from the cell;
-  - check that the VDD jumper is set to VIN.
-- With the switch in the BAT jumper, the gauge stays on the cell while the
-  switch is off. The MAX17048 draws a few µA there.
+  - cut the LED jumper, so the power LED (about 0.1 mA from the 3.3 V rail)
+    stays dark;
+  - set the VDD jumper (SJ2) to VIN; bridge it if it is open.
+- With VDD on VIN, the gauge is powered from I2C-OUT 3.3 V:
+  - it is off while the switch is off;
+  - it re-learns (quick-start from the cell voltage) at every power-up.
+- Setting VDD to Bat instead would keep its state across power-offs, at a few
+  µA from the cell.
 - Firmware: the default battery build (`crowpanel_advance_5/esp32s3/procpu/battery`)
   expects the MAX17048. For the MAX17043 overlay, see "Battery variant" in
   [docs/zephyr.md](../../docs/zephyr.md).
@@ -187,7 +198,7 @@ speaker solder tabs ──► SPK (PH 2.0); never connect a speaker terminal to 
 
 1. Press the inserts in with a soldering iron at about 230-245 °C for PETG:
    - 4 x M3 into the bezel bosses (from the back);
-   - 4 x M2.5 x 4 into the fuel-gauge standoffs in the back cover;
+   - 2 x M2.5 x 4 into the fuel-gauge standoffs in the back cover;
    - 2 x M3 into the top of the cradle tower (behind the head channel).
 
    Keep each insert flush with the surface or 0.1 mm below it.
@@ -200,9 +211,9 @@ speaker solder tabs ──► SPK (PH 2.0); never connect a speaker terminal to 
      first (cone toward the grille). The three crush ribs hold it, and the
      magnet side stays free toward the module.
    - Wire the fuel gauge: I2C lead soldered, JST-PH cables plugged in. Then
-     screw it to its standoffs with 4 x M2.5 x 5 low-head screws. Its
-     components face the back cover, and the JST-PH sockets point toward the
-     battery.
+     put its JST-edge holes onto the two locating pins and screw the header
+     edge to the two standoffs with 2 x M2.5 x 5 low-head screws. Its components
+     face the back cover, and the JST-PH sockets point toward the battery.
    - Push the switch into its pocket with the lever toward the bottom edge, or
      put the switch blank in instead.
 3. Lay the module face down into the bezel. Its front M3 corner screws sit in
@@ -240,9 +251,9 @@ change them in the parameter table):
 | `bat_pcm` | 5 mm | protection PCB length (pack total `bat_l + bat_pcm` = 93 mm) |
 | `bat_gap` | 2.4 mm | foam + swelling allowance above the cell; sets the case depth |
 | `bat_x0`, `bat_y0` | 44.5, 10 mm | position of the pack (PCM end) |
-| `fg_l`, `fg_w`, `fg_t`, `fg_h` | 25.4, 20.32, 1.6, 4.6 mm | fuel-gauge PCB (long side along y), thickness, component height |
+| `fg_l`, `fg_w`, `fg_t`, `fg_h` | 25.4, 20.32, 1.6, 5.6 mm | fuel-gauge PCB (long side along y), thickness, JST-PH socket height |
 | `fg_x0`, `fg_y0` | 12, 40 mm | fuel-gauge corner; the JST-PH edge is at `fg_x0 + fg_w` |
-| `fg_hole_in`, `fg_so` | 2.54, 5.0 mm | hole inset (20.32 x 15.24 pattern), standoff height (= `fg_h` + 0.4) |
+| `fg_hole_in`, `fg_so`, `fg_rec` | 2.54, 5.0, 1.0 mm | hole inset (20.32 x 15.24 pattern), standoff height, socket recess in the back cover (`fg_h` + 0.4 − `fg_so`) |
 | `ins25_d`, `ins25_depth`, `boss25_d` | 3.1, 4.6, 5.6 mm | M2.5 insert holes and standoffs |
 | `sw_l`, `sw_w`, `sw_h` | 8.6, 3.6, 3.6 mm | slide switch body |
 | `sw_slot`, `sw_slot_h`, `sw_x` | 6, 2.2, 50 mm | lever slot and switch position |
