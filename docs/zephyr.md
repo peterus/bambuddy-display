@@ -1026,14 +1026,32 @@ right shape for it.
 |---|---|
 | JST battery connector | the LiPo cell |
 | `+` / `−` (battery out) | the CrowPanel's battery connector (`BAT`), polarity as marked |
-| `VCC` | I2C-OUT 3.3 V (only the I2C pull-ups; the chip runs from the cell) |
+| `VCC` | **V1.1: not connected.** V1.2+: I2C-OUT 3.3 V (only the I2C pull-ups; the chip runs from the cell) |
 | `GND` | I2C-OUT GND |
 | `SDA` / `SCL` | I2C-OUT SDA / SCL (I2C0) |
 | `ALT` (alert, open drain) | not connected; the app polls |
 
 The cell feeds the CrowPanel through the board, and the CrowPanel's TP4059
-charges it the same way, so the gauge sees both directions. `VCC` must be
-3.3 V: the I2C lines of the ESP32-S3 are not 5 V tolerant.
+charges it the same way, so the gauge sees both directions. The I2C lines of
+the ESP32-S3 must never see more than 3.3 V.
+
+**Board revision.** Check it with a meter before you connect anything. Our
+unit is a **V1.1**: `VCC` is tied to the battery input `+`, and the two
+4.7 kΩ (`472`) pull-ups on SDA and SCL go to `VCC`, i.e. to the cell (up
+to 4.2 V).
+
+- V1.1 needs a small modification first:
+  1. Remove or snip off the two 4.7 kΩ resistors on SDA and SCL. Find them
+     by continuity to the SDA and SCL holes; the other two `472`s stay.
+  2. Leave `VCC` unconnected. The MAX17043 runs from the cell.
+  3. Connect only SDA, SCL and GND to I2C-OUT. The CrowPanel's own 4.7 kΩ
+     pull-ups to 3.3 V on that bus serve the gauge too.
+- **Never connect an unmodified V1.1**: it would put the cell voltage on the
+  3.3 V rail and on SDA/SCL.
+- V1.2 and newer separate `VCC` from the battery. Wire them as in the table.
+- For new builds a MAX17048 breakout with 3.3 V pull-ups is the simpler choice
+  (Adafruit MAX17048, SparkFun Qwiic MAX17048). Build options for each gauge
+  are described above.
 
 **Charge level and charging.** `ZephyrBattery` reads the state of charge
 and the cell voltage through the fuel_gauge API. Neither MAX1704x has

@@ -151,6 +151,7 @@ include/        config.h (defaults and tunables), secrets.example.h (optional se
 test/           host unit tests and Bambuddy API fixtures
 tools/          font generator, power-log analyzer
 docs/           hardware notes, Zephyr port, design records, screenshots
+hardware/       3D-printable enclosures (enclosure-5in: battery handheld)
 ```
 
 ## License
