@@ -47,7 +47,7 @@ Supported board versions:
      - DIS02050A
      - V1.2, V1.3
      - 5.0" 800x480 IPS, ST7262
-     - 21 MHz
+     - 18 MHz
 
 For more details see the `CrowPanel Advance 7.0 wiki`_, the
 `CrowPanel Advance 5.0 wiki`_ and the schematics and examples in the

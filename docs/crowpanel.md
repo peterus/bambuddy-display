@@ -56,7 +56,7 @@ these versions (checked out 2026-12-19):
 - Caveat: the two `readme.md` "driver guides" are compiled by an AI tool
   (their author line says so) from the code and schematics. Facts below
   rest on the example code and the schematics; where the guides disagree
-  with the code (e.g. the 5" guide's 21 MHz PCLK), the code wins.
+  with the code (e.g. the 5" guide's 21 MHz PCLK, which was measured unstable on a V1.3: flicker), the code wins.
 - Wiki: [CrowPanel Advance 7.0](https://www.elecrow.com/wiki/ESP32_Display-7.0_inch(Advance_Series)wiki.html)
   and [CrowPanel Advance 5.0](https://elecrow.com/wiki/CrowPanel_Advance_5.0-HMI_ESP32_AI_Display.html):
   STC8 command table of the current versions (0..244 backlight with 0 the

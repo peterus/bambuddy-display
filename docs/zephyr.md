@@ -758,7 +758,7 @@ boards) removes the band buffer from the heap and the tearing:
   - This follows the upstream pattern for sibling products (`pjrc/teensy4`).
     They are separate SKUs with different panels, so they are not
     variants; HW revisions remain available as a later axis.
-  - Shared dtsi; only the pixel clock differs (5": 21 MHz, 7": 18 MHz).
+  - Shared dtsi; the pixel clock is 18 MHz on both (21 MHz flickered on the 5" V1.3).
   - 16 MB flash with the upstream AMP partition table (MCUboot slots) and
     8 MB octal PSRAM.
   - Wi-Fi/BT, UART0 console (CH340K), watchdog, TRNG, the BOOT button, and

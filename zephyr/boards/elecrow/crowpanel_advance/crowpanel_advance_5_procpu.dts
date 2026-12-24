@@ -15,6 +15,12 @@
 	compatible = "elecrow,crowpanel-advance-5";
 };
 
+/*
+ * 18 MHz like the 7": 21 MHz (the 5" guide's value) was measured to flicker
+ * on a V1.3 (image unstable): scan-out at that rate exceeds what the octal
+ * PSRAM can feed alongside the CPU, so the LCD FIFO underflows. Elecrow's
+ * esp_lcd example also uses 18 MHz.
+ */
 &panel_timings {
-	clock-frequency = <21000000>;
+	clock-frequency = <18000000>;
 };
