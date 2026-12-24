@@ -168,8 +168,8 @@ speaker solder tabs ──► SPK (PH 2.0); never connect a speaker terminal to 
   - check that the VDD jumper is set to VIN.
 - With the switch in the BAT jumper, the gauge stays on the cell while the
   switch is off. The MAX17048 draws a few µA there.
-- Firmware: build the battery target with the MAX17048 overlay:
-  `-DEXTRA_DTC_OVERLAY_FILE=max17048.overlay`. See "Battery variant" in
+- Firmware: the default battery build (`crowpanel_advance_5/esp32s3/procpu/battery`)
+  expects the MAX17048. For the MAX17043 overlay, see "Battery variant" in
   [docs/zephyr.md](../../docs/zephyr.md).
 - **SparkFun LiPo Fuel Gauge (MAX17043) instead.** It needs its own mount
   (the standoffs above do not fit it). Its V1.1 also needs a modification:

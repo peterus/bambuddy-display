@@ -1050,8 +1050,8 @@ to 4.2 V).
   3.3 V rail and on SDA/SCL.
 - V1.2 and newer separate `VCC` from the battery. Wire them as in the table.
 - For new builds a MAX17048 breakout with 3.3 V pull-ups is the simpler choice
-  (Adafruit MAX17048, SparkFun Qwiic MAX17048). Build the same battery target
-  with `-DEXTRA_DTC_OVERLAY_FILE=max17048.overlay` (see above).
+  (Adafruit MAX17048, SparkFun Qwiic MAX17048). Build options for each gauge
+  are described above.
 
 **Charge level and charging.** `ZephyrBattery` reads the state of charge
 and the cell voltage through the fuel_gauge API. Neither MAX1704x has
