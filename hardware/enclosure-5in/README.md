@@ -123,7 +123,7 @@ Notes:
 | Foam ring, 1 mm, OD 28 / ID 25.5 mm (rim only; cut from single-sided foam) | 1 | between speaker rim and back cover |
 | Adafruit MAX17048 fuel gauge #5580 (with its JST-PH jumper cable) | 1 | standoffs next to BAT |
 | Heat-set insert M2.5 x 4 x 3.5 (hole Ø 3.1 mm) | 2 | fuel-gauge standoffs |
-| Low-head screw M2.5 x 5 (ISO 7380, head ≤ 1.6 mm) | 2 | fuel gauge, plated holes at the header edge; only 0.2-0.3 mm stays below the heads |
+| Low-head screw M2.5 x 5 or x 6 (ISO 7380, head ≤ 1.6 mm) | 2 | fuel gauge, plated holes at the header edge; only 0.2-0.3 mm stays below the heads. x 6 fits as well: 4.4 mm below the 1.6 mm board, the insert hole is 4.6 mm deep |
 | Hot glue | - | cable at the cradle exit |
 | Mini slide switch SS12D00G (8.6 x 3.6 x 3.6 mm body, 4 mm lever), optional | 1 | bottom edge, in the battery lead |
 | Speaker 28 mm, 8 Ω, about 5 mm thick | 1 | ring behind the rear grille |
@@ -215,7 +215,7 @@ speaker solder tabs ──► SPK (PH 2.0); never connect a speaker terminal to 
      magnet side stays free toward the module.
    - Wire the fuel gauge: I2C lead soldered, JST-PH cables plugged in. Then
      put its JST-edge holes onto the two locating pins and screw the header
-     edge to the two standoffs with 2 x M2.5 x 5 low-head screws. Its components
+     edge to the two standoffs with 2 x M2.5 x 5 (or x 6) low-head screws. Its components
      face the back cover, and the JST-PH sockets point toward the battery.
    - Push the switch into its pocket with the lever toward the bottom edge, or
      put the switch blank in instead.
