@@ -12,10 +12,15 @@ A 3D-printable handheld case for the Elecrow CrowPanel Advance 5.0" (ESP32-S3,
   a snap-in cradle;
 - an optional mini slide switch in the battery lead, or a printed blank plug;
 - a 28 mm speaker (no flange) in a press-fit ring behind a rear grille;
-- a separate charging cradle for the table (in progress, see "Open points").
+- a separate charging cradle for the table that holds a magnetic USB-C cable
+  (TOPK), so that the device charges when it is set in.
 
-The case is 151.6 x 89.9 x 28.2 mm and lies flat on its back.
-Everything prints without supports, and all screws go into heat-set inserts.
+The case is 151.6 x 89.9 x 28.2 mm and lies flat on its back. The cradle is
+190 x 110 x 65 mm and holds the screen at 62° from the table.
+
+Everything prints without supports, except an optional strip under the
+magnetic-cable slot (see "Parts and print settings"). All screws go into
+heat-set inserts.
 
 | Front | Back |
 |---|---|
@@ -29,7 +34,18 @@ The bezel from inside, with its insert bosses, is in
 [render_bezel_inside.png](images/render_bezel_inside.png). That render is from
 before the depth change and shows the walls 0.8 mm lower.
 
-Early concept renders (with the since-dropped kickstand):
+| Charging cradle | Cradle from behind |
+|---|---|
+| ![cradle](images/render_cradle_front.png) | ![cradle back](images/render_cradle_back.png) |
+
+| Magnetic slot in the case, head seated | Head in the cradle tower (see-through) |
+|---|---|
+| ![slot](images/render_case_mag_slot.png) | ![mating](images/render_cradle_mating_detail.png) |
+
+Earlier concept renders: cradle
+([front](images/concept_cradle_front.png), [back](images/concept_cradle_back.png),
+[slot](images/concept_cradle_side_slot.png), [mating](images/concept_cradle_mating_detail.png)),
+and the first enclosure concept with the since-dropped kickstand:
 [front](images/concept_front_table.png), [back](images/concept_back_kickstand.png),
 [inside](images/concept_inside_back.png).
 
@@ -38,7 +54,8 @@ Early concept renders (with the since-dropped kickstand):
 | Path | Content |
 |---|---|
 | `cad/enclosure-5in.sc` | parametric SolidCraft design (source of truth) |
-| `step/enclosure-5in-assembly.step` | all parts, assembled |
+| `step/enclosure-5in-assembly.step` | case parts, assembled |
+| `step/cradle-assembly.step` | cradle and clamp bar, in table position |
 | `step/*.step` | single parts |
 | `stl/*.stl` | print files, in print orientation, standing on z = 0 |
 
@@ -58,6 +75,11 @@ BAT, SPK and I2C-OUT plugs. Only two intended contacts remain:
 - the speaker crush ribs on the speaker rim;
 - the module pads on the stock back cover.
 
+The cradle was checked the same way: the device copy seated at 62° with
+placeholders for the module, the tip, the head and the strain relief. The only
+overlaps are the intended ones: the tip in the port, and the tip 1.1 mm into the
+head.
+
 The STL files are tessellated from the STEP files with gmsh (OpenCASCADE). All
 of them are watertight, and their volumes match the CAD within 0.1 %.
 
@@ -71,11 +93,19 @@ them), 20-25 % gyroid infill, no supports.
 | Bezel (front frame and side walls) | `bezel.stl` | 1 | face down |
 | Back cover | `back-cover.stl` | 1 | outer face down, ribs up |
 | Switch blank (only without a switch) | `switch-blank.stl` | 1 | body down, plug tab pointing up |
+| Charging cradle | `cradle.stl` | 1 | as it stands on the table; 15 % infill is enough |
+| Cradle clamp bar | `cradle-clamp-bar.stl` | 1 | flange down |
 
 Notes:
 
-- The openings in the bezel walls (USB-C, TF, BOOT/RESET, switch lever) are
-  short bridges.
+- The openings in the bezel walls (TF, BOOT/RESET, switch lever) are short
+  bridges.
+- The magnetic-cable slot runs from the bottom edge to the USB-C port. Its
+  roof is a bridge about 50 mm long (y), 2.2 mm wide (the outer wall) plus
+  the screw boss above it. With good bridging settings PETG prints it as is.
+  Otherwise paint a support enforcer under the slot roof only.
+- Cradle: the head and cable channels open upwards or sideways. The cable
+  groove and the weight pocket are on the bottom and print as short bridges.
 - The far-end lip of the fuel-gauge cradle overhangs 0.9 mm.
 
 ## Bill of materials
@@ -92,6 +122,11 @@ Notes:
 | Mini slide switch SS12D00G (8.6 x 3.6 x 3.6 mm body, 4 mm lever), optional | 1 | bottom edge, in the battery lead |
 | Speaker 28 mm, 8 Ω, about 5 mm thick | 1 | ring behind the rear grille |
 | HY2.0-4P lead for I2C-OUT, PH 2.0 2-pin lead for BAT, thin silicone wire, heat-shrink | - | wiring |
+| TOPK magnetic USB-C cable (oval head 6.7 x 11.7 mm) | 1 | tip stays in the device, head in the cradle |
+| Heat-set insert M3 x 5.7 | 2 | cradle tower (clamp bar) |
+| Socket head screw M3 x 8 | 2 | clamp bar |
+| Self-adhesive rubber feet Ø 10 mm, ≤ 1.5 mm thick | 5 | cradle bottom |
+| Steel weight, about 100 g (e.g. M10 washers), optional | - | weight pocket under the seat, glued in |
 
 Insert sizes come from the parameters `ins3_d`, `ins3_depth` and `boss3_d`.
 Change them to match other inserts; the insert maker's hole diameter applies.
@@ -171,7 +206,7 @@ Openings:
 
 | Edge (back view) | Opening |
 |---|---|
-| right | USB-C (12.5 x 7 mm, fits normal plug overmolds) |
+| right | USB-C with the magnetic tip; open slot from the port to the bottom edge for the cradle's cable head |
 | left | BOOT and RESET (pin access slot), microphone hole |
 | bottom | TF card slot, switch lever |
 
@@ -198,6 +233,13 @@ change them in the parameter table):
 | `wall`, `lip`, `lid_t`, `clr` | 2.2, 2, 2.4, 0.4 mm | walls, front lip, back cover, module clearance |
 | `gapL`, `gapR` | 5.4, 7 mm | side space next to the module (screw bosses, battery overhang) |
 | `ins3_d`, `ins3_depth`, `boss3_d` | 4, 6.7, 7.2 mm | heat-set insert holes and bosses |
+| `tip_out`, `tip_w`, `tip_h` | 4.3, 10.8, 7.7 mm | magnetic tip: protrusion beyond the housing edge (5.3 mm beyond the PCB edge), oval collar |
+| `mag_w`, `mag_h`, `mag_l`, `mag_ovl` | 11.7, 6.7, 15.8, 1.1 mm | magnetic head: oval section, rigid length, depth the tip sinks into it |
+| `relief_l`, `relief_d`, `cable_d` | 14.1, 6.6, 3.5 mm | strain relief and cable |
+| `mag_clr` | 0.4 mm | slot clearance per side |
+| `cr_angle` | 62° | cradle screen angle from the table |
+| `lip_h`, `lip_t`, `rest_h`, `rest_t`, `base_t` | 5, 3, 45, 5, 5 mm | cradle front lip, back rest, minimum base thickness |
+| `foot_d`, `foot_h` | 10.5, 1.5 mm | rubber-foot pockets |
 
 Constraints when changing values:
 
@@ -210,9 +252,59 @@ Constraints when changing values:
 After a change, re-export the STEP files and tessellate the STL files from
 them.
 
+## Charging cradle
+
+The cradle holds the device on its bottom edge, leaning against a back rest at
+`cr_angle` (62°). A 5 mm front lip stops it from sliding forward, below the
+display window. The back rest is open over the speaker grille, and the seat
+has a relief for the switch lever. BOOT/RESET and the microphone stay free.
+
+**Magnetic cable.**
+- The tip stays plugged into the device. It ends 4.3 mm beyond the module
+  edge, inside the case.
+- The cable head is clamped in the tower on the left side (seen from the
+  front), with its long axis parallel to the tip's (the head mates only at
+  0°/180°).
+- The case has a slot from the USB-C port down to its bottom edge, 7.5 mm
+  wide (head 6.7 + clearance), with a funnel at the bottom.
+- When the device is set into the cradle, the head slides up this slot.
+  The magnet pulls the tip onto it over the last few millimetres; it pulls in
+  from about 3.5 mm.
+- A normal USB-C cable still fits through the same slot, as long as its plug
+  housing is at most 7.5 mm thick.
+
+**Cable path.**
+- The head (15.8 mm), strain relief (14.1 mm) and cable lie in a channel that
+  is open at the top of the tower.
+- The clamp bar closes the channel and presses the head into its pocket: two
+  M3 x 8 into inserts.
+- The head cannot move backwards, because the narrower strain-relief channel
+  forms a shoulder behind it.
+- The cable leaves the tower's left end and runs down a slot open to the side,
+  then along a groove under the base to the back. Lay it in and fix it with a
+  drop of hot glue at the exit.
+
+**Setting the device in.** Lower it into the cradle with its left (USB) side
+next to the tower but 2-3 mm away from it. The head enters the slot from below,
+and once the bottom edge rests on the seat, the magnet pulls the device the last
+millimetres onto the tip. Do not push it against the tower while lowering it.
+The tip sinks 1.1 mm into the head, so it would catch on the head's rim.
+
+**Taking it out (one hand).** Lift the left (USB) end first, so the device
+pivots on its bottom-right corner, then lift it out.
+- Tilting the device this way peels the magnet off the tip, which is easier
+  than a straight axial pull, as measured.
+- At the same time the tip moves away from the head and up the slot.
+- The cradle has nothing on the device's right side, so the device is free to
+  pivot.
+
+**Stability.** The cradle weighs about 120-150 g at 15 % infill. A steel weight
+of about 100 g in the pocket under the seat and five rubber feet keep it on the
+table when the magnet lets go.
+
 ## Open points
 
 - The switch is still the SS12D00G default (see "Switch current" above).
-- The kickstand was dropped in favour of a separate charging cradle with a
-  magnetic USB-C cable. The cradle is being designed; it needs the measured
-  dimensions of the magnetic tip and cable head.
+- Check the pull-in on the real parts. If the magnet does not pull the device
+  the last millimetres, make the seat slope slightly toward the tower, or
+  reduce `cr_gap`.
