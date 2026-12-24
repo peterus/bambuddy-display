@@ -102,10 +102,13 @@ Notes:
   bridges.
 - The magnetic-cable slot runs from the bottom edge to the USB-C port. Its
   roof is a bridge about 50 mm long (y), 2.2 mm wide (the outer wall) plus
-  the screw boss above it. With good bridging settings PETG prints it as is.
-  Otherwise paint a support enforcer under the slot roof only.
+  the screw boss above it. Its lower end hangs from the bottom wall. The
+  funnel (2 mm wider) is only in the bottom wall.
+- **Paint a support enforcer under the slot roof** (only there). The roof also
+  guides the head, so it should not sag.
 - Cradle: the head and cable channels open upwards or sideways. The cable
-  groove and the weight pocket are on the bottom and print as short bridges.
+  groove (4.5 mm wide, closed on both sides), the weight pockets and the foot
+  pockets are on the bottom and print as short bridges.
 - The far-end lip of the fuel-gauge cradle overhangs 0.9 mm.
 
 ## Bill of materials
@@ -118,15 +121,16 @@ Notes:
 | EVA or neoprene foam, 1 mm, about 90 x 60 mm, adhesive on both sides | 1 | holds the cell on the back cover |
 | Foam ring, 1 mm, OD 28 / ID 25.5 mm (rim only; cut from single-sided foam) | 1 | between speaker rim and back cover |
 | SparkFun LiPo Fuel Gauge (MAX17043): V1.2+, or V1.1 **after the modification below** | 1 | cradle next to the speaker |
-| Hot glue | - | holds the fuel gauge's JST end |
+| Hot glue | - | fuel gauge JST end; cable at the cradle exit |
 | Mini slide switch SS12D00G (8.6 x 3.6 x 3.6 mm body, 4 mm lever), optional | 1 | bottom edge, in the battery lead |
 | Speaker 28 mm, 8 Ω, about 5 mm thick | 1 | ring behind the rear grille |
 | HY2.0-4P lead for I2C-OUT, PH 2.0 2-pin lead for BAT, thin silicone wire, heat-shrink | - | wiring |
 | TOPK magnetic USB-C cable (oval head 6.7 x 11.7 mm) | 1 | tip stays in the device, head in the cradle |
 | Heat-set insert M3 x 5.7 | 2 | cradle tower (clamp bar) |
 | Socket head screw M3 x 8 | 2 | clamp bar |
-| Self-adhesive rubber feet Ø 10 mm, ≤ 1.5 mm thick | 5 | cradle bottom |
-| Steel weight, about 100 g (e.g. M10 washers), optional | - | weight pocket under the seat, glued in |
+| Self-adhesive rubber feet Ø 10 mm, 1.5-2 mm thick | 5 | cradle bottom (0.8 mm pockets, so they stand proud) |
+| EVA foam strip, 1 mm, about 12 x 25 mm, self-adhesive | 1 | inside the clamp bar, presses the head |
+| Steel weight, about 100 g (e.g. M10 washers), optional | - | weight pockets under the seat and under the tower, glued in |
 
 Insert sizes come from the parameters `ins3_d`, `ins3_depth` and `boss3_d`.
 Change them to match other inserts; the insert maker's hole diameter applies.
@@ -183,6 +187,7 @@ speaker solder tabs ──► SPK (PH 2.0); never connect a speaker terminal to 
 
 1. Press the inserts in with a soldering iron at about 230-245 °C for PETG:
    - 4 x M3 into the bezel bosses (from the back);
+   - 2 x M3 into the top of the cradle tower (behind the head channel).
 
    Keep each insert flush with the surface or 0.1 mm below it.
 2. Back cover:
@@ -214,7 +219,7 @@ speaker solder tabs ──► SPK (PH 2.0); never connect a speaker terminal to 
    - The cell sits on 1 mm of foam on the cover. Below it is about 1 mm of free
      swelling room to the module's flat stock back cover (`bat_gap` = 2 mm), so
      the cell does not rest on the module.
-Openings:
+### Openings
 
 | Edge (back view) | Opening |
 |---|---|
@@ -251,7 +256,7 @@ change them in the parameter table):
 | `mag_clr` | 0.4 mm | slot clearance per side |
 | `cr_angle` | 62° | cradle screen angle from the table |
 | `lip_h`, `lip_t`, `rest_h`, `rest_t`, `base_t` | 5, 3, 45, 5, 5 mm | cradle front lip, back rest, minimum base thickness |
-| `foot_d`, `foot_h` | 10.5, 1.5 mm | rubber-foot pockets |
+| `foot_d`, `foot_h` | 10.5, 0.8 mm | rubber-foot pockets (feet 1.5-2 mm thick stand proud) |
 
 Constraints when changing values:
 
@@ -263,6 +268,18 @@ Constraints when changing values:
 
 After a change, re-export the STEP files and tessellate the STL files from
 them.
+
+## Cradle assembly
+
+1. Press 2 x M3 inserts into the top of the tower (see Assembly step 1).
+2. Glue the steel weights into the two weight pockets, then stick the five
+   rubber feet into their pockets.
+3. Lay the cable head into its pocket, long axis along the channel and front
+   face toward the device side, with the strain relief behind it.
+4. Lay the cable in: down the side slot, then along the groove under the base
+   to the back. Add a drop of hot glue at the exit.
+5. Stick the EVA strip into the clamp bar's cavity. Then screw the bar on with
+   2 x M3 x 8.
 
 ## Charging cradle
 
@@ -288,31 +305,46 @@ has a relief for the switch lever. BOOT/RESET and the microphone stay free.
 **Cable path.**
 - The head (15.8 mm), strain relief (14.1 mm) and cable lie in a channel that
   is open at the top of the tower.
-- The clamp bar closes the channel and presses the head into its pocket: two
-  M3 x 8 into inserts.
+- The clamp bar closes the channel; two M3 x 8 go into the inserts behind
+  the channel. The bar's cavity leaves 0.15 mm around the head. Stick the 1 mm
+  EVA strip into the cavity's top before you close it; compressed, it clamps
+  the head.
 - The head cannot move backwards, because the narrower strain-relief channel
   forms a shoulder behind it.
-- The cable leaves the tower's left end and runs down a slot open to the side,
-  then along a groove under the base to the back. Lay it in and fix it with a
-  drop of hot glue at the exit.
+- The magnet pulls the head forwards (toward the device), and only the clamp
+  holds it there. If it creeps, add a drop of hot glue between the head's rear
+  shoulder and the pocket.
+- The head pocket sits 0.3 mm (`cr_gap`) toward the back rest, where the
+  device actually rests.
+- The cable leaves the tower's left end and runs down a slot open to the side
+  (8 mm deep, so it can bend gently). A widened corner at the bottom leads it
+  into the groove under the base, which runs to the back. Lay it in and fix it
+  with a drop of hot glue at the exit.
 
 **Setting the device in.** Lower it into the cradle with its left (USB) side
-next to the tower but 2-3 mm away from it. The head enters the slot from below,
-and once the bottom edge rests on the seat, the magnet pulls the device the last
-millimetres onto the tip. Do not push it against the tower while lowering it.
-The tip sinks 1.1 mm into the head, so it would catch on the head's rim.
+next to the tower but **3-4 mm away from it**. That leaves 1-2 mm between the
+tip and the head's rim, and stays inside the magnet's 3.5 mm pull-in range.
+- The head enters the slot from below. Once the bottom edge rests on the seat,
+  the magnet pulls the device the last millimetres onto the tip.
+- Do not push it against the tower while lowering it. The tip sinks 1.1 mm into
+  the head, so it would catch on the head's rim. Mated, the case is 0.9 mm from
+  the tower face, so it catches whenever it is closer than 0.9 + 1.1 = 2.0 mm.
 
-**Taking it out (one hand).** Lift the left (USB) end first, so the device
-pivots on its bottom-right corner, then lift it out.
-- Tilting the device this way peels the magnet off the tip, which is easier
-  than a straight axial pull, as measured.
-- At the same time the tip moves away from the head and up the slot.
-- The cradle has nothing on the device's right side, so the device is free to
-  pivot.
+**Taking it out (one hand).** Push the device about 3 mm to the right along the
+seat, away from the tower, so the magnet lets go. Then lift it out.
+- The cradle has nothing on the device's right side, so it slides freely.
+- A tilting peel is not possible in this cradle. The tip sits 1.1 mm deep in
+  the head's recess, and every tilt the cradle allows would first move it
+  sideways inside that recess.
+- Lifting the USB end first is therefore not recommended. It loads the head
+  sideways and can lift the tower end of the cradle.
+- If the straight pull turns out too stiff on the real cable, a later version
+  could mount the head so it can tilt.
 
-**Stability.** The cradle weighs about 120-150 g at 15 % infill. A steel weight
-of about 100 g in the pocket under the seat and five rubber feet keep it on the
-table when the magnet lets go.
+**Stability.** The cradle weighs about 120-150 g at 15 % infill. Two weight
+pockets hold about 100 g of steel: one under the seat, and a smaller one under
+the tower, where the release force acts. With the five rubber feet they keep
+the cradle on the table when the magnet lets go.
 
 ## Open points
 
