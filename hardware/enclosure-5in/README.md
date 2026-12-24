@@ -8,25 +8,25 @@ A 3D-printable handheld case for the Elecrow CrowPanel Advance 5.0" (ESP32-S3,
 - the display module, kept in its stock Elecrow housing;
 - a 606090 LiPo pack (measured 93 x 60 x 6 mm including the protection PCB,
   4000 mAh, JST-PH 2.0 lead);
-- a SparkFun "LiPo Fuel Gauge" (MAX17043, 24.5 x 10 mm, no mounting holes) in
-  a snap-in cradle;
+- an Adafruit MAX17048 fuel gauge (#5580, 25.4 x 20.3 mm) on four M2.5
+  heat-set-insert standoffs;
 - an optional mini slide switch in the battery lead, or a printed blank plug;
 - a 28 mm speaker (no flange) in a press-fit ring behind a rear grille;
 - a separate charging cradle for the table that holds a magnetic USB-C cable
   (TOPK), so that the device charges when it is set in.
 
-The case is 151.6 x 89.9 x 28.2 mm and lies flat on its back. The cradle is
+The case is 151.6 x 89.9 x 28.6 mm and lies flat on its back. The cradle is
 190 x 110 x 65 mm and holds the screen at 62° from the table.
 
-Everything prints without supports, except an optional strip under the
-magnetic-cable slot (see "Parts and print settings"). All screws go into
+Everything prints without supports, except a painted support enforcer under
+the magnetic-cable slot roof (see "Parts and print settings"). All screws go into
 heat-set inserts.
 
 | Front | Back |
 |---|---|
 | ![front](images/render_front.png) | ![back](images/render_back.png) |
 
-| Back cover from inside | Fuel-gauge cradle and speaker ring |
+| Back cover from inside | Fuel-gauge standoffs and speaker ring |
 |---|---|
 | ![back cover inside](images/render_back_cover_inside.png) | ![gauge and speaker](images/render_gauge_speaker_detail.png) |
 
@@ -68,8 +68,8 @@ The design uses the coordinates of Elecrow's STEP model
 
 The Elecrow model itself is not included in this repository. It was used
 locally for an interference check, together with placeholder boxes for the
-cell (on its foam, 1 mm above the module), the fuel gauge (PCB and JST), the
-battery plug mated into the gauge's JST, the speaker, the switch and the mated
+cell (on its foam, 1 mm above the module), the fuel gauge (PCB, both JST-PH
+sockets with mated plugs, the M2.5 screw heads under the board), the speaker, the switch and the mated
 BAT, SPK and I2C-OUT plugs. Only two intended contacts remain:
 
 - the speaker crush ribs on the speaker rim;
@@ -86,7 +86,8 @@ of them are watertight, and their volumes match the CAD within 0.1 %.
 ## Parts and print settings
 
 Material: PETG. Layer height 0.2 mm, 4 perimeters (the insert bosses need
-them), 20-25 % gyroid infill, no supports.
+them), 20-25 % gyroid infill. No supports, except the enforcer under the
+magnetic-cable slot roof (below).
 
 | Part | STL | Qty | Orientation in the STL |
 |---|---|---|---|
@@ -103,13 +104,12 @@ Notes:
 - The magnetic-cable slot runs from the bottom edge to the USB-C port. Its
   roof is a bridge about 50 mm long (y), 2.2 mm wide (the outer wall) plus
   the screw boss above it. Its lower end hangs from the bottom wall. The
-  funnel (2 mm wider) is only in the bottom wall.
+  entry is 2 mm wider in the bottom wall and leads in with a 45° chamfer.
 - **Paint a support enforcer under the slot roof** (only there). The roof also
   guides the head, so it should not sag.
 - Cradle: the head and cable channels open upwards or sideways. The cable
-  groove (4.5 mm wide, closed on both sides), the weight pockets and the foot
+  groove (5.5 mm wide, 4.5 mm deep, closed on both sides), the weight pockets and the foot
   pockets are on the bottom and print as short bridges.
-- The far-end lip of the fuel-gauge cradle overhangs 0.9 mm.
 
 ## Bill of materials
 
@@ -120,8 +120,10 @@ Notes:
 | LiPo 606090 (Hosify), 4000 mAh, PCM + JST-PH 2.0 lead | 1 | back cover pocket |
 | EVA or neoprene foam, 1 mm, about 90 x 60 mm, adhesive on both sides | 1 | holds the cell on the back cover |
 | Foam ring, 1 mm, OD 28 / ID 25.5 mm (rim only; cut from single-sided foam) | 1 | between speaker rim and back cover |
-| SparkFun LiPo Fuel Gauge (MAX17043): V1.2+, or V1.1 **after the modification below** | 1 | cradle next to the speaker |
-| Hot glue | - | fuel gauge JST end; cable at the cradle exit |
+| Adafruit MAX17048 fuel gauge #5580 (with its JST-PH jumper cable) | 1 | standoffs next to BAT |
+| Heat-set insert M2.5 x 4 x 3.5 (hole Ø 3.1 mm) | 4 | fuel-gauge standoffs |
+| Low-head screw M2.5 x 5 (ISO 7380, head ≤ 1.6 mm) | 4 | fuel gauge; only 0.2-0.3 mm stays below the heads |
+| Hot glue | - | cable at the cradle exit |
 | Mini slide switch SS12D00G (8.6 x 3.6 x 3.6 mm body, 4 mm lever), optional | 1 | bottom edge, in the battery lead |
 | Speaker 28 mm, 8 Ω, about 5 mm thick | 1 | ring behind the rear grille |
 | HY2.0-4P lead for I2C-OUT, PH 2.0 2-pin lead for BAT, thin silicone wire, heat-shrink | - | wiring |
@@ -129,8 +131,8 @@ Notes:
 | Heat-set insert M3 x 5.7 | 2 | cradle tower (clamp bar) |
 | Socket head screw M3 x 8 | 2 | clamp bar |
 | Self-adhesive rubber feet Ø 10 mm, 1.5-2 mm thick | 5 | cradle bottom (0.8 mm pockets, so they stand proud) |
-| EVA foam strip, 1 mm, about 12 x 25 mm, self-adhesive | 1 | inside the clamp bar, presses the head |
-| Steel weight, about 100 g (e.g. M10 washers), optional | - | weight pockets under the seat and under the tower, glued in |
+| PVC electrical tape, 0.13-0.18 mm, 2 layers about 6.5 x 25 mm | 1 | on the head's top face, clamped by the bar |
+| Steel flat bar 20 x 5 mm: 110 mm + 25 mm long (about 105 g), or steel/lead shot in epoxy; optional | - | weight pockets (21 x 7 mm section) under the seat and the tower, glued in |
 
 Insert sizes come from the parameters `ins3_d`, `ins3_depth` and `boss3_d`.
 Change them to match other inserts; the insert maker's hole diameter applies.
@@ -145,48 +147,47 @@ is on. While it is off, the fuel gauge still draws a few µA from the cell.
 ## Wiring
 
 ```
-battery JST-PH ──► fuel gauge JST (battery input, short end of the board)
-fuel gauge "+" ──(switch, optional)──► CrowPanel BAT + (PH 2.0, on the back of the board)
-fuel gauge "−" ──────────────────────► CrowPanel BAT −
-fuel gauge SDA / SCL / GND ──────────► CrowPanel I2C-OUT (HY2.0-4P: SDA = IO15, SCL = IO16, GND)
-fuel gauge VCC ──────────────────────► V1.1: not connected · V1.2+: I2C-OUT 3V3
+battery JST-PH ──► fuel gauge JST-PH, either socket ("Batt"/"Load" are the same net)
+fuel gauge 2nd JST-PH ──(switch, optional)──► CrowPanel BAT (PH 2.0), with the JST-PH jumper cable
+fuel gauge VIN / GND / SCL / SDA ──► CrowPanel I2C-OUT (HY2.0-4P: 3V3, GND, SCL = IO16, SDA = IO15)
 speaker solder tabs ──► SPK (PH 2.0); never connect a speaker terminal to GND (bridge-tied amplifier)
 ```
 
-- The cradle holds the gauge between the BAT connector and I2C-OUT, with its JST
-  end facing the speaker. The battery lead from the pack's protection PCB
-  (lower-x end of the pack) is about 25 mm away from it.
-- **Check the gauge revision with a meter first.** On SparkFun's V1.1 (our
-  unit) `VCC` is tied to the battery input `+`. The two 4.7 kΩ (`472`) pull-ups
-  on SDA and SCL also go to `VCC`, i.e. to the cell (up to 4.2 V).
-  - V1.1 modification:
-    1. Remove or snip off the two 4.7 kΩ resistors on SDA and SCL. Find them
-       by continuity to the SDA/SCL holes; the other two `472`s stay.
-    2. Leave `VCC` unconnected. The MAX17043 runs from the cell.
-    3. Connect only SDA, SCL and GND to I2C-OUT. The CrowPanel has 4.7 kΩ
-       pull-ups to 3.3 V on that bus.
-  - **Never connect an unmodified V1.1**: it would put the cell voltage on the
-    ESP32's 3.3 V rail and on SDA/SCL, and bypass the switch.
-  - V1.2 and newer separate `VCC` from the battery. Connect `VCC` to I2C-OUT 3V3.
-  - For new builds a MAX17048 breakout with 3.3 V pull-ups is simpler
-    (Adafruit MAX17048, SparkFun Qwiic MAX17048). Its firmware build is the
-    same battery target with `-DEXTRA_DTC_OVERLAY_FILE=max17048.overlay`. A
-    different board needs the cradle parameters (`fg_*`) adjusted to its size.
-- Solder the wires to the gauge's through-holes before you snap it in. The
-  cradle leaves both long edges free, and a 1.2 mm recess in the back cover
-  takes the solder tails.
+- The gauge sits next to the BAT connector, with its two JST-PH sockets facing
+  the battery. The pack's lead (from the PCM at the lower-x end) reaches it,
+  and so does the short jumper to BAT.
+- Plug both JST-PH cables in before you screw the board on. Above the board
+  there is 0.4 mm over the sockets; the mated plugs and the cable bend are kept
+  free in the CAD.
+- I2C: cut the CrowPanel's supplied HY2.0-4P cable (2.0 mm pitch) and solder its
+  free end to the VIN, GND, SCL and SDA holes on the opposite long edge. VIN
+  goes to the 3.3 V pin of I2C-OUT. The STEMMA QT sockets stay unused. Leave the
+  wires room on that side (it faces the speaker side and the bezel wall).
+- On the back of the board:
+  - cut the LED jumper, so the power LED does not draw about 1-2 mA from the cell;
+  - check that the VDD jumper is set to VIN.
+- With the switch in the BAT jumper, the gauge stays on the cell while the
+  switch is off. The MAX17048 draws a few µA there.
+- Firmware: build the battery target with the MAX17048 overlay:
+  `-DEXTRA_DTC_OVERLAY_FILE=max17048.overlay`. See "Battery variant" in
+  [docs/zephyr.md](../../docs/zephyr.md).
+- **SparkFun LiPo Fuel Gauge (MAX17043) instead.** It needs its own mount
+  (the standoffs above do not fit it). Its V1.1 also needs a modification:
+  - remove the two 4.7 kΩ pull-ups on SDA/SCL;
+  - leave VCC unconnected;
+  - wire only SDA, SCL and GND.
+
+  Never connect an unmodified V1.1. Details are in
+  [docs/zephyr.md](../../docs/zephyr.md), "Board revision".
 - Check the pin order of every JST plug against the silkscreen before the
   battery goes in.
 - The DIP switch must stay at 0 0 (microphone and speaker) for the alarm sound.
-- Firmware: build the battery variant
-  (`crowpanel_advance_5/esp32s3/procpu/battery`). Its devicetree uses the
-  project's `maxim,max17043` driver for this SparkFun board; see "Battery
-  variant" in [docs/zephyr.md](../../docs/zephyr.md).
 
 ## Assembly
 
 1. Press the inserts in with a soldering iron at about 230-245 °C for PETG:
    - 4 x M3 into the bezel bosses (from the back);
+   - 4 x M2.5 x 4 into the fuel-gauge standoffs in the back cover;
    - 2 x M3 into the top of the cradle tower (behind the head channel).
 
    Keep each insert flush with the surface or 0.1 mm below it.
@@ -198,11 +199,10 @@ speaker solder tabs ──► SPK (PH 2.0); never connect a speaker terminal to 
    - Put the 1 mm foam ring into the speaker ring. Press the speaker in, rim
      first (cone toward the grille). The three crush ribs hold it, and the
      magnet side stays free toward the module.
-   - Put the wired fuel gauge into its cradle, components (JST) facing away
-     from the cover. Slide the far end under its lip, then lay the JST end down
-     between the two corner stops. Nothing has to flex. Fix the JST end with a
-     dab of hot glue between the board edge and the corner stops; the long
-     edges stay free.
+   - Wire the fuel gauge: I2C lead soldered, JST-PH cables plugged in. Then
+     screw it to its standoffs with 4 x M2.5 x 5 low-head screws. Its
+     components face the back cover, and the JST-PH sockets point toward the
+     battery.
    - Push the switch into its pocket with the lever toward the bottom edge, or
      put the switch blank in instead.
 3. Lay the module face down into the bezel. Its front M3 corner screws sit in
@@ -217,7 +217,7 @@ speaker solder tabs ──► SPK (PH 2.0); never connect a speaker terminal to 
      the nominal module back, which is about 0.1 mm into the actual cover
      surface.
    - The cell sits on 1 mm of foam on the cover. Below it is about 1 mm of free
-     swelling room to the module's flat stock back cover (`bat_gap` = 2 mm), so
+     swelling room to the module's flat stock back cover (`bat_gap` = 2.4 mm), so
      the cell does not rest on the module.
 ### Openings
 
@@ -238,11 +238,12 @@ change them in the parameter table):
 |---|---|---|
 | `bat_l`, `bat_w`, `bat_t` | 88, 60, 6 mm | cell length (without PCM), width, thickness |
 | `bat_pcm` | 5 mm | protection PCB length (pack total `bat_l + bat_pcm` = 93 mm) |
-| `bat_gap` | 2 mm | foam + swelling allowance above the cell; sets the case depth |
+| `bat_gap` | 2.4 mm | foam + swelling allowance above the cell; sets the case depth |
 | `bat_x0`, `bat_y0` | 44.5, 10 mm | position of the pack (PCM end) |
-| `fg_l`, `fg_w`, `fg_t`, `fg_h` | 24.5, 10, 1.6, 7.3 mm | fuel-gauge PCB, PCB thickness, total height at the JST end |
-| `fg_x0`, `fg_y0` | 14, 45 mm | fuel-gauge position (JST end) |
-| `fg_clr`, `fg_lip` | 0.3, 0.6 mm | cradle clearance, far-end lip overlap |
+| `fg_l`, `fg_w`, `fg_t`, `fg_h` | 25.4, 20.32, 1.6, 4.6 mm | fuel-gauge PCB (long side along y), thickness, component height |
+| `fg_x0`, `fg_y0` | 12, 40 mm | fuel-gauge corner; the JST-PH edge is at `fg_x0 + fg_w` |
+| `fg_hole_in`, `fg_so` | 2.54, 5.0 mm | hole inset (20.32 x 15.24 pattern), standoff height (= `fg_h` + 0.4) |
+| `ins25_d`, `ins25_depth`, `boss25_d` | 3.1, 4.6, 5.6 mm | M2.5 insert holes and standoffs |
 | `sw_l`, `sw_w`, `sw_h` | 8.6, 3.6, 3.6 mm | slide switch body |
 | `sw_slot`, `sw_slot_h`, `sw_x` | 6, 2.2, 50 mm | lever slot and switch position |
 | `spk_d`, `spk_t`, `spk_x`, `spk_y` | 28, 5, 16, 18 mm | speaker diameter, thickness, position |
@@ -262,8 +263,7 @@ Constraints when changing values:
 
 - The pack must end before the right wall:
   `bat_x0 + bat_pcm + bat_l <= modX1 + clr + gapR - 0.5 mm`.
-- The fuel gauge needs `bat_t + bat_gap >= fg_h + 0.3 mm`. The gauge hangs
-  from the back cover, so its JST is closest to the module.
+- The fuel gauge needs `bat_t + bat_gap >= fg_so + fg_t + 1.6 mm (screw head) + 0.2 mm`.
 - A thicker pack (`bat_t`) makes the case deeper automatically.
 
 After a change, re-export the STEP files and tessellate the STL files from
@@ -278,7 +278,7 @@ them.
    face toward the device side, with the strain relief behind it.
 4. Lay the cable in: down the side slot, then along the groove under the base
    to the back. Add a drop of hot glue at the exit.
-5. Stick the EVA strip into the clamp bar's cavity. Then screw the bar on with
+5. Put two layers of PVC tape on the head's top face. Then screw the bar on with
    2 x M3 x 8.
 
 ## Charging cradle
@@ -295,7 +295,7 @@ has a relief for the switch lever. BOOT/RESET and the microphone stay free.
   front), with its long axis parallel to the tip's (the head mates only at
   0°/180°).
 - The case has a slot from the USB-C port down to its bottom edge, 7.5 mm
-  wide (head 6.7 + clearance), with a funnel at the bottom.
+  wide (head 6.7 + clearance), with a 45° lead-in at the bottom edge.
 - When the device is set into the cradle, the head slides up this slot.
   The magnet pulls the tip onto it over the last few millimetres; it pulls in
   from about 3.5 mm.
@@ -306,9 +306,10 @@ has a relief for the switch lever. BOOT/RESET and the microphone stay free.
 - The head (15.8 mm), strain relief (14.1 mm) and cable lie in a channel that
   is open at the top of the tower.
 - The clamp bar closes the channel; two M3 x 8 go into the inserts behind
-  the channel. The bar's cavity leaves 0.15 mm around the head. Stick the 1 mm
-  EVA strip into the cavity's top before you close it; compressed, it clamps
-  the head.
+  the channel. The bar's cavity leaves 0.15 mm around the head. Put two layers
+  of PVC tape (0.13-0.18 mm each, about 6.5 x 25 mm) on the head's top face,
+  the 7 mm face under the bar. That gives about 0.1-0.2 mm interference, so the
+  bar clamps the head when screwed down.
 - The head cannot move backwards, because the narrower strain-relief channel
   forms a shoulder behind it.
 - The magnet pulls the head forwards (toward the device), and only the clamp
