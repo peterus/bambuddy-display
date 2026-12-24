@@ -80,6 +80,9 @@ jobs:
         run: >
           west build -p -b crowpanel_advance_5/esp32s3/procpu/battery bambuddy-display/zephyr/app
           -d build-max17043 -- -DEXTRA_DTC_OVERLAY_FILE=max17043.overlay
+          && grep -q 'maxim,max17043' build-max17043/zephyr/zephyr.dts
+          && ! grep -q 'maxim,max17048' build-max17043/zephyr/zephyr.dts
+          && grep -q 'maxim,max17048' build-crowpanel_advance_5_esp32s3_procpu_battery/zephyr/zephyr.dts
 
       # The main thread's worst-case stack from the call graph, against half
       # of its 16 KB, and no app function with a frame over 2 KB
