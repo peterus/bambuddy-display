@@ -117,7 +117,7 @@ Notes:
 | LiPo 606090 (Hosify), 4000 mAh, PCM + JST-PH 2.0 lead | 1 | back cover pocket |
 | EVA or neoprene foam, 1 mm, about 90 x 60 mm, adhesive on both sides | 1 | holds the cell on the back cover |
 | Foam ring, 1 mm, OD 28 / ID 25.5 mm (rim only; cut from single-sided foam) | 1 | between speaker rim and back cover |
-| SparkFun LiPo Fuel Gauge (MAX17043), **revision V1.2 or newer** | 1 | cradle next to the speaker |
+| SparkFun LiPo Fuel Gauge (MAX17043): V1.2+, or V1.1 **after the modification below** | 1 | cradle next to the speaker |
 | Hot glue | - | holds the fuel gauge's JST end |
 | Mini slide switch SS12D00G (8.6 x 3.6 x 3.6 mm body, 4 mm lever), optional | 1 | bottom edge, in the battery lead |
 | Speaker 28 mm, 8 Ω, about 5 mm thick | 1 | ring behind the rear grille |
@@ -144,18 +144,30 @@ is on. While it is off, the fuel gauge still draws a few µA from the cell.
 battery JST-PH ──► fuel gauge JST (battery input, short end of the board)
 fuel gauge "+" ──(switch, optional)──► CrowPanel BAT + (PH 2.0, on the back of the board)
 fuel gauge "−" ──────────────────────► CrowPanel BAT −
-fuel gauge SDA / SCL / VCC / GND ────► CrowPanel I2C-OUT (HY2.0-4P: SDA = IO15, SCL = IO16, 3V3, GND)
+fuel gauge SDA / SCL / GND ──────────► CrowPanel I2C-OUT (HY2.0-4P: SDA = IO15, SCL = IO16, GND)
+fuel gauge VCC ──────────────────────► V1.1: not connected · V1.2+: I2C-OUT 3V3
 speaker solder tabs ──► SPK (PH 2.0); never connect a speaker terminal to GND (bridge-tied amplifier)
 ```
 
 - The cradle holds the gauge between the BAT connector and I2C-OUT, with its JST
   end facing the speaker. The battery lead from the pack's protection PCB
   (lower-x end of the pack) is about 25 mm away from it.
-- **Use a gauge of revision V1.2 or newer.** On SparkFun's V1.1 board VCC is tied
-  to the battery input. Connecting it to the 3V3 pin of I2C-OUT would push the cell
-  voltage (up to 4.2 V) into the ESP32's 3.3 V rail, bypass the switch, and pull
-  SDA/SCL up to the cell voltage. Before wiring, measure between VCC and "+":
-  they must not be connected. Do not use a V1.1 board.
+- **Check the gauge revision with a meter first.** On SparkFun's V1.1 (our
+  unit) `VCC` is tied to the battery input `+`. The two 4.7 kΩ (`472`) pull-ups
+  on SDA and SCL also go to `VCC`, i.e. to the cell (up to 4.2 V).
+  - V1.1 modification:
+    1. Remove or snip off the two 4.7 kΩ resistors on SDA and SCL. Find them
+       by continuity to the SDA/SCL holes; the other two `472`s stay.
+    2. Leave `VCC` unconnected. The MAX17043 runs from the cell.
+    3. Connect only SDA, SCL and GND to I2C-OUT. The CrowPanel has 4.7 kΩ
+       pull-ups to 3.3 V on that bus.
+  - **Never connect an unmodified V1.1**: it would put the cell voltage on the
+    ESP32's 3.3 V rail and on SDA/SCL, and bypass the switch.
+  - V1.2 and newer separate `VCC` from the battery. Connect `VCC` to I2C-OUT 3V3.
+  - For new builds a MAX17048 breakout with 3.3 V pull-ups is simpler
+    (Adafruit MAX17048, SparkFun Qwiic MAX17048). Its firmware build is the
+    same battery target with `-DEXTRA_DTC_OVERLAY_FILE=max17048.overlay`. A
+    different board needs the cradle parameters (`fg_*`) adjusted to its size.
 - Solder the wires to the gauge's through-holes before you snap it in. The
   cradle leaves both long edges free, and a 1.2 mm recess in the back cover
   takes the solder tails.
