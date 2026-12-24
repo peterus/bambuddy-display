@@ -1,0 +1,17 @@
+/*
+ * Battery variant with a MAX17043 fuel gauge module (e.g. SparkFun LiPo Fuel
+ * Gauge) instead of the default MAX17048 (same I2C address, different
+ * registers and driver):
+ *
+ *   west build -b crowpanel_advance_5/esp32s3/procpu/battery zephyr/app -- \
+ *     -DEXTRA_DTC_OVERLAY_FILE=max17043.overlay
+ *
+ * Charging then comes from the trend of the gauge's state of charge instead
+ * of its CRATE register (docs/zephyr.md, "Battery variant").
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+&fuel_gauge {
+	compatible = "maxim,max17043";
+};

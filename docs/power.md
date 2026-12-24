@@ -3,17 +3,17 @@
 > **Design record.** This page was written for the former Wio Terminal
 > build. The battery logic it describes stays in the shared core
 > (`src/core/`, `src/app/app.cpp`) and is host-tested; it is meant for the
-> battery-powered CrowPanel Advance 5" (MAX17043 fuel gauge, deep sleep
+> battery-powered CrowPanel Advance 5" (MAX17048 fuel gauge, deep sleep
 > with touch and timer wake: see "Deep sleep (battery variant)" in
 > [zephyr.md](zephyr.md); after a wake the chip restarts, as described
 > below for the Wio). The Wio drivers, envs, keys and menus it
 > names no longer exist, nor do the SNTP and LIS3DH helpers
 > (`src/platform/sntp.*`, `lis3dh.*`) and their host tests.
 >
-> The CrowPanel's MAX17043 (or MAX17048) differs from the BQ27441
+> The CrowPanel's MAX17048 (or MAX17043) differs from the BQ27441
 > described below. It has no current sense and reports no mAh. Charging
-> comes from a charge rate (measured from the state of charge over time on
-> the MAX17043, the gauge's CRATE on the MAX17048), mains is detected only
+> comes from a charge rate (the gauge's CRATE on the MAX17048, measured from the
+> state of charge over time on the MAX17043), mains is detected only
 > while it charges, and the countdown learns in percent: see "Battery
 > variant" in [zephyr.md](zephyr.md).
 
