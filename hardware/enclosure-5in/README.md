@@ -160,6 +160,9 @@ speaker solder tabs ──► SPK (PH 2.0); never connect a speaker terminal to 
 - Plug both JST-PH cables in before you screw the board on.
   - The sockets are 5.6 mm tall. The back cover has a 1 mm recess over them and
     over the mated plugs, which leaves 0.4 mm of clearance.
+  - Measure the socket height on your board first (clone connectors vary). If
+    it is more than 5.6 mm, set `fg_h` to the measured value; the recess `fg_rec`
+    follows. Then re-export.
   - The board is screwed at the two plated holes at the header edge. The two
     holes at the JST edge sit on locating pins (Ø 2.3 mm, shoulder Ø 3.2 mm),
     because a screw boss there would hit the sockets.
