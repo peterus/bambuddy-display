@@ -79,7 +79,9 @@ The board dimensions come from Elecrow's own files in
   - display outline 120.7 x 76.3 mm, centred, 5.65 mm from the left and right
     edges and 2.0 mm from the top and bottom edges.
 - `Datasheet/P050B028-IPS-CTP-V2.pdf`: panel 120.7 x 75.8 x 5.1 mm, active area
-  108.0 x 64.8 mm.
+  108.0 x 64.8 mm. The active area is not centred across the panel: its border
+  is 3.29 mm on one long edge and 7.71 mm on the FPC edge (p. 14). The bezel
+  window assumes the FPC edge at the bottom (toward the FPC slot in the PCB).
 - `3D file/00-5_0-view-v12_10_asm(without shell).stp` (V1.2 board model):
   - stack height: cover glass at z = -7.3, so 5.7 mm in front of the PCB;
   - the tallest back-side parts, the HY2.0-4P sockets, at z = 8.0;
@@ -102,7 +104,7 @@ parameter and re-export.
 | 3 | Glass front to PCB front; tallest back part (with mated I2C-OUT plug) | 5.7 mm; 8.0 mm + plug | `glass_z`, `modZB` |
 | 4 | USB-C centre: from the bottom PCB edge; above the PCB back | 40.15 mm; 1.1 mm | `usb_y`, `usb_z` |
 | 5 | Magnetic tip face beyond the PCB edge, tip plugged in | 5.3 mm | `tip_out` |
-| 6 | Glass outline and its offset from the PCB edges | 120.7 x 76.3 mm; 5.65 / 2.0 mm | `GlassRef` (placeholder); the window `win_*` is the active area + 1 mm per side, so move it with the glass |
+| 6 | Glass outline and its offset from the PCB edges; which long edge has the wide black border | 120.7 x 75.8 mm; 5.65 / 2.25 mm; 7.7 mm border at the lower (FPC) edge, 3.3 mm at the upper | `GlassRef` (placeholder), `glass_y0`, `aa_b_fpc`; the window follows the active area, so it moves with the glass. If the wide border is at the upper edge, set `aa_b_fpc` to 3.29 mm |
 
 Value 5 sets where the tip sits in its recess. It must stand 0 to 0.5 mm proud
 of the recess floor.
@@ -294,7 +296,8 @@ change them in the parameter table):
 | `glass_z`, `gasket_t` | -7.3, 0.8 mm | cover-glass front; gasket under the bezel lip (`modZF` = `glass_z - gasket_t`) |
 | `modZB` | 8 mm | tallest back-side part (HY2.0 sockets) |
 | `pcb_hx0`, `pcb_hy0`, `pcb_hdx`, `pcb_hdy` | 3, 3, 126, 74.3 mm | board holes: first hole, pitch |
-| `win_x0`, `win_x1`, `win_y0`, `win_y1` | 11, 121, 6.75, 73.55 mm | bezel window: active area + 1 mm per side |
+| `win_x0`, `win_x1`, `win_y0`, `win_y1` | 11, 121, 8.96, 75.76 mm | bezel window: active area + `win_m` per side |
+| `glass_y0`, `aa_b_fpc`, `aa_h`, `win_m` | 2.25, 7.71, 64.8, 1 mm | lower glass edge; black border on the FPC edge (the active area sits 2.21 mm off the glass centre, datasheet p. 14); active-area height; window margin |
 | `bat_l`, `bat_w`, `bat_t` | 88, 60, 6 mm | cell length (without PCM), width, thickness |
 | `bat_pcm` | 5 mm | protection PCB length (pack total `bat_l + bat_pcm` = 93 mm) |
 | `bat_gap` | 2.4 mm | space between the cell and the tallest board parts; sets the case depth |
@@ -335,7 +338,7 @@ Constraints when changing values:
 - A thicker pack (`bat_t`) or a taller board (`modZB`) makes the case deeper
   automatically. The cradle follows the case depth.
 - A thicker leaf (`arm_t`) raises the force with the cube of the thickness:
-  2.5 mm gives about 4.2 N and 0.9 % strain.
+  2.5 mm gives about 3.8 N and 0.8 % strain.
 
 After a change, re-export the STEP files, tessellate the STL files from them
 and run the fit checks again.
@@ -369,10 +372,11 @@ tip and the head.
   - Docked, with the magnet pulling the head 1.2 mm further in, nothing
     overlaps.
 - **Leaf:** 2 x 10 mm PETG, 42.7 mm free length. The script treats it as a
-  cantilever loaded at the actual contact point (up to 21 mm above the leaf
-  top). At the maximum deflection of 4.2 mm the worst case is 0.68 % strain at
-  the root and about 2.0 N contact force (E = 2000 MPa); a load at the leaf top
-  would give the upper bound of 0.70 % and 2.2 N.
+  cantilever with a rigid carrier loaded at the actual contact point (up to
+  21 mm above the leaf top), including the rotation of the leaf end. At the
+  maximum deflection of 4.2 mm the worst case is 0.64 % strain at the root and
+  about 1.9 N contact force (E = 2000 MPa); a load at the leaf top would give
+  the upper bound of 0.70 % and 2.2 N.
   PETG yields at about 4 %. The leaf is only bent while the device goes in or
   out, so it does not creep.
 

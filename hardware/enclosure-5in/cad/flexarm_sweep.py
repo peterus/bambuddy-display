@@ -20,8 +20,10 @@ tilt = 90 deg - cr_angle (rad); zc = usb_z + cr_gap; L = free leaf length
 (carrier underside - arm_y0). Prints the maximum deflection, the steepest
 ramp slope, which part touches, overlaps with the tower bay and in the docked
 pose, and the leaf strain and contact force (PETG, E = 2000 MPa). The leaf is a
-cantilever loaded at the contact point, which lies a above the leaf top:
-  deflection d = P L^3/(3EI) + P a L^2/(2EI),  root strain = P (L + a) t / (2EI).
+cantilever whose rigid carrier is loaded at the contact point, a above the
+leaf top. The sweep moves that point by d, the leaf-end deflection plus the
+leaf-end rotation times a:
+  d = P/(EI) (L^3/3 + a L^2 + a^2 L),  root strain = P (L + a) t / (2EI).
 Needs numpy, trimesh, shapely and matplotlib.
 """
 import numpy as np, trimesh, json, sys
@@ -80,7 +82,7 @@ for dz in (-4.5,0.0,4.5):
 L=P['L'];tt=P['arm_t'];b=P['arm_b'];E=2000.0
 I=b*tt**3/12
 def load(d,a):
-    Pn=d/(L**3/(3*E*I)+a*L**2/(2*E*I)); return Pn,100*Pn*(L+a)*tt/(2*E*I)
+    Pn=d*E*I/(L**3/3+a*L**2+a*a*L); return Pn,100*Pn*(L+a)*tt/(2*E*I)
 worst=max((load(d,a) for d,a in allarms),key=lambda v:v[1])
 dmax=max(r['d_max'] for r in res.values())
 res['leaf']={'L':L,'t':tt,'b':b,'deflection':dmax,'force_N':worst[0],'strain_pct':worst[1],
