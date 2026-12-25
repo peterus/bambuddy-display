@@ -102,7 +102,7 @@ parameter and re-export.
 | 3 | Glass front to PCB front; tallest back part (with mated I2C-OUT plug) | 5.7 mm; 8.0 mm + plug | `glass_z`, `modZB` |
 | 4 | USB-C centre: from the bottom PCB edge; above the PCB back | 40.15 mm; 1.1 mm | `usb_y`, `usb_z` |
 | 5 | Magnetic tip face beyond the PCB edge, tip plugged in | 5.3 mm | `tip_out` |
-| 6 | Glass outline and its offset from the PCB edges | 120.7 x 76.3 mm; 5.65 / 2.0 mm | `win_*`, `GlassRef` |
+| 6 | Glass outline and its offset from the PCB edges | 120.7 x 76.3 mm; 5.65 / 2.0 mm | `GlassRef` (placeholder); the window `win_*` is the active area + 1 mm per side, so move it with the glass |
 
 Value 5 sets where the tip sits in its recess. It must stand 0 to 0.5 mm proud
 of the recess floor.
@@ -119,7 +119,7 @@ them), 20-25 % gyroid infill. No supports.
 | Battery bridge | `battery-bridge.stl` | 2 | flat, counterbores down |
 | Switch blank (only without a switch) | `switch-blank.stl` | 1 | body down, plug tab up |
 | Charging cradle | `cradle.stl` | 1 | as it stands on the table; 15 % infill is enough |
-| Cradle spring arm | `cradle-flex-arm.stl` | 1 | on its side (as in the STL); 100 % infill or 6 perimeters |
+| Cradle spring arm | `cradle-flex-arm.stl` | 1 | on its side, as in the STL (root, leaf, carrier and hood all 10 mm high on the bed); 100 % infill or 6 perimeters |
 
 Notes:
 
@@ -158,9 +158,13 @@ Notes:
 The board screws are M2.5 on purpose. The hole would take M3, but the hole
 centres are only 2.65 mm from the glass edge, and an M3 head (Ø 5.5-5.7 mm)
 would overlap the glass by 0.1-0.2 mm. An M2.5 low head (Ø 4.7 mm) keeps
-0.3 mm. If your M3
-screws have heads of Ø 5.0 mm or less, M3 inserts and screws work as well: set
-`ins25_d` and `boss25_d` for the standoffs, or add separate parameters.
+0.3 mm. M3 is not offered as an option: it would need its own insert-hole
+diameter, depth and boss parameters for the board standoffs (the M2.5 ones also
+drive the bridge posts and the gauge standoffs) and heads of Ø 5.0 mm or less.
+
+Use M2.5 x 6 at most for the board: after the 1.6 mm PCB it reaches 4.4 mm into
+the 4.6 mm insert hole, 0.2 mm above its bottom. M2.5 x 5 also holds (3.4 mm in
+the 4 mm insert).
 
 Insert sizes come from the parameters `ins3_d`, `ins3_depth`, `boss3_d`,
 `ins25_d`, `ins25_depth` and `boss25_d`. Change them to match other inserts;
@@ -271,12 +275,12 @@ speaker solder tabs ──► SPK (PH 2.0); never connect a speaker terminal to 
 
 | Edge (back view) | Opening |
 |---|---|
-| right | closed opening (12.9 x 8.3 mm) for the magnetic tip, in a recess with 45° ramps above and below |
+| right | closed opening (12.9 x 10.8 mm) for the magnetic tip, in a recess with 45° ramps above and below |
 | left | BOOT and RESET (pin access slot), microphone hole |
 | bottom | TF card slot, switch lever |
 
 The opening also takes a normal USB-C plug whose housing is at most about
-12.5 x 7.9 mm (most slim cables). The BAT and SPK connectors are inside the
+12.5 x 10.4 mm (most cables). The BAT and SPK connectors are inside the
 case.
 
 ## Parameters
@@ -290,7 +294,7 @@ change them in the parameter table):
 | `glass_z`, `gasket_t` | -7.3, 0.8 mm | cover-glass front; gasket under the bezel lip (`modZF` = `glass_z - gasket_t`) |
 | `modZB` | 8 mm | tallest back-side part (HY2.0 sockets) |
 | `pcb_hx0`, `pcb_hy0`, `pcb_hdx`, `pcb_hdy` | 3, 3, 126, 74.3 mm | board holes: first hole, pitch |
-| `win_x0`, `win_x1`, `win_y0`, `win_y1` | 11, 121, 6.75, 73.55 mm | bezel window: active area + 1 mm |
+| `win_x0`, `win_x1`, `win_y0`, `win_y1` | 11, 121, 6.75, 73.55 mm | bezel window: active area + 1 mm per side |
 | `bat_l`, `bat_w`, `bat_t` | 88, 60, 6 mm | cell length (without PCM), width, thickness |
 | `bat_pcm` | 5 mm | protection PCB length (pack total `bat_l + bat_pcm` = 93 mm) |
 | `bat_gap` | 2.4 mm | space between the cell and the tallest board parts; sets the case depth |
@@ -310,7 +314,7 @@ change them in the parameter table):
 | `ins3_d`, `ins3_depth`, `boss3_d` | 4, 6.7, 7.2 mm | M3 heat-set insert holes and bosses |
 | `usb_y`, `usb_z` | 40.15, 1.1 mm | USB-C centre |
 | `tip_out`, `tip_proud` | 5.3, 0.5 mm | magnetic tip beyond the PCB edge; how far it stands proud of the recess floor |
-| `open_w`, `open_h`, `dock_wall` | 12.9, 8.3, 2.2 mm | closed opening around the tip; wall around it |
+| `open_w`, `open_h`, `dock_wall` | 12.9, 10.8, 2.2 mm | closed opening around the tip (`open_h` also clears the arm's 10 mm hood); wall around it |
 | `hood_off` | 0.6 mm | clearance of the recess's upper ramp to the arm's hood |
 | `mag_w`, `mag_h`, `mag_l`, `mag_ovl` | 11.7, 6.7, 15.8, 1.1 mm | magnetic head: oval section, rigid length, depth the tip sinks into it |
 | `relief_l`, `relief_d`, `cable_d` | 14.1, 6.6, 3.5 mm | strain relief and cable |
@@ -351,7 +355,8 @@ tip and the head.
 - **Insertion sweep** (`cad/flexarm_sweep.py`): the device is lowered in
   0.25 mm steps from 60 mm above the seat. For each step the script finds the
   smallest outward deflection of the arm that keeps it clear of the case. It
-  checks three sections through the head band.
+  checks three sections through the 10 mm arm band (`zc` − 4.5, `zc`,
+  `zc` + 4.5 mm, where `zc` = `usb_z` + `cr_gap`).
 
   ![sweep](images/flexarm_sweep.png)
 
@@ -363,8 +368,11 @@ tip and the head.
     case, and the arm never touches the tower.
   - Docked, with the magnet pulling the head 1.2 mm further in, nothing
     overlaps.
-- **Leaf:** 2 x 10 mm PETG, 42.7 mm free length. At the maximum deflection of
-  4.2 mm the strain is 0.70 % and the contact force about 2.2 N (E = 2000 MPa).
+- **Leaf:** 2 x 10 mm PETG, 42.7 mm free length. The script treats it as a
+  cantilever loaded at the actual contact point (up to 21 mm above the leaf
+  top). At the maximum deflection of 4.2 mm the worst case is 0.68 % strain at
+  the root and about 2.0 N contact force (E = 2000 MPa); a load at the leaf top
+  would give the upper bound of 0.70 % and 2.2 N.
   PETG yields at about 4 %. The leaf is only bent while the device goes in or
   out, so it does not creep.
 
@@ -385,6 +393,9 @@ tip and the head.
 4. Drop the arm into the tower from the top: hood toward the device side, root
    at the bottom of the bay. Fasten the root with 2 x M3 x 14 countersunk screws
    through the front of the tower.
+   The screws pull the root onto a 0.5 mm pad in the bay, so the leaf and the
+   carrier run 0.5 mm clear of the bay wall. The countersunk heads end flush
+   with the tower front.
 5. Lay the cable into the slot in the tower's back wall, then down the side slot
    and along the groove under the base to the back. Add a drop of hot glue at
    the exit. Leave a little slack between the head and the back wall, so the
