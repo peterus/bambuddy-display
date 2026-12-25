@@ -20,8 +20,8 @@ front, no Elecrow housing). It is used as the battery variant
   set in.
 
 The case is 150.6 x 85.9 x 28.9 mm and lies flat on its back. Its walls are
-closed: at the USB-C port there is only an oval-sized opening for the magnetic
-tip, in a shallow recess. The cradle is 193 x 110 x 64 mm and holds the screen
+closed: at the USB-C port there is only a small opening around the magnetic
+tip (12.9 x 10.8 mm), in a shallow recess. The cradle is 193 x 110 x 64 mm and holds the screen
 at 62° from the table.
 
 Everything prints without supports. All screws go into heat-set inserts.
@@ -155,7 +155,7 @@ Notes:
 | Countersunk screw M3 x 14 (ISO 10642) | 2 | spring-arm root, from the front of the cradle tower |
 | Hot glue or a gel-type cyanoacrylate | - | head in the arm, cable at the cradle exit |
 | Self-adhesive rubber feet Ø 10 mm, 1.5-2 mm thick | 5 | cradle bottom (0.8 mm pockets, so they stand proud) |
-| Steel flat bar 20 x 5 mm: 110 mm + 25 mm long (about 105 g), or steel/lead shot in epoxy; optional | - | weight pockets (21 x 7 mm section) under the seat and the tower, glued in |
+| Steel flat bar 20 x 5 mm: 109 mm + 24 mm long (about 105 g; the pockets are 110 and 25 mm long), or steel/lead shot in epoxy; optional | - | weight pockets (21 x 7 mm section) under the seat and the tower, glued in |
 
 The board screws are M2.5 on purpose. The hole would take M3, but the hole
 centres are only 2.65 mm from the glass edge, and an M3 head (Ø 5.5-5.7 mm)
@@ -437,7 +437,8 @@ keep the cradle on the table.
 
 **Stability.** The cradle weighs about 120-150 g at 15 % infill. Two weight
 pockets hold about 100 g of steel: one under the seat, and a smaller one under
-the tower, where the release force acts.
+the tower, where the release force acts. The tower pocket sits beside the
+spring-arm bay, not under it, so the weights can be glued in before the arm.
 
 **Why a spring arm.** Two other mounts were considered:
 - a fixed head with the device slid sideways onto it on an inclined seat;
