@@ -21,8 +21,10 @@ front, no Elecrow housing). It is used as the battery variant
 
 The case is 150.6 x 85.9 x 28.9 mm and lies flat on its back. Its walls are
 closed: at the USB-C port there is only a small opening around the magnetic
-tip (12.9 x 10.8 mm), in a shallow recess. The cradle is 193 x 110 x 64 mm and holds the screen
-at 62° from the table.
+tip (12.9 x 10.8 mm), in a shallow recess. The cradle is 203 x 110 x 64 mm and holds the screen
+at 62° from the table. The magnetic cable is laid in from one side along its
+whole path, from the head to the exit: there is no hole, tunnel or ring it has
+to be threaded through.
 
 Everything prints without supports. All screws go into heat-set inserts.
 
@@ -121,7 +123,9 @@ them), 20-25 % gyroid infill. No supports.
 | Battery bridge | `battery-bridge.stl` | 2 | flat, counterbores down |
 | Switch blank (only without a switch) | `switch-blank.stl` | 1 | body down, plug tab up |
 | Charging cradle | `cradle.stl` | 1 | as it stands on the table; 15 % infill is enough |
-| Cradle spring arm | `cradle-flex-arm.stl` | 1 | on its side, as in the STL (root, leaf, carrier and hood all 10 mm high on the bed); 100 % infill or 6 perimeters |
+| Cradle spring arm | `cradle-flex-arm.stl` | 1 | on its side, as in the STL (root, leaf, carrier and hood all 10 mm high on the bed; the open head pocket faces up); 100 % infill or 6 perimeters |
+| Head cap for the spring arm | `arm-cap.stl` | 1 | flat, ribs up |
+| Cable clamp for the cradle | `cable-clamp.stl` | 1 | flat, rib up |
 
 Notes:
 
@@ -153,7 +157,11 @@ Notes:
 | TOPK magnetic USB-C cable (oval head 6.7 x 11.7 mm) | 1 | tip stays in the device, head on the spring arm |
 | Heat-set insert M3 x 5.7 | 2 | spring-arm root |
 | Countersunk screw M3 x 14 (ISO 10642) | 2 | spring-arm root, from the front of the cradle tower |
-| Hot glue or a gel-type cyanoacrylate | - | head in the arm, cable at the cradle exit |
+| Heat-set insert M2 x 4 (hole Ø 3.2 mm, 4.2 mm deep) | 2 | head cap on the spring arm |
+| Low-head screw M2 x 6 (ISO 7380 or DIN 912) | 2 | head cap |
+| Heat-set insert M2.5 x 4 x 3.5 | 2 | cable clamp on the tower's outer face |
+| Low-head screw M2.5 x 6 (ISO 7380) | 2 | cable clamp |
+| Gel-type cyanoacrylate, optional | - | one drop between head and pocket, if the cap's clamping is not enough |
 | Self-adhesive rubber feet Ø 10 mm, 1.5-2 mm thick | 5 | cradle bottom (0.8 mm pockets, so they stand proud) |
 | Steel flat bar 20 x 5 mm: 109 mm + 24 mm long (about 105 g; the pockets are 110 and 25 mm long), or steel/lead shot in epoxy; optional | - | weight pockets (21 x 7 mm section) under the seat and the tower, glued in |
 
