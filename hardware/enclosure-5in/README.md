@@ -143,7 +143,7 @@ Notes:
 | Low-head screw M2.5 x 6 (ISO 7380, head Ø ≤ 4.7 mm, ≤ 1.6 mm high) | 4 | board corners, from the front |
 | Low-head screw M2.5 x 5 (ISO 7380) | 4 | battery bridges |
 | Low-head screw M2.5 x 5 or x 6 (ISO 7380) | 2 | fuel gauge, plated holes at the header edge |
-| Foam gasket, EVA or neoprene, 0.8-1 mm thick, single-sided adhesive | 1 set | glass border: four strips about 4 mm wide between the window edge and the glass edge |
+| Foam gasket, EVA or neoprene, 0.8-1 mm thick, single-sided adhesive | 1 set | glass border, between the window edge and the glass edge: strips about 2 mm wide along the upper edge (2.3 mm of border), 5 mm along the lower edge and the sides (6.7 / 5.35 mm of border) |
 | LiPo 606090 (Hosify), 4000 mAh, PCM + JST-PH 2.0 lead | 1 | battery pocket |
 | Foam ring, 1 mm, OD 28 / ID 25.5 mm (rim only; cut from single-sided foam) | 1 | between speaker rim and back cover |
 | Adafruit MAX17048 fuel gauge #5580 (with its JST-PH jumper cable) | 1 | standoffs next to BAT |
@@ -325,7 +325,7 @@ change them in the parameter table):
 | `arm_pre` | 1.2 mm | arm printed this far out from the docked pose; the magnet pulls the rest |
 | `cr_angle` | 62° | cradle screen angle from the table |
 | `guide_clr` | 1 mm | gap between the case and the side guide (the case is 0.9 mm from the tower face when docked) |
-| `lip_h`, `lip_t`, `rest_h`, `rest_t`, `base_t` | 5, 3, 45, 5, 5 mm | cradle front lip, back rest, minimum base thickness |
+| `lip_h`, `lip_t`, `rest_h`, `rest_t`, `base_t` | 5, 3, 45, 5, 5 mm | cradle front lip (the bezel window starts about 12 mm above the case bottom), back rest, minimum base thickness |
 | `foot_d`, `foot_h` | 10.5, 0.8 mm | rubber-foot pockets (feet 1.5-2 mm thick stand proud) |
 
 Constraints when changing values:
