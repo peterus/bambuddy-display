@@ -1,142 +1,337 @@
 """Lay-in check for the magnetic cable of the 5" charging cradle.
 
-Models the TOPK cable as solids in the cradle (device) frame:
-  head      box mag_l x mag_w x mag_h, docked (front face at head_x0)
-  relief    cylinder relief_d, relief_l long, behind the head
-  cable     tube cable_d: straight 8 mm, then (cradle only) an arc of
-            radius cab_r down into the tower slot, the vertical run, a second
-            arc of cab_r out through the tower's outer face, and 30 mm straight
+The TOPK cable is finished: magnetic head on one end, USB-A plug on the
+other. It must be laid in from one side along its whole path and never be
+threaded through a hole, tunnel or ring. This script checks that in the
+model, with the cable as solids in the cradle (device) frame:
 
-and checks that every part goes in by a pure translation from one side,
-with no threading:
-  A  head + relief + cable start into the spring arm, along +z of the arm
-     (pocket and relief slot open toward +z; the cap is not fitted yet)
-  B  arm + cap + head + full cable into the cradle, along -y (the arm goes in
-     from the top of the tower bay; the cable drops into the open slot)
+  head     box mag_l x mag_w x mag_h, front face at head_x0
+  relief   cylinder relief_d, relief_l long, behind the head
+  cable    tube cable_d: an arc of radius cab_r from the end of the relief
+           down into the tower's cable slot, the run down the slot, a second
+           arc of cab_r out of the tower's outer face, and 30 mm on the table
 
-For each test the moving solids are shifted back by s (0 .. s_max) against
-the insertion direction, and the surface points of the moving solids that lie
-inside the fixed part are counted. Every count must be 0. The fixed parts are
-read from STEP files exported from enclosure-5in.sc in table pose (bodies
-"Cradle", "MagArm", "ArmCap") and moved back into the device frame.
+Tests (every one prints PASS or FAIL; the exit code is 1 if one fails):
+
+  A_head_into_arm   head + relief + cable start go into the spring arm by a
+                    pure translation along -z (the pocket is open toward +z);
+                    nothing of them may be inside the arm on the way in.
+  A_cap_on_arm      the head cap goes on along -z: it must not run into the
+                    arm, and its two ribs must overlap the head and the strain
+                    relief by the amount they were designed for (PRESS_*).
+  B_arm_into_cradle arm + cap + head + the whole cable go into the cradle by a
+                    pure translation along -y (down from the top of the tower
+                    bay); the cable drops into the open slot. Run with the
+                    arm in its docked pose and in its rest pose (what it is
+                    when you assemble it: no device in the cradle).
+  B_cable_on_table  the cable tail lies on the table, not under it.
+  C_clamp           the clamp goes onto the outer face along -x without
+                    running into the cradle, and the gap between its rib and
+                    the bottom of the slot takes the cable (not crushed).
+
+Points of moving solids are pulled 0.05 mm inwards along their surface
+normals, so faces that only touch do not count. The rib press is measured on
+the true surfaces, with the head centred in its pocket.
+
+All dimensions are read from the SolidCraft model (enclosure-5in.sc, its
+user parameters); `--set name=value` overrides one (for models that lack a
+parameter, e.g. the old cradle for the self-test). The bodies come from
+STEP files exported from that model in TABLE pose (after CrToWorld1..3):
+
+  STEPDIR/t_cradle.step  body "Cradle"
+  STEPDIR/t_arm.step     body "MagArm" (not the print copy "MagArm (2)")
+  STEPDIR/t_cap.step     body "ArmCap"      (optional: cap tests are skipped)
+  STEPDIR/t_clamp.step   body "CableClamp"  (optional: clamp test is skipped)
 
 Usage:
-  python cable_layin_check.py DIR '{"tilt":0.48869,"head_x0":136.2,"mag_l":15.8,
-      "mag_w":11.7,"mag_h":6.7,"relief_l":14.1,"relief_d":6.6,"cable_d":3.5,
-      "usb_y":40.15,"zc":1.4,"cab_r":18,"arm_pre":1.2,"y_turn":-2.6}' [out.stl]
+  python cable_layin_check.py enclosure-5in.sc STEPDIR [--set k=v ...]
+                              [--cable-stl out.stl]
 
-DIR holds t_cradle.step, t_arm.step and t_cap.step. y_turn is the device y
-where the cable leaves the vertical run for the outer face. With out.stl the
-cable model (docked pose, table pose) is written for renders.
-Needs numpy, trimesh, gmsh.
+--cable-stl writes the modelled cable (docked pose, table frame) for
+renders. Needs numpy, scipy, trimesh, rtree, gmsh and embreex. embreex (Embree
+for trimesh) is required: without it trimesh needs about 1 MB of memory per
+query point on the cradle mesh, tens of GB for this check. The script refuses
+to start then.
 """
-import json, sys
+import argparse, json, math, os, re, sys, tempfile, zipfile
 import numpy as np, trimesh, gmsh
 
-D = sys.argv[1]; P = json.loads(sys.argv[2])
-t = P['tilt']
+SHRINK = 0.05        # mm, moving points pulled inwards
 
-def R(axis, a):
+# Designed overlap of the cap ribs, from the features in enclosure-5in.sc:
+#   CapHeadRib    starts at zc + mag_h/2 - 0.1 mm     (rigid head: light contact)
+#   CapReliefRib  starts at zc + relief_d/2 - 0.3 mm  (soft strain relief: clamped)
+# Fixed numbers on purpose, not read from the model: a changed rib fails here.
+PRESS_HEAD = 0.1     # mm
+PRESS_RELIEF = 0.3   # mm
+PRESS_TOL = 0.05     # mm, meshing tolerance
+
+
+# ---------------------------------------------------------------- parameters
+def model_params(sc_path, overrides):
+    """Evaluate the user parameters of a .sc file (mm, angles in radians)."""
+    with zipfile.ZipFile(sc_path) as z:
+        doc = json.loads(z.read('document.json'))
+    exprs = {p['name']: p['expr'] for p in doc['params']}
+    for k, v in overrides.items():
+        exprs[k] = v
+    env = {'pi': math.pi, 'sin': math.sin, 'cos': math.cos, 'tan': math.tan,
+           'sqrt': math.sqrt, 'atan': math.atan, 'atan2': math.atan2,
+           'min': min, 'max': max, 'abs': abs}
+    vals, todo = {}, dict(exprs)
+    while todo:
+        done = []
+        for k, e in todo.items():
+            py = re.sub(r'([0-9.]+)\s*deg\b', r'(\1*pi/180)', str(e))
+            py = re.sub(r'\bmm\b', '', py)
+            try:  # expressions come from the model file itself; no builtins
+                vals[k] = float(eval(py, {'__builtins__': {}}, {**env, **vals}))
+                done.append(k)
+            except NameError:
+                pass
+        if not done:
+            raise SystemExit('cannot evaluate parameters: ' + ', '.join(todo))
+        for k in done:
+            del todo[k]
+    return vals
+
+
+# -------------------------------------------------------------------- meshes
+def rot(axis, a):
     return trimesh.transformations.rotation_matrix(a, axis)
 
-# table pose -> device frame (inverse of CrToWorld1..3)
-inv = R([1, 0, 0], -np.pi / 2) @ R([0, 0, 1], -np.pi) @ R([1, 0, 0], t)
-fwd = np.linalg.inv(inv)
 
-def step_mesh(path):
-    gmsh.initialize(); gmsh.option.setNumber("General.Terminal", 0)
-    gmsh.model.occ.importShapes(path); gmsh.model.occ.synchronize()
-    gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", 24)
-    gmsh.option.setNumber("Mesh.MeshSizeMax", 2)
-    gmsh.model.mesh.generate(2); gmsh.write("/tmp/_layin.stl"); gmsh.finalize()
-    m = trimesh.load("/tmp/_layin.stl"); m.merge_vertices(digits_vertex=5); m.fix_normals()
+def step_mesh(path, inv):
+    gmsh.initialize()
+    gmsh.option.setNumber('General.Terminal', 0)
+    gmsh.model.occ.importShapes(path)
+    gmsh.model.occ.synchronize()
+    gmsh.option.setNumber('Mesh.MeshSizeFromCurvature', 24)
+    gmsh.option.setNumber('Mesh.MeshSizeMax', 2)
+    gmsh.model.mesh.generate(2)
+    tmp = os.path.join(tempfile.mkdtemp(), 'm.stl')
+    gmsh.write(tmp)
+    gmsh.finalize()
+    m = trimesh.load(tmp)
+    m.merge_vertices(digits_vertex=5)
+    m.fix_normals()
+    if not m.is_watertight:
+        raise SystemExit(path + ': mesh is not watertight')
     m.apply_transform(inv)
     return m
 
-cr = step_mesh(D + '/t_cradle.step')
-arm = step_mesh(D + '/t_arm.step')
-cap = step_mesh(D + '/t_cap.step')
-for n, m in (('cradle', cr), ('arm', arm), ('cap', cap)):
-    assert m.is_watertight, n + ' mesh is not watertight'
-# the STEP holds the arm in its rest pose; the check uses the docked pose
-arm.apply_translation([-P['arm_pre'], 0, 0]); cap.apply_translation([-P['arm_pre'], 0, 0])
 
-hx, L, W, H = P['head_x0'], P['mag_l'], P['mag_w'], P['mag_h']
-yc, zc, rr, rc, cr_r = P['usb_y'], P['zc'], P['relief_d'] / 2, P['cable_d'] / 2, P['cab_r']
-x_rel = hx + L + P['relief_l']            # end of the strain relief
+def surface_points(m, n):
+    """Vertices + n surface samples, pulled SHRINK inwards along the normals."""
+    pts, fi = trimesh.sample.sample_surface(m, n)
+    pts = np.vstack([pts - SHRINK * m.face_normals[fi],
+                     m.vertices - SHRINK * m.vertex_normals])
+    return pts
 
-def tube(path, r, shrink=0.05, n=16):
-    """Surface points of a tube (radius r - shrink) along a polyline."""
-    path = np.asarray(path, float)
-    # drop zero-length segments (joints between seg/arc pieces repeat a point)
-    keep = [0] + [i for i in range(1, len(path)) if np.linalg.norm(path[i] - path[i - 1]) > 1e-6]
-    path = path[keep]; pts = []
-    for i in range(len(path)):
-        a = path[max(i - 1, 0)]; b = path[min(i + 1, len(path) - 1)]
-        tng = b - a; tng /= np.linalg.norm(tng)
-        u = np.cross(tng, [0, 0, 1.0])
-        if np.linalg.norm(u) < 1e-6: u = np.cross(tng, [0, 1.0, 0])
-        u /= np.linalg.norm(u); v = np.cross(tng, u)
-        for k in range(n):
-            ang = 2 * np.pi * k / n
-            pts.append(path[i] + (r - shrink) * (np.cos(ang) * u + np.sin(ang) * v))
-    return np.array(pts)
 
+# --------------------------------------------------------------- cable model
 def seg(p0, p1, step=0.5):
-    p0, p1 = np.array(p0, float), np.array(p1, float)
+    p0, p1 = np.asarray(p0, float), np.asarray(p1, float)
     n = max(2, int(np.linalg.norm(p1 - p0) / step) + 1)
     return [p0 + (p1 - p0) * i / (n - 1) for i in range(n)]
 
-def arc(c, r, a0, a1, plane='xy', step=0.5):
+
+def arc(c, r, a0, a1, step=0.5):
+    """Arc in the plane z = c[2]."""
     n = max(3, int(abs(a1 - a0) * r / step) + 1)
-    out = []
-    for a in np.linspace(a0, a1, n):
-        out.append(np.array([c[0] + r * np.cos(a), c[1] + r * np.sin(a), c[2]]))
-    return out
+    return [np.array([c[0] + r * math.cos(a), c[1] + r * math.sin(a), c[2]])
+            for a in np.linspace(a0, a1, n)]
 
-head = trimesh.creation.box(extents=[L - 0.1, W - 0.1, H - 0.1])
-head.apply_translation([hx + L / 2, yc, zc])
-head_pts = np.vstack([head.vertices, trimesh.sample.sample_surface(head, 3000)[0]])
-rel_pts = tube(seg([hx + L, yc, zc], [x_rel, yc, zc]), rr)
 
-# cable: straight start, top arc (centre x_rel, yc - cab_r), vertical run, bottom arc
-cab_start = seg([x_rel, yc, zc], [x_rel + 0.01, yc, zc])
-top = arc([x_rel, yc - cr_r, zc], cr_r, np.pi / 2, 0)
-xv = x_rel + cr_r
-run = seg([xv, yc - cr_r, zc], [xv, P['y_turn'], zc])
-bot = arc([xv + cr_r, P['y_turn'], zc], cr_r, np.pi, 1.5 * np.pi)
-tail = seg([xv + cr_r, P['y_turn'] - cr_r, zc], [xv + cr_r + 30, P['y_turn'] - cr_r, zc])
-cable_path = cab_start + top + run + bot + tail
-cable_pts = tube(cable_path, rc)
-short_cable = tube(seg([x_rel, yc, zc], [x_rel + 8, yc, zc]), rc)
+def clean(path):
+    """Drop repeated points (the pieces share their end points)."""
+    out = [np.asarray(path[0], float)]
+    for p in path[1:]:
+        if np.linalg.norm(p - out[-1]) > 1e-6:
+            out.append(np.asarray(p, float))
+    return np.array(out)
 
-def count_inside(fixed, pts):
-    return int(fixed.contains(pts).sum())
 
-res = {}
-# A: head into the arm along -z (moving parts start above, +z)
-mov = np.vstack([head_pts, rel_pts, short_cable])
-res['A_arm'] = {f'{s:.1f}': count_inside(arm, mov + [0, 0, s]) for s in np.arange(0.0, 30.1, 0.5)}
-# B: arm + cap + head + cable into the cradle along -y (start above, +y)
-arm_pts = np.vstack([arm.vertices, trimesh.sample.sample_surface(arm, 6000)[0]])
-cap_pts = np.vstack([cap.vertices, trimesh.sample.sample_surface(cap, 2000)[0]])
-# pull the moving solids 0.05 mm inwards so touching faces do not count
-def shrink(pts, m):
-    c = m.centroid; return c + (pts - c) * 0.998
-movB = np.vstack([shrink(arm_pts, arm), shrink(cap_pts, cap), head_pts, rel_pts, cable_pts])
-res['B_cradle'] = {f'{s:.1f}': count_inside(cr, movB + [0, s, 0]) for s in np.arange(0.0, 90.1, 1.0)}
-summary = {k: {'max_inside': max(v.values()), 'worst_s': max(v, key=v.get)} for k, v in res.items()}
-# bend radius check on the modelled path
-print(json.dumps({'summary': summary, 'cab_r': cr_r, 'x_vertical_run': xv}, indent=1))
-ok = all(v['max_inside'] == 0 for v in summary.values())
-print('PASS' if ok else 'FAIL: ' + ', '.join(k for k, v in summary.items() if v['max_inside']))
+def tube_points(path, r, n=16, shrink=SHRINK):
+    """Surface points of a tube of radius r - shrink along a polyline."""
+    path = clean(path)
+    pts = []
+    for i in range(len(path)):
+        tng = path[min(i + 1, len(path) - 1)] - path[max(i - 1, 0)]
+        tng = tng / np.linalg.norm(tng)
+        u = np.cross(tng, [0, 0, 1.0])
+        if np.linalg.norm(u) < 1e-6:
+            u = np.cross(tng, [0, 1.0, 0])
+        u /= np.linalg.norm(u)
+        v = np.cross(tng, u)
+        for k in range(n):
+            a = 2 * math.pi * k / n
+            pts.append(path[i] + (r - shrink) * (math.cos(a) * u + math.sin(a) * v))
+    return np.array(pts)
 
-if len(sys.argv) > 3:
-    parts = [head.copy()]
-    for path, r in ((seg([hx + L, yc, zc], [x_rel, yc, zc]), rr), (cable_path, rc)):
-        for a, b in zip(path[:-1], path[1:]):
-            if np.linalg.norm(b - a) < 1e-6: continue
-            cyl = trimesh.creation.cylinder(radius=r, segment=[a, b], sections=16)
-            parts.append(cyl)
-    m = trimesh.util.concatenate(parts); m.apply_transform(fwd)
-    m.export(sys.argv[3])
+
+def tube_mesh(path, r):
+    path = clean(path)
+    parts = [trimesh.creation.cylinder(radius=r, segment=[a, b], sections=16)
+             for a, b in zip(path[:-1], path[1:])]
+    parts += [trimesh.creation.icosphere(subdivisions=1, radius=r).apply_translation(p)
+              for p in path[1:-1]]
+    return trimesh.util.concatenate(parts)
+
+
+# ---------------------------------------------------------------------- main
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap.add_argument('sc')
+    ap.add_argument('stepdir')
+    ap.add_argument('--set', action='append', default=[], metavar='NAME=EXPR')
+    ap.add_argument('--cable-stl')
+    a = ap.parse_args()
+    if not trimesh.ray.has_embree:
+        raise SystemExit('embreex is missing: without Embree this check needs tens '
+                         'of GB of memory. Install it: pip install embreex')
+    P = model_params(a.sc, dict(s.split('=', 1) for s in a.set))
+    t = P['tilt']
+    # device frame -> table pose = CrToWorld1 (x 90 deg), 2 (z 180), 3 (x -tilt)
+    fwd = rot([1, 0, 0], -t) @ rot([0, 0, 1], math.pi) @ rot([1, 0, 0], math.pi / 2)
+    inv = np.linalg.inv(fwd)
+
+    def load(name):
+        p = os.path.join(a.stepdir, name)
+        return step_mesh(p, inv) if os.path.exists(p) else None
+
+    cradle, arm, cap, clamp = (load(n) for n in
+                               ('t_cradle.step', 't_arm.step', 't_cap.step', 't_clamp.step'))
+    if cradle is None or arm is None:
+        raise SystemExit('t_cradle.step and t_arm.step are required')
+
+    hx, L, W, H = P['head_x0'], P['mag_l'], P['mag_w'], P['mag_h']
+    yc, zc = P['usb_y'], P['zc']
+    rr, rc, R = P['relief_d'] / 2, P['cable_d'] / 2, P['cab_r']
+    x_rel = hx + L + P['relief_l']           # end of the strain relief
+    xv = x_rel + R                           # cable centre in the slot run
+
+    # table plane = lowest point of the cradle in table pose; the cable tail
+    # lies on it. height(p) = (fwd @ p)[2] is linear in the device y.
+    table_z = (cradle.vertices @ fwd[:3, :3].T)[:, 2].min()
+    if abs(fwd[2, 0]) > 1e-9:
+        raise SystemExit('device x is not horizontal in table pose')
+    # tail centre at table_z + rc:  fwd[2,1] * y + fwd[2,2] * zc = table_z + rc
+    y_tail = (table_z + rc - fwd[2, 2] * zc) / fwd[2, 1]
+    y_turn = y_tail + R
+
+    def cable_path(dx):
+        x0 = x_rel + dx
+        top = arc([x0, yc - R, zc], R, math.pi / 2, 0)        # tangent +x -> -y
+        run = seg([x0 + R, yc - R, zc], [x0 + R, y_turn, zc])
+        bot = arc([x0 + 2 * R, y_turn, zc], R, math.pi, 1.5 * math.pi)  # -y -> +x
+        tail = seg([x0 + 2 * R, y_turn - R, zc], [x0 + 2 * R + 30, y_turn - R, zc])
+        return top + run + bot + tail
+
+    def head_solids(dx):
+        head = trimesh.creation.box(extents=[L - 2 * SHRINK, W - 2 * SHRINK, H - 2 * SHRINK])
+        head.apply_translation([hx + dx + L / 2, yc, zc])
+        head_pts = np.vstack([head.vertices, trimesh.sample.sample_surface(head, 3000)[0]])
+        rel_path = seg([hx + dx + L, yc, zc], [x_rel + dx, yc, zc])
+        return head, head_pts, tube_points(rel_path, rr), rel_path
+
+    results = []
+
+    def report(name, ok, detail):
+        results.append(ok)
+        print(f'{"PASS" if ok else "FAIL"}  {name}: {detail}')
+
+    def sweep(fixed, pts, direction, s_max, step):
+        worst = (0, 0.0)
+        for s in np.arange(0.0, s_max + 1e-9, step):
+            n = int(fixed.contains(pts + s * np.asarray(direction, float)).sum())
+            if n > worst[0]:
+                worst = (n, s)
+        return worst
+
+    arm_pre = P['arm_pre']
+    # the STEP holds the arm in its rest pose (ArmRestPose moved it +arm_pre);
+    # docked = the device pushed the head back by arm_pre
+    poses = {'docked': -arm_pre, 'rest': 0.0}
+    print(json.dumps({'tilt_deg': round(math.degrees(t), 3), 'cab_r': R,
+                      'cable_d': P['cable_d'], 'x_slot_run': round(xv, 2),
+                      'table_z': round(float(table_z), 3), 'y_turn': round(float(y_turn), 3),
+                      'bend_radius_over_d': round(R / P['cable_d'], 1)}))
+
+    # A: head into the open arm pocket, the arm alone, docked geometry
+    head, head_pts, rel_pts, rel_path = head_solids(0.0)
+    arm_d = arm.copy().apply_translation([-arm_pre, 0, 0])
+    short = tube_points(seg([x_rel, yc, zc], [x_rel + 8, yc, zc]), rc)
+    n, s = sweep(arm_d, np.vstack([head_pts, rel_pts, short]), [0, 0, 1], 30, 0.25)
+    report('A_head_into_arm', n == 0,
+           'head, relief and cable start drop into the pocket along -z' if n == 0 else
+           f'{n} surface points inside the arm at {s:.2f} mm above the seat')
+
+    if cap is not None:
+        cap_d = cap.copy().apply_translation([-arm_pre, 0, 0])
+        cap_pts = surface_points(cap_d, 3000)
+        n, s = sweep(arm_d, cap_pts, [0, 0, 1], 20, 0.25)
+        # true surfaces (no SHRINK): how deep each one sits inside its rib
+        head_true = trimesh.creation.box(extents=[L, W, H])
+        head_true.apply_translation([hx + L / 2, yc, zc])
+        rel_true = tube_points(rel_path, rr, shrink=0.0)
+        ok, txt = n == 0, []
+        for what, q, want in (
+                ('head', trimesh.sample.sample_surface(head_true, 3000)[0], PRESS_HEAD),
+                ('relief', rel_true, PRESS_RELIEF)):
+            press = float(max(0.0, trimesh.proximity.signed_distance(cap_d, q).max()))
+            ok = ok and abs(press - want) <= PRESS_TOL
+            txt.append(f'{what} {press:.2f} mm (designed {want} +/- {PRESS_TOL})')
+        report('A_cap_on_arm', ok,
+               f'cap vs arm: {n} points inside (worst at {s:.2f} mm); '
+               'rib press: ' + ', '.join(txt))
+    else:
+        print('SKIP  A_cap_on_arm: no t_cap.step')
+
+    # B: arm (+cap, head, whole cable) into the cradle along -y
+    for pose, dx in poses.items():
+        arm_p = arm.copy().apply_translation([dx, 0, 0])
+        mov = [surface_points(arm_p, 6000)]
+        if cap is not None:
+            mov.append(surface_points(cap.copy().apply_translation([dx, 0, 0]), 2000))
+        _, hp, rp, _ = head_solids(dx + arm_pre)
+        mov += [hp, rp, tube_points(cable_path(dx + arm_pre), rc)]
+        n, s = sweep(cradle, np.vstack(mov), [0, 1, 0], 90, 0.5)
+        report(f'B_arm_into_cradle[{pose}]', n == 0,
+               'arm, cap, head and cable go in along -y; the cable drops into the open slot'
+               if n == 0 else f'{n} points inside the cradle at {s:.1f} mm above the seat')
+
+    tail = cable_path(0.0)[-1]
+    tail_h = float((fwd[:3, :3] @ tail)[2] - rc)
+    report('B_cable_on_table', tail_h >= table_z - 0.05,
+           f'tail bottom {tail_h:.2f} mm, table {table_z:.2f} mm')
+
+    # C: clamp onto the outer face along -x, cable fits under its rib
+    if clamp is not None:
+        cl_pts = surface_points(clamp, 3000)
+        n, s = sweep(cradle, cl_pts, [1, 0, 0], 20, 0.25)
+        cy = P['clamp_y']
+        rib_x = clamp.vertices[np.abs(clamp.vertices[:, 1] - cy) < 6][:, 0].min()
+        hit, _, _ = cradle.ray.intersects_location([[rib_x - 0.01, cy, zc]], [[-1, 0, 0]])
+        wall_x = hit[:, 0].max() if len(hit) else float('nan')
+        gap = rib_x - wall_x
+        ok = n == 0 and P['cable_d'] - 0.2 <= gap <= P['cable_d'] + 1.0
+        report('C_clamp', ok,
+               f'clamp vs cradle: {n} points inside (worst at {s:.2f} mm); '
+               f'slot bottom to rib {gap:.2f} mm for a {P["cable_d"]} mm cable')
+    else:
+        print('SKIP  C_clamp: no t_clamp.step')
+
+    if a.cable_stl:
+        m = trimesh.util.concatenate([head, tube_mesh(rel_path, rr),
+                                      tube_mesh(cable_path(0.0), rc)])
+        m.apply_transform(fwd)
+        m.export(a.cable_stl)
+
+    ok = all(results)
+    print('RESULT:', 'PASS' if ok else f'FAIL ({results.count(False)} of {len(results)} tests)')
+    sys.exit(0 if ok else 1)
+
+
+if __name__ == '__main__':
+    main()
