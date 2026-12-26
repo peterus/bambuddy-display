@@ -41,8 +41,8 @@ Points of moving solids are pulled 0.05 mm inwards along their surface
 normals, so faces that only touch do not count. The rib press is measured on
 the true surfaces, with the head centred in its pocket.
 
-All dimensions are read from the SolidCraft model (enclosure-5in.sc, its
-user parameters); `--set name=value` overrides one (for models that lack a
+Dimensions are read from the SolidCraft model (enclosure-5in.sc, its user
+parameters), except for the constants below and the cap screw positions; `--set name=value` overrides one (for models that lack a
 parameter, e.g. the old cradle for the self-test). The bodies come from
 STEP files exported from that model in TABLE pose (after CrToWorld1..3):
 
@@ -292,12 +292,14 @@ def main():
         return head, head_pts, tube_points(rel_path, rr), rel_path
 
     def screw_heads(dx):
-        """The two cap screw heads, on top of the cap plate."""
+        """The two cap screw heads, on top of the cap plate (z from the cap
+        body). x and y repeat the expressions of the features CapHoleTop and
+        CapHoleBot: keep them the same when the holes move."""
         out = []
         for side in (1, -1):
             c = trimesh.creation.cylinder(radius=CAP_HEAD_D / 2, height=CAP_HEAD_H, sections=32)
             c.apply_translation([hx + 11 + dx, yc + side * (W / 2 + 0.15 + 2.6),
-                                 zc + 5.05 + P['cap_t'] + CAP_HEAD_H / 2])
+                                 cap.bounds[1][2] + CAP_HEAD_H / 2])
             out.append(surface_points(c, 500))
         return np.vstack(out)
 
