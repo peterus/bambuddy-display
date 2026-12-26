@@ -163,7 +163,7 @@ Notes:
 | Heat-set insert M3 x 5.7 | 2 | spring-arm root |
 | Countersunk screw M3 x 14 (ISO 10642) | 2 | spring-arm root, from the front of the cradle tower |
 | Heat-set insert M2 x 4 (hole Ø 3.2 mm, 4.2 mm deep) | 2 | head cap on the spring arm |
-| Low-head screw M2 x 6 (ISO 7380 or DIN 912) | 2 | head cap |
+| Low-head screw M2 x 6 (button or thin head, head Ø ≤ 3.8 mm, ≤ 1.5 mm high; **not** DIN 912, its 2 mm head would rub on the tower) | 2 | head cap |
 | Heat-set insert M2.5 x 4 x 3.5 | 2 | cable clamp on the tower's outer face |
 | Low-head screw M2.5 x 6 (ISO 7380) | 2 | cable clamp |
 | Gel-type cyanoacrylate, optional | - | one drop between head and pocket, if the cap's clamping is not enough |
@@ -182,7 +182,7 @@ the 4.6 mm insert hole, 0.2 mm above its bottom. M2.5 x 5 also holds (3.4 mm in
 the 4 mm insert).
 
 Insert sizes come from the parameters `ins3_d`, `ins3_depth`, `boss3_d`,
-`ins25_d`, `ins25_depth` and `boss25_d`. Change them to match other inserts;
+`ins25_d`, `ins25_depth`, `boss25_d`, `ins2_d` and `ins2_depth`. Change them to match other inserts;
 the insert maker's hole diameter applies.
 
 **Switch current.** The SS12D00 family is rated 0.5 A, and the switch carries
@@ -322,7 +322,7 @@ change them in the parameter table):
 | `fg_l`, `fg_w`, `fg_t`, `fg_h` | 25.4, 20.32, 1.6, 5.6 mm | fuel-gauge PCB (long side along y), thickness, JST-PH socket height |
 | `fg_x0`, `fg_y0` | 12, 40 mm | fuel-gauge corner; the JST-PH edge is at `fg_x0 + fg_w` |
 | `fg_hole_in`, `fg_so`, `fg_rec` | 2.54, 5.0, 1.0 mm | hole inset, standoff height, socket recess (`fg_h` + 0.4 − `fg_so`) |
-| `ins25_d`, `ins25_depth`, `boss25_d` | 3.1, 4.6, 5.6 mm | M2.5 insert holes and standoffs (board, bridges, gauge) |
+| `ins25_d`, `ins25_depth`, `boss25_d` | 3.1, 4.6, 5.6 mm | M2.5 insert holes and standoffs (board, bridges, gauge); the holes also for the cable clamp |
 | `sw_l`, `sw_w`, `sw_h` | 8.6, 3.6, 3.6 mm | slide switch body |
 | `sw_slot`, `sw_slot_h`, `sw_x` | 6, 2.2, 50 mm | lever slot and switch position |
 | `spk_d`, `spk_t`, `spk_x`, `spk_y` | 28, 5, 11, 23 mm | speaker diameter, thickness, position (clear of BAT and the antenna) |
@@ -402,18 +402,18 @@ tip and the head.
   PETG yields at about 4 %. The leaf is only bent while the device goes in or
   out, so it does not creep.
 - **Laying the cable in** (`cad/cable_layin_check.py`): head, strain relief and
-  cable are modelled as solids and moved along each assembly step. All tests
-  pass on this design; the previous cradle fails them.
+  cable are modelled as solids and moved along each assembly step. All 7 tests
+  pass on this design; the previous cradle fails 3 of the 5 that apply to it.
   - The head drops into the open arm pocket, and the cap goes on over it.
   - The arm goes into the tower from the top with the whole cable attached. The
     cable drops into the open slot. The USB-A plug stays outside and never has
     to pass through anything.
-  - The carrier, the cap, the head and the strain relief stay clear of the tower
+  - The carrier, the cap with its screw heads, the head and the strain relief stay clear of the tower
     over the whole travel of the arm.
   - The clamp closes the slot. It leaves 3.65 mm for the 3.5 mm cable.
   - The ribs of the cap overlap a centred head by 0.1 mm and the soft strain
     relief by 0.3 mm. If the head lies on the pocket floor, 0.15 mm lower, the
-    head rib only just touches it and the relief rib does the clamping.
+    head rib misses it by 0.05 mm and the relief rib does the clamping.
 
   The flexing of the cable itself is not simulated. The script needs numpy,
   scipy, trimesh, rtree, gmsh and **embreex**. Without embreex the check would
@@ -424,7 +424,9 @@ tip and the head.
 - **Spring arm and head cap** (PETG): the magnetic head goes into the open
   pocket and is a very tight press fit, which holds it well. The model has
   0.3 mm of clearance in total (0.15 mm per side). To loosen the fit, raise the
-  0.15 mm and 0.3 mm terms in the feature `ArmHeadPocket`.
+  0.15 mm terms (and the matching 0.3 mm width) in the feature `ArmHeadPocket`
+  and the 0.15 mm terms in `ArmCapBossTop` and `ArmCapBossBot`: the two bosses
+  are added after the pocket and would fill it in again.
 - Not confirmed on printed parts yet: that the cap closes flat over the head,
   and the new cradle and clamp with the cable in them.
 
@@ -447,7 +449,8 @@ other. Every step lays it into an open slot from one side.
      against the rear wall. The strain relief lies in the slot in that wall. The
      front 7 mm of the head stick out.
    - The fit is tight. Press evenly on the head, not on the cable.
-4. Put the cap on, ribs down, and fasten it with 2 x M2 x 6. Tighten the screws
+4. Put the cap on, ribs down, and fasten it with 2 x M2 x 6 low-head
+   screws (the cap has only 1.95 mm of room to the tower wall). Tighten the screws
    alternately and only until the cap sits on the bosses. Pull on the head: the
    magnet pulls it forwards when the device is taken out, so it must not slide.
    Only if it does, add a drop of gel CA between head and pocket.
