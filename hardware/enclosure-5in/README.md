@@ -21,8 +21,8 @@ front, no Elecrow housing). It is used as the battery variant
 
 The case is 150.6 x 85.9 x 28.9 mm and lies flat on its back. Its walls are
 closed: at the USB-C port there is only a small opening around the magnetic
-tip (12.9 x 10.8 mm), in a shallow recess. The cradle is 203 x 110 x 64 mm and holds the screen
-at 62° from the table. The magnetic cable is laid in from one side along its
+tip (12.9 x 10.8 mm), in a shallow recess. The cradle is 203 x 110 x 64 mm and
+holds the screen at 62° from the table. The magnetic cable is laid in from one side along its
 whole path, from the head to the exit: there is no hole, tunnel or ring it has
 to be threaded through.
 
@@ -48,9 +48,12 @@ Everything prints without supports. All screws go into heat-set inserts.
 |---|---|
 | ![cradle back](images/render_cradle_back.png) | ![flex arm](images/render_flexarm_section.png) |
 
-In the section the arm is drawn in its rest pose and the head in its docked
-position. When the device is seated, the magnet pulls the head (and the arm)
-the last 1.2 mm onto the tip.
+| Head pocket open at the back, with the screwed cap (blue) | Cable path: arm (orange), cable (red), clamp (green); cradle see-through |
+|---|---|
+| ![arm exploded](images/render_arm_exploded.png) | ![cable path](images/render_cable_path.png) |
+
+The section shows the arm and the head in their rest pose. When the device is
+seated, the magnet pulls the head (and the arm) the last 1.2 mm onto the tip.
 
 ## Files
 
@@ -58,8 +61,10 @@ the last 1.2 mm onto the tip.
 |---|---|
 | `cad/enclosure-5in.sc` | parametric SolidCraft design (source of truth) |
 | `cad/flexarm_sweep.py` | insertion sweep for the spring arm (see "Fit checks") |
+| `cad/cable_layin_check.py` | checks that the finished cable can be laid in (see "Fit checks") |
+| `cad/layin_stl.py` | STEP to print STL for a single part |
 | `step/enclosure-5in-assembly.step` | case parts, assembled |
-| `step/cradle-assembly.step` | cradle and spring arm, in table position |
+| `step/cradle-assembly.step` | cradle, spring arm, head cap and cable clamp, in table position |
 | `step/*.step` | single parts |
 | `stl/*.stl` | print files, in print orientation, standing on z = 0 |
 
@@ -248,12 +253,14 @@ speaker solder tabs ──► SPK (PH 2.0); never connect a speaker terminal to 
    - into the back cover: 4 x M2.5 into the board standoffs (from their tips),
      4 x M2.5 into the battery-bridge posts and 2 x M2.5 into the fuel-gauge
      standoffs;
-   - 2 x M3 into the spring-arm root, from its flat side (see "Cradle assembly").
+   - the inserts of the cradle parts are listed in "Cradle assembly".
 
    Keep each insert flush with the surface or 0.1 mm below it.
 2. Back cover, inside up:
    - Put the 1 mm foam ring into the speaker ring. Press the speaker in, rim
-     first (cone toward the grille). The three crush ribs hold it.
+     first (cone toward the grille). The three crush ribs hold it. Turn it so
+     that its soldered wires leave through the notch in the ring (4 mm wide,
+     2.6 mm deep, on the side toward the switch).
    - Wire the fuel gauge (I2C lead soldered, JST-PH cables plugged in). Put its
      JST-edge holes onto the two locating pins and screw the header edge to the
      two standoffs, components toward the back cover.
@@ -329,6 +336,10 @@ change them in the parameter table):
 | `hood_off` | 0.6 mm | clearance of the recess's upper ramp to the arm's hood |
 | `mag_w`, `mag_h`, `mag_l`, `mag_ovl` | 11.7, 6.7, 15.8, 1.1 mm | magnetic head: oval section, rigid length, depth the tip sinks into it |
 | `relief_l`, `relief_d`, `cable_d` | 14.1, 6.6, 3.5 mm | strain relief and cable |
+| `relief_w`, `cab_w` | `relief_d` + 0.6, `cable_d` + 0.9 mm | width of the open slots for the strain relief and the cable |
+| `cab_r` | 18 mm | bend radius of the cable behind the strain relief (at least 15 mm); sets the tower width |
+| `cap_t`, `ins2_d`, `ins2_depth` | 2, 3.2, 4.2 mm | head cap thickness, M2 insert holes in the arm |
+| `clamp_y` | `usb_y` - 28 mm | height of the cable clamp on the tower (device y) |
 | `arm_t`, `arm_y0`, `root_h` | 2, -10, 6.5 mm | spring leaf thickness, leaf root (device y), root block height |
 | `arm_pre` | 1.2 mm | arm printed this far out from the docked pose; the magnet pulls the rest |
 | `cr_angle` | 62° | cradle screen angle from the table |
@@ -353,7 +364,10 @@ and run the fit checks again.
 
 ## Fit checks
 
-All checks use the design itself, with Elecrow's board model inserted locally
+Everything in this section was checked in the model only, not on printed parts.
+What is known from prints is in "Printed so far".
+
+The checks use the design itself, with Elecrow's board model inserted locally
 (not part of this repository) and placeholders for the cell, the screws, the
 tip and the head.
 
@@ -387,31 +401,74 @@ tip and the head.
   the upper bound of 0.70 % and 2.2 N.
   PETG yields at about 4 %. The leaf is only bent while the device goes in or
   out, so it does not creep.
+- **Laying the cable in** (`cad/cable_layin_check.py`): head, strain relief and
+  cable are modelled as solids and moved along each assembly step. All tests
+  pass on this design; the previous cradle fails them.
+  - The head drops into the open arm pocket, and the cap goes on over it.
+  - The arm goes into the tower from the top with the whole cable attached. The
+    cable drops into the open slot. The USB-A plug stays outside and never has
+    to pass through anything.
+  - The carrier, the cap, the head and the strain relief stay clear of the tower
+    over the whole travel of the arm.
+  - The clamp closes the slot. It leaves 3.65 mm for the 3.5 mm cable.
+  - The ribs of the cap overlap a centred head by 0.1 mm and the soft strain
+    relief by 0.3 mm. If the head lies on the pocket floor, 0.15 mm lower, the
+    head rib only just touches it and the relief rib does the clamping.
+
+  The flexing of the cable itself is not simulated. The script needs numpy,
+  scipy, trimesh, rtree, gmsh and **embreex**. Without embreex the check would
+  need tens of GB of memory, so the script refuses to start.
+
+### Printed so far
+
+- **Spring arm and head cap** (PETG): the magnetic head goes into the open
+  pocket and is a very tight press fit, which holds it well. The model has
+  0.3 mm of clearance in total (0.15 mm per side). To loosen the fit, raise the
+  0.15 mm and 0.3 mm terms in the feature `ArmHeadPocket`.
+- Not confirmed on printed parts yet: that the cap closes flat over the head,
+  and the new cradle and clamp with the cable in them.
 
 ## Cradle assembly
 
-1. Press 2 x M3 inserts into the arm's root block, from its flat side (the side
-   that lay on the print bed).
+The cable stays as bought, with the head on one end and the USB-A plug on the
+other. Every step lays it into an open slot from one side.
+
+1. Press the inserts in:
+   - 2 x M3 into the arm's root block, from the flat side that lay on the print
+     bed;
+   - 2 x M2 into the two bosses next to the arm's head pocket, from the open
+     side of the pocket;
+   - 2 x M2.5 into the outer face of the tower, left and right of the cable slot.
 2. Glue the steel weights into the two weight pockets, then stick the five
    rubber feet into their pockets.
-3. Cable head into the arm:
-   - Lay the cable and the strain relief into the slot in the carrier's rear
-     wall, from the top.
-   - Push the head into the pocket from the front, long axis along the pocket,
-     until its rear shoulder sits on the rear wall. The front 7 mm stick out.
-   - Glue it in with two drops of hot glue or gel CA at the rear shoulder. The
-     magnet pulls the head forwards when the device is taken out, so it must not
-     be able to slide.
-4. Drop the arm into the tower from the top: hood toward the device side, root
-   at the bottom of the bay. Fasten the root with 2 x M3 x 14 countersunk screws
-   through the front of the tower.
-   The screws pull the root onto a 0.5 mm pad in the bay, so the leaf and the
-   carrier run 0.5 mm clear of the bay wall. The countersunk heads end flush
-   with the tower front.
-5. Lay the cable into the slot in the tower's back wall, then down the side slot
-   and along the groove under the base to the back. Add a drop of hot glue at
-   the exit. Leave a little slack between the head and the back wall, so the
-   arm can move 5 mm.
+3. Lay the cable head into the arm:
+   - Put the arm down with the open side of the pocket up. Press the head into
+     the pocket, its long axis along the leaf, until its rear shoulder sits
+     against the rear wall. The strain relief lies in the slot in that wall. The
+     front 7 mm of the head stick out.
+   - The fit is tight. Press evenly on the head, not on the cable.
+4. Put the cap on, ribs down, and fasten it with 2 x M2 x 6. Tighten the screws
+   alternately and only until the cap sits on the bosses. Pull on the head: the
+   magnet pulls it forwards when the device is taken out, so it must not slide.
+   Only if it does, add a drop of gel CA between head and pocket.
+5. Lower the arm into the tower from the top, together with the cable: hood
+   toward the device, cap toward the back, root at the bottom of the bay. Let the
+   cable drop into the open slot in the outer wall of the tower at the same time.
+6. Fasten the root with 2 x M3 x 14 countersunk screws through the front of the
+   tower. They pull the root onto a 0.5 mm pad, so the leaf and the carrier run
+   0.5 mm clear of the bay wall. The heads end flush with the tower front.
+7. Press the cable to the bottom of the slot. It bends down behind the strain
+   relief, runs down the slot and leaves the tower at the side, at table height.
+   Leave a little slack above the clamp, so the arm can move about 5 mm.
+8. Put the clamp over the slot, rib inwards, and fasten it with 2 x M2.5 x 6. It
+   keeps the cable in the slot but does not grip it (3.65 mm for a 3.5 mm
+   cable). To make it hold against a pull, wrap a layer or two of tape around the
+   cable under the clamp.
+
+Move the arm by hand before you set the device in: it must swing outwards by
+about 5 mm and spring back without the cable catching.
+
+To take the cable out again, go through the steps in reverse.
 
 ## Charging cradle
 
@@ -460,6 +517,7 @@ stiffness.
 ## Open points
 
 - Measure the values in "Measure before printing" on the real board.
+- Confirm the parts listed as open in "Printed so far".
 - The microphone hole and the BOOT/RESET slot (left wall) and the TF slot
   (bottom wall) are placed from the V1.2 model. Check them against the board.
 - The switch is still the SS12D00G default (see "Switch current" above).
