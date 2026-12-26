@@ -24,6 +24,10 @@ Tests (every one prints PASS or FAIL; the exit code is 1 if one fails):
                     bay); the cable drops into the open slot. Run with the
                     arm in its docked pose and in its rest pose (what it is
                     when you assemble it: no device in the cradle).
+  B_arm_travel      with the arm bent from its docked pose to the largest
+                    deflection of the insertion sweep (ARM_TRAVEL), the carrier,
+                    the cap, the head and the strain relief stay clear of the
+                    tower. (The cable behind them flexes; it is not checked.)
   B_cable_on_table  the cable tail lies on the table, not under it.
   C_clamp           the clamp goes onto the outer face along -x without
                     running into the cradle, and the gap between its rib and
@@ -53,7 +57,7 @@ for trimesh) is required: without it trimesh needs about 1 MB of memory per
 query point on the cradle mesh, tens of GB for this check. The script refuses
 to start then.
 """
-import argparse, json, math, os, re, sys, tempfile, zipfile
+import argparse, ast, json, math, operator, os, re, sys, tempfile, zipfile
 import numpy as np, trimesh, gmsh
 
 SHRINK = 0.05        # mm, moving points pulled inwards
@@ -65,9 +69,38 @@ SHRINK = 0.05        # mm, moving points pulled inwards
 PRESS_HEAD = 0.1     # mm
 PRESS_RELIEF = 0.3   # mm
 PRESS_TOL = 0.05     # mm, meshing tolerance
+ARM_TRAVEL = 4.3     # mm out of the rest pose, from flexarm_sweep.py (4.22 mm)
 
 
 # ---------------------------------------------------------------- parameters
+FUNCS = {'sin': math.sin, 'cos': math.cos, 'tan': math.tan, 'sqrt': math.sqrt,
+         'atan': math.atan, 'atan2': math.atan2, 'min': min, 'max': max, 'abs': abs}
+BINOPS = {ast.Add: operator.add, ast.Sub: operator.sub,
+          ast.Mult: operator.mul, ast.Div: operator.truediv}
+
+
+def arith(expr, names):
+    """Value of an arithmetic expression. Numbers, known names, + - * / and the
+    functions in FUNCS only: a model file must not be able to run code.
+    Raises NameError for a parameter that is not known (yet)."""
+    def ev(n):
+        if isinstance(n, ast.Constant) and type(n.value) in (int, float):
+            return float(n.value)
+        if isinstance(n, ast.Name):
+            if n.id not in names:
+                raise NameError(n.id)
+            return names[n.id]
+        if isinstance(n, ast.BinOp) and type(n.op) in BINOPS:
+            return BINOPS[type(n.op)](ev(n.left), ev(n.right))
+        if isinstance(n, ast.UnaryOp) and isinstance(n.op, (ast.UAdd, ast.USub)):
+            return -ev(n.operand) if isinstance(n.op, ast.USub) else ev(n.operand)
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) \
+                and n.func.id in FUNCS and not n.keywords:
+            return float(FUNCS[n.func.id](*map(ev, n.args)))
+        raise SystemExit(f'unsupported expression in the model: {expr!r}')
+    return ev(ast.parse(expr.strip(), mode='eval').body)
+
+
 def model_params(sc_path, overrides):
     """Evaluate the user parameters of a .sc file (mm, angles in radians)."""
     with zipfile.ZipFile(sc_path) as z:
@@ -75,17 +108,14 @@ def model_params(sc_path, overrides):
     exprs = {p['name']: p['expr'] for p in doc['params']}
     for k, v in overrides.items():
         exprs[k] = v
-    env = {'pi': math.pi, 'sin': math.sin, 'cos': math.cos, 'tan': math.tan,
-           'sqrt': math.sqrt, 'atan': math.atan, 'atan2': math.atan2,
-           'min': min, 'max': max, 'abs': abs}
     vals, todo = {}, dict(exprs)
     while todo:
         done = []
         for k, e in todo.items():
             py = re.sub(r'([0-9.]+)\s*deg\b', r'(\1*pi/180)', str(e))
             py = re.sub(r'\bmm\b', '', py)
-            try:  # expressions come from the model file itself; no builtins
-                vals[k] = float(eval(py, {'__builtins__': {}}, {**env, **vals}))
+            try:
+                vals[k] = arith(py, {'pi': math.pi, **vals})
                 done.append(k)
             except NameError:
                 pass
@@ -300,6 +330,19 @@ def main():
         report(f'B_arm_into_cradle[{pose}]', n == 0,
                'arm, cap, head and cable go in along -y; the cable drops into the open slot'
                if n == 0 else f'{n} points inside the cradle at {s:.1f} mm above the seat')
+
+    mov = [surface_points(arm, 6000)]
+    if cap is not None:
+        mov.append(surface_points(cap, 2000))
+    _, hp, rp, _ = head_solids(arm_pre)
+    mov = np.vstack(mov + [hp, rp])
+    # the root is screwed to the tower and the leaf bends: carrier level only
+    mov = mov[mov[:, 1] > yc - W / 2 - 5.35 + SHRINK]
+    lo, hi = -arm_pre, ARM_TRAVEL
+    n, s = sweep(cradle, mov + [lo, 0, 0], [1, 0, 0], hi - lo, 0.25)
+    report('B_arm_travel', n == 0,
+           f'carrier, cap, head and relief are clear of the tower from {lo} to +{hi} mm'
+           if n == 0 else f'{n} points inside the cradle at {lo + s:+.2f} mm from the rest pose')
 
     tail = cable_path(0.0)[-1]
     tail_h = float((fwd[:3, :3] @ tail)[2] - rc)
